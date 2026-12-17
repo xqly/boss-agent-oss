@@ -1,0 +1,26 @@
+{
+  "name": "@boss/agent-codex",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Agent Adapter for Codex, over its app-server JSON-RPC protocol",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc --build"
+  },
+  "dependencies": {
+    "@boss/protocol": "workspace:*",
+    "ws": "^8.22.0"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.0"
+  }
+}

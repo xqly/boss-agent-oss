@@ -1,0 +1,175 @@
+import type { ApprovalOutcome, ControlEvent, Logger, ParkKind } from '@boss/protocol';
+import { abbreviateSessionId, describeError, NotificationGate, projectDisplayName, sessionLabel, turnCompletion } from '@boss/protocol';
+import { english, type BossTranslator } from '@boss/i18n';
+import { notificationFilter } from './notifications.js';
+import type { HubState } from './state.js';
+import type { DeviceRow, HubStore } from './store.js';
+
+/**
+ * Push notifications to the phone apps that will one day exist.
+ *
+ * The registry and the payload are the contract, and ship now; the sender that talks
+ * to APNs or FCM does not, because there is no app to receive it yet. `PushSender` is
+ * the seam a real one plugs into.
+ *
+ * A payload crosses Apple's or Google's servers, so it carries only what a lock screen
+ * needs and never `tool_input`: the command an agent wants to run can hold a secret,
+ * and the app fetches the full Approval over the Client API when it is opened.
+ */
+
+export type PushKind = 'approval.requested' | 'approval.reminder' | 'approval.decided' | 'turn.completed' | 'session.settled';
+
+export interface PushMessage {
+  kind: PushKind;
+  /**
+   * Notifications with the same collapse id replace each other, so an Approval's
+   * reminder replaces its request and its decision clears it from the lock screen.
+   */
+  collapse_id: string;
+  node: string;
+  session_id: string;
+  approval_id: string | null;
+  project: string | null;
+  /** The tool's name only: `Bash`, `Edit`, an MCP tool. */
+  tool_name: string | null;
+  park_kind: ParkKind | null;
+  outcome: ApprovalOutcome | null;
+  expires_at: number | null;
+  title: string;
+  body: string;
+}
+
+export interface PushSender {
+  send(device: DeviceRow, message: PushMessage): Promise<void>;
+}
+
+/** Until there is an app, there is nothing to send to. Says what it would have done. */
+export class NoopPushSender implements PushSender {
+  constructor(private readonly logger: Logger) {}
+
+  async send(device: DeviceRow, message: PushMessage): Promise<void> {
+    this.logger.debug('push (no sender configured)', { device: device.id, kind: message.kind, collapse_id: message.collapse_id });
+  }
+}
+
+export class PushDispatcher {
+  private readonly i18n: BossTranslator;
+  /** Each User's choice of what reaches them (ADR-0029), with who started each Turn. */
+  private readonly gates = new Map<string, NotificationGate>();
+
+  constructor(
+    /** `i18n` is the language of the lock screen: hub.json's `language`, English by default. */
+    private readonly deps: { store: HubStore; state: HubState; sender: PushSender; logger: Logger; i18n?: BossTranslator },
+  ) {
+    this.i18n = deps.i18n ?? english;
+  }
+
+  /**
+   * Called for each live event, after the state has taken it in. Never for a Node's
+   * inventory on reconnect: a picture being corrected is not news, and pushing it
+   * would re-ring every phone for every Approval each time a Node's network blinks.
+   */
+  handle(node: string, owner: string, e: ControlEvent): void {
+    const gate = this.gateFor(owner);
+    gate.observe(e, node);
+    const message = this.messageFor(node, e);
+    if (!message) return;
+    // A decision clears its Approval from every other phone, whatever the User muted.
+    if (e.type !== 'approval.decided' && !gate.permits(e, node)) return;
+    // Only the phones of the User whose Node it is, and none while they are disabled.
+    if (this.deps.store.user(owner)?.disabled_at !== null) return;
+    const devices = this.deps.store.listDevices(owner);
+    for (const device of devices) {
+      this.deps.sender.send(device, message).catch((error: unknown) => {
+        this.deps.logger.warn('push failed', { device: device.id, kind: message.kind, error: describeError(error) });
+      });
+    }
+  }
+
+  private gateFor(owner: string): NotificationGate {
+    let gate = this.gates.get(owner);
+    if (!gate) {
+      gate = new NotificationGate(notificationFilter(this.deps.store, owner));
+      this.gates.set(owner, gate);
+    }
+    return gate;
+  }
+
+  messageFor(node: string, e: ControlEvent): PushMessage | null {
+    const { t, has } = this.i18n;
+    const blank = {
+      node,
+      approval_id: null,
+      project: null,
+      tool_name: null,
+      park_kind: null,
+      outcome: null,
+      expires_at: null,
+    };
+    // eslint-disable-next-line @typescript-eslint/switch-exhaustiveness-check -- Only events that require the user's attention produce a push.
+    switch (e.type) {
+      case 'approval.requested': {
+        const noun = t(`push.${e.kind}`);
+        return {
+          ...blank,
+          kind: e.type,
+          collapse_id: `${node}:${e.approval_id}`,
+          session_id: e.session_id,
+          approval_id: e.approval_id,
+          project: e.project,
+          tool_name: e.tool_name,
+          park_kind: e.kind,
+          expires_at: e.expires_at,
+          title: t('push.title', { what: noun, node }),
+          body: `${projectDisplayName(e.project, this.deps.state.session(node, e.session_id)?.cwd)}: ${e.tool_name}`,
+        };
+      }
+      case 'approval.reminder': {
+        const approval = this.deps.state.approval(node, e.approval_id);
+        return {
+          ...blank,
+          kind: e.type,
+          collapse_id: `${node}:${e.approval_id}`,
+          session_id: e.session_id,
+          approval_id: e.approval_id,
+          project: approval?.project ?? null,
+          tool_name: approval?.tool_name ?? null,
+          park_kind: approval?.kind ?? null,
+          expires_at: e.expires_at,
+          title: t('push.stillWaiting', { node }),
+          body: approval ? `${projectDisplayName(approval.project, this.deps.state.session(node, approval.session_id)?.cwd)}: ${approval.tool_name}` : t('push.stillWaitingBody'),
+        };
+      }
+      case 'approval.decided':
+        return {
+          ...blank,
+          kind: e.type,
+          collapse_id: `${node}:${e.approval_id}`,
+          session_id: e.session_id,
+          approval_id: e.approval_id,
+          outcome: e.outcome,
+          title: t('push.resolved', { node }),
+          // The outcome as the Operator would say it; the raw value is in `outcome`.
+          body: has(`common.outcome.${e.outcome}`) ? t(`common.outcome.${e.outcome}`) : e.outcome,
+        };
+      case 'turn.completed':
+      case 'session.settled': {
+        const session = this.deps.state.session(node, e.session_id);
+        const completed = turnCompletion(e, session?.origin);
+        if (!completed) return null;
+        const project = session?.project ?? null;
+        return {
+          ...blank,
+          kind: e.type,
+          collapse_id: `${node}:${e.session_id}`,
+          session_id: e.session_id,
+          project,
+          title: t(completed.interrupted ? 'push.stopped' : completed.is_error ? 'push.failed' : 'push.done', { node }),
+          body: session ? sessionLabel(session.session_id, session.project, session.title || t('common.unnamedSession', { id: abbreviateSessionId(session.session_id) }), session.cwd) : e.session_id,
+        };
+      }
+      default:
+        return null;
+    }
+  }
+}

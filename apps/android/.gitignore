@@ -1,0 +1,15 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+*.iml
+.idea/
+
+# Never commit an installable build or a signing key.
+*.apk
+*.aab
+*.jks
+*.keystore

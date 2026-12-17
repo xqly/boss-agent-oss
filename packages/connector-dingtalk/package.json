@@ -1,0 +1,28 @@
+{
+  "name": "@boss/connector-dingtalk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Connector: translates the Control Protocol to DingTalk over Stream Mode and owns every rendering decision",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc --build"
+  },
+  "dependencies": {
+    "@boss/connector-common": "workspace:*",
+    "@boss/i18n": "workspace:*",
+    "@boss/protocol": "workspace:*",
+    "ws": "^8.22.0"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.0"
+  }
+}

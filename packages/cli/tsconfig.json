@@ -1,0 +1,42 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": [
+    "src/**/*.ts"
+  ],
+  "references": [
+    {
+      "path": "../protocol"
+    },
+    {
+      "path": "../daemon"
+    },
+    {
+      "path": "../agent-claude"
+    },
+    {
+      "path": "../agent-codex"
+    },
+    {
+      "path": "../connector-telegram"
+    },
+    {
+      "path": "../connector-feishu"
+    },
+    {
+      "path": "../connector-dingtalk"
+    },
+    {
+      "path": "../hub"
+    },
+    {
+      "path": "../hook"
+    },
+    {
+      "path": "../i18n"
+    }
+  ]
+}

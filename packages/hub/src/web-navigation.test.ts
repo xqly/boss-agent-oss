@@ -1,0 +1,487 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { describe, it } from 'node:test';
+import { runInNewContext } from 'node:vm';
+import { english } from '@boss/i18n';
+import { parseHTML } from 'linkedom';
+import ts from 'typescript';
+
+const logic: any = await import(new URL('../web/logic.js', import.meta.url).href);
+const { createIcons } = await import(new URL('../web/icons.js', import.meta.url).href);
+const { createWorkspaceTabs } = await import(new URL('../web/workspace-tabs.js', import.meta.url).href);
+logic.setTranslator(english);
+const source = ts.createSourceFile('app.js', readFileSync(new URL('../web/app.js', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+const member = (node: string, name: string, cwd = `/work/${name}`) => ({ node, name, cwd, online: true, stale: false });
+const overview = (...projects: any[]) => ({ groups: [{ projects }], errors: [], unfiled: [] });
+
+/** Exercise real navigation handlers and the page DOM with isolated API replies. */
+function page(extra: string[] = []) {
+  const { document, window } = parseHTML(readFileSync(new URL('../web/index.html', import.meta.url), 'utf8'));
+  let focused: any = null;
+  Object.defineProperty(document, 'activeElement', { get: () => focused });
+  const focusable = (node: any) => { node.focus = () => { focused = node; }; return node; };
+  for (const node of document.querySelectorAll('*')) focusable(node);
+  const create = document.createElement.bind(document);
+  document.createElement = ((name: string) => focusable(create(name))) as typeof document.createElement;
+  const $ = (id: string): any => document.getElementById(id);
+  const location = { hash: '', pathname: '/', search: '' };
+  const addresses: string[] = [];
+  const browserHistory: any = { state: null };
+  const navigate = (state: unknown, _title: string, address?: string) => {
+    browserHistory.state = state;
+    if (address === undefined) return;
+    addresses.push(address);
+    location.hash = address.startsWith('#') ? address : '';
+  };
+  const storage = new Map();
+  const timers = new Map<number, () => void>();
+  let timer = 0;
+  const functions = [
+    'el', 'clear', 'setResult', 'waitingItems', 'visibleWaiting', 'renderNodes', 'nodeButton', 'selectNode', 'openProject', 'renderScope', 'clearOverviewScope',
+    'renderNavigation', 'overviewHash', 'overviewAddress', 'overviewState', 'restoreOverviewScope', 'showOverview', 'followHash', 'showView', 'setNavigationOpen',
+    'openLeader', 'syncWorkspaceTab', 'navigateWorkspaceTab', 'trackOverviewReading', 'restoreOverviewReading',
+    'onNavigationKey', 'onKey', 'loadOverview', 'scheduleOverview', 'rememberSessionProjects', 'visibleActivity',
+    'fileLayerOpen', 'openFiles', 'closeFiles', 'fileEntryState', 'leaveFiles', ...extra,
+  ];
+  const bindings = ['state', 'VIEWS', 'PANELS', 'NODE_NAME', 'TASK_HASH', 'SERVER_HASH', 'visible', 'visibleSession'];
+  const declarations = source.statements.flatMap((statement) => ts.isVariableStatement(statement) ? [...statement.declarationList.declarations] : [])
+    .filter((declaration) => bindings.includes(declaration.name.getText(source)));
+  const handlers = source.statements.filter((statement) => ts.isFunctionDeclaration(statement) && functions.includes(statement.name!.text));
+  const waitingOpen = source.statements.find((statement) => ts.isExpressionStatement(statement) && statement.getText(source).startsWith("$('waiting-open').addEventListener("))!;
+  assert.equal(handlers.length, functions.length);
+  assert.equal(declarations.length, bindings.length);
+  const context: any = {
+    ...logic, document, location, $, Element: window.Element, enc: encodeURIComponent, URLSearchParams,
+    icon: createIcons(document),
+    CSS: { escape: (value: string) => value.replaceAll('"', '\\"') },
+    history: Object.assign(browserHistory, { pushState: navigate, replaceState: navigate }),
+    localStorage: { getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) },
+    matchMedia: () => ({ matches: context.narrow }), narrow: false,
+    channelScan: { close() {} }, statusReader: { open() {}, close() {} },
+    hubUpdates: { close() {} }, refreshHubPermission() {}, renderHubUpdate() {},
+    keyOf: (item: any) => `${item.node}\u0000${item.session_id}`,
+    setTimeout: (callback: () => void) => { timers.set(++timer, callback); return timer; },
+    clearTimeout: (id: number) => timers.delete(id),
+    requestAnimationFrame: () => 1, cancelAnimationFrame() {},
+    renderSessions() {}, renderProjects() {}, renderNewTaskNodes() {}, scheduleFeed() {}, renderApprovals() {},
+    newProjects: { state: { node: null, error: null, loading: false } },
+    nodeOnline: (node: string) => context.view.state.nodes.some((entry: any) => entry.name === node && entry.online),
+    loadNewTaskNode: () => {},
+    historyReads: [],
+    historySchedules: [],
+    scheduleHistory: (delay: number) => context.historySchedules.push(delay),
+    loadHistory: async () => { context.historyReads.push(context.view.state.selected); }, taskSession: () => context.view.state.task?.session,
+    renderAll: () => {
+      context.view.rememberSessionProjects(context.view.state.sessions);
+      context.view.renderNodes();
+      context.view.renderScope();
+    },
+    openPanel: (name: string) => context.view.showView(name),
+    openServer: () => {}, serverReader: { state: {} },
+    openTask: (node: string, session_id: string) => {
+      context.view.state.task = { node, session_id };
+      context.view.showView('task');
+    },
+    api: async () => { throw new Error('unexpected API request'); },
+  };
+  const view = runInNewContext(`
+    ${declarations.map((declaration) => `const ${declaration.getText(source)};`).join('\n')}
+    ${handlers.map((statement) => statement.getText(source)).join('\n')}
+    ${waitingOpen.getText(source)}
+    ({ ${[...bindings, ...functions].join(', ')} });
+  `, context);
+  context.view = view;
+  context.workspaceTabs = createWorkspaceTabs({
+    root: $('workspace-tabs'), icon: context.icon, t: logic.t, navigate: view.navigateWorkspaceTab, storage: () => context.localStorage,
+  });
+  view.state.me = { id: 'one', role: 'user' };
+  context.workspaceTabs.setUser(view.state.me.id);
+  view.state.nodes = [{ name: 'node-2', online: true }, { name: 'node-10', online: true }, { name: 'offline', online: false }];
+  view.state.overview = overview(member('node-2', 'id-one', '/a/demo'), member('node-2', 'id-two', '/b/demo'), member('node-10', 'id-one'));
+  $('app').hidden = false;
+  view.showView('overview');
+  browserHistory.state = view.overviewState();
+  return { view, context, document, $, location, addresses, timers };
+}
+
+describe('files over the page they were opened from', () => {
+  it('takes every file back in one step to the task under them, which stays as it was', () => {
+    const { view, context, $, location } = page();
+    const gone: number[] = [];
+    context.history.go = (delta: number) => { gone.push(delta); };
+    let opened = 0;
+    const openTask = context.openTask;
+    context.openTask = (...args: [string, string]) => { opened++; openTask(...args); };
+    location.hash = '#task=node-2/s_1';
+    context.openTask('node-2', 's_1');
+    context.history.replaceState(view.overviewState(), '');
+    $('task-files').focus();
+    view.openFiles();
+    assert.equal($('files').hidden, false);
+    assert.equal($('task').hidden, false);
+    context.history.pushState(view.fileEntryState(), '', '#files=node-2&path=%2Fwork%2Fa.md');
+    context.history.pushState(view.fileEntryState(), '', '#files=node-2&path=%2Fwork%2Fb.md');
+    view.leaveFiles();
+    assert.deepEqual(gone, [-2]);
+    // The browser is back on the task's own entry.
+    location.hash = '#task=node-2/s_1';
+    context.history.replaceState(view.overviewState(), '');
+    view.followHash();
+    assert.equal($('files').hidden, true);
+    assert.equal($('task').hidden, false);
+    assert.equal(opened, 1);
+    assert.ok(context.document.activeElement === $('task-files'));
+  });
+
+  it('closes a file opened from its address onto the list, and any other page closes it too', () => {
+    const { view, context, $, location } = page();
+    const gone: number[] = [];
+    context.history.go = (delta: number) => { gone.push(delta); };
+    view.state.fileViewer = { matches: () => false, open: () => view.openFiles(), close() {}, label: () => 'a.md' };
+    location.hash = '#files=node-2&path=%2Fwork%2Fa.md';
+    view.followHash();
+    assert.equal($('files').hidden, false);
+    context.history.pushState(view.fileEntryState(), '', '#files=node-2&path=%2Fwork%2Fb.md');
+    view.leaveFiles();
+    assert.deepEqual(gone, []);
+    assert.equal($('files').hidden, true);
+    assert.equal($('overview').hidden, false);
+    assert.equal(location.hash.startsWith('#files='), false);
+    view.openFiles();
+    view.showView('settings');
+    assert.equal($('files').hidden, true);
+  });
+});
+
+describe('project navigation', () => {
+  it('restores a Leader reading position after the historical rows needed for that position arrive', async () => {
+    const { view, context, $ } = page(['loadHistory']);
+    const main = $('main-content');
+    let top = 0;
+    let max = 800;
+    let paint!: () => void;
+    context.requestAnimationFrame = (callback: () => void) => { paint = callback; return 1; };
+    Object.defineProperty(main, 'scrollTop', { get: () => top, set: (next: number) => { top = Math.min(next, max); } });
+    view.selectNode('node-2');
+    view.trackOverviewReading('overview');
+    paint();
+    main.scrollTop = 750;
+    view.trackOverviewReading('settings');
+    max = 10;
+    view.trackOverviewReading('overview');
+    paint();
+    assert.equal(main.scrollTop, 10);
+    context.api = async () => ({ status: 200, body: { sessions: [] } });
+    context.renderSessions = () => { max = 800; };
+    await view.loadHistory();
+    assert.equal(main.scrollTop, 750);
+  });
+
+  it('opens all Nodes from the global waiting count when the selected project has no requests', () => {
+    const { view, $, document } = page();
+    view.state.sessions = [{
+      node: 'node-2', session_id: 's-plan', state: 'settled', parked_on: [],
+      plan_confirmation: {
+        plan_id: 'plan-12345678', state: 'pending', requested_at: 1, preview: '# Plan',
+        capabilities: { execute: true, feedback: true },
+      },
+    }];
+    view.openProject('node-10', 'id-one');
+    assert.equal($('waiting-count').textContent, '');
+    assert.equal($('waiting-global-count').textContent, '1');
+    assert.equal(document.title, '(1) Boss Agent');
+    $('waiting').scrollIntoView = () => {};
+    $('waiting-open').click();
+    assert.equal(view.state.selected, null);
+    assert.equal(view.state.project, null);
+    assert.equal($('waiting-count').textContent, '1');
+    assert.ok(document.activeElement === $('waiting-title'));
+  });
+
+  it('keeps Node order, separates expansion from selection and distinguishes duplicate folder names', () => {
+    const { view, document, $ } = page();
+    view.renderNodes();
+    assert.deepEqual([...document.querySelectorAll('#nodes button[data-node]')].map((button) => button.getAttribute('data-node')), ['', 'node-10', 'node-2', 'offline']);
+    const toggle = document.querySelector('[data-navigation-key="expand:node-2"]') as any;
+    assert.equal($('node-projects-node-2').hidden, true);
+    toggle.click();
+    assert.equal($('node-projects-node-2').hidden, false);
+    assert.equal(view.state.selected, null);
+    assert.match($('node-projects-node-2').textContent, /\/a\/demo/);
+    assert.match($('node-projects-node-2').textContent, /\/b\/demo/);
+    view.renderNodes();
+    assert.equal($('node-projects-node-2').hidden, false);
+    const project = document.querySelector('[data-project-node="node-2"][data-project="id-two"]') as any;
+    project.click();
+    assert.equal(view.state.selected, 'node-2');
+    assert.equal(view.state.project, 'id-two');
+    assert.equal(document.querySelectorAll('#nodes [aria-current="page"]').length, 1);
+    assert.equal($('overview-title').textContent, 'node-2 / demo');
+  });
+
+  it('preserves project addresses on startup, reload and task return, and clears them for a Node', () => {
+    const { view, context, location, document } = page();
+    const allNodes = context.history.state;
+    location.hash = logic.projectHash('node-2', 'id-one');
+    view.renderNodes();
+    assert.equal(location.hash, '#project=node-2/id-one');
+    view.followHash();
+    assert.equal(view.state.project, 'id-one');
+    view.showView('task');
+    location.hash = '#task=node-2/s1';
+    view.showOverview();
+    assert.equal(location.hash, '#project=node-2/id-one');
+    assert.deepEqual(context.historySchedules, [0], 'back on the list, its finished tasks are asked for again');
+    (document.querySelector('button[data-node="node-10"]') as any).click();
+    assert.deepEqual(context.historySchedules, [0], 'a scope change on the list asks once, by itself');
+    assert.equal(location.hash, '#leader=node-10');
+    assert.equal(view.state.project, null);
+    assert.equal(view.state.repository, null);
+    location.hash = '#project=node-2/id-two';
+    view.followHash();
+    assert.equal(view.state.selected, 'node-2');
+    assert.equal(view.state.project, 'id-two');
+    location.hash = '';
+    context.history.state = allNodes;
+    view.followHash();
+    assert.equal(view.state.project, null);
+    assert.equal(view.state.selected, null, 'Back restores the all-Nodes scope that preceded project selection');
+    assert.equal(context.historyReads.at(-1), null, 'restoring a different Node scope also reloads its history');
+  });
+
+  it('keeps focus and expansion while Nodes reorder and never filters global request counts', () => {
+    const { view, document, $ } = page();
+    view.selectNode('node-2');
+    view.state.project = 'id-one';
+    view.state.approvals = [{ node: 'node-10', expires_at: null, stale: false }];
+    view.renderNodes();
+    const button: any = document.querySelector('button[data-project-node="node-2"][data-project="id-one"]');
+    button.focus();
+    view.state.nodes[0].online = false;
+    view.renderNodes();
+    assert.equal((document.activeElement as any).dataset.project, 'id-one');
+    assert.equal($('node-projects-node-2').hidden, false);
+    assert.equal($('waiting-global-count').textContent, '1');
+  });
+
+  it('retains offline or failed project selections but falls back after confirmed removal', async () => {
+    const { view, context, location, $ } = page();
+    view.openProject('node-2', 'id-one');
+    context.api = async () => ({ status: 503, body: {} });
+    await view.loadOverview();
+    assert.equal(view.state.project, 'id-one');
+    assert.match($('node-projects-node-2').textContent, /Last reported/);
+    context.api = async () => ({ status: 200, body: { ...overview(), errors: [{ node: 'node-2', error: 'offline' }] } });
+    await view.loadOverview();
+    assert.equal(view.state.project, 'id-one');
+    context.api = async () => ({ status: 200, body: overview(member('node-2', 'id-two')) });
+    await view.loadOverview();
+    assert.equal(view.state.project, null);
+    assert.equal(view.state.selected, 'node-2');
+    assert.equal(location.hash, '#leader=node-2');
+    view.openProject('missing-node', 'missing-project');
+    assert.equal(view.state.selected, null);
+    assert.equal(view.state.project, null);
+  });
+
+  it('ignores an older project overview after an add or a newer refresh', async () => {
+    const { view, context } = page();
+    const answers: Array<(reply: any) => void> = [];
+    context.api = () => new Promise((done) => answers.push(done));
+    const old = view.loadOverview();
+    const fresh = view.loadOverview(true);
+    answers[1]!({ status: 200, body: overview(member('node-2', 'new')) });
+    await fresh;
+    answers[0]!({ status: 200, body: overview(member('node-2', 'old')) });
+    await old;
+    assert.equal(logic.projectsOnNode(view.state.overview, 'node-2')[0].name, 'new');
+    assert.equal(view.state.overviewLoading, false);
+  });
+
+  it('recovers the selected project in the creation form when its offline Node reconnects', async () => {
+    const { view, context } = page();
+    view.openProject('node-2', 'id-one');
+    context.newProjects.state = { node: 'node-2', error: { status: 503 }, loading: false };
+    const preferred: string[] = [];
+    context.loadNewTaskNode = (project: string) => { preferred.push(project); };
+    context.api = async () => ({ status: 200, body: overview(member('node-2', 'id-one')) });
+    view.state.nodes[0].online = false;
+    await view.loadOverview();
+    assert.deepEqual(preferred, []);
+    view.state.nodes[0].online = true;
+    await view.loadOverview();
+    assert.deepEqual(preferred, ['id-one']);
+    context.newProjects.state.node = 'node-10';
+    await view.loadOverview();
+    assert.deepEqual(preferred, ['id-one'], 'a later explicit choice on another Node stays intact');
+  });
+
+  it('matches exact Node and project ids for Sessions and Activity, including historical metadata', () => {
+    const { view } = page();
+    const sessions = [
+      { node: 'node-2', session_id: 'one', project: 'id-one', repository: 'same' },
+      { node: 'node-2', session_id: 'two', project: 'id-two', repository: 'same' },
+      { node: 'node-10', session_id: 'three', project: 'id-one', repository: 'same' },
+    ];
+    view.selectNode('node-2');
+    view.state.project = 'id-one';
+    assert.deepEqual(sessions.filter(view.visibleSession).map((session) => session.session_id), ['one']);
+    view.rememberSessionProjects(sessions);
+    assert.equal(view.visibleActivity({ node: 'node-2', session: 'one' }), true);
+    assert.equal(view.visibleActivity({ node: 'node-2', session: 'two' }), false);
+    assert.equal(view.visibleActivity({ node: 'node-2', session: 'unknown' }), false);
+    assert.equal(view.visibleActivity({ node: 'node-2', session: null }), true);
+    assert.equal(view.visibleActivity({ node: 'node-10', session: 'three' }), false);
+    view.selectNode(null);
+    view.state.repository = 'same';
+    assert.equal(sessions.filter(view.visibleSession).length, 3);
+  });
+
+  it('round-trips encoded project ids and safely rejects malformed addresses', () => {
+    const hash = logic.projectHash('node-2', '项目 / %');
+    assert.deepEqual(logic.readProjectRoute(hash), { node: 'node-2', project: '项目 / %' });
+    assert.equal(logic.readProjectRoute('#project=node-2/%xy'), null);
+    assert.equal(logic.readProjectRoute('#project=node-2/one/two'), null);
+  });
+});
+
+describe('workspace tab destinations', () => {
+  it('opens tabs for Interns only, shows their list after the last closes and leaves management in place', () => {
+    const { view, location, $ } = page();
+    const strip = $('workspace-tabs');
+    const names = () => [...strip.querySelectorAll('.workspace-tab-open')].map((button: any) => button.textContent);
+    location.hash = '#leader=node-10';
+    view.followHash();
+    view.openProject('node-2', 'id-one');
+    assert.deepEqual(names(), []);
+    location.hash = '#task=node-2/session';
+    view.followHash();
+    assert.deepEqual(names(), ['session']);
+    strip.querySelector('.is-active .workspace-tab-close').click();
+    assert.equal(strip.hidden, true);
+    assert.equal($('overview').hidden, false);
+    assert.equal(location.hash, '#project=node-2/id-one');
+    location.hash = '#task=node-2/session';
+    view.followHash();
+    location.hash = '#settings';
+    view.followHash();
+    strip.querySelector('.workspace-tab-close').click();
+    assert.ok(!$('settings').hidden);
+    assert.equal(location.hash, '#settings');
+  });
+});
+
+describe('focused views and phone navigation', () => {
+  it('removes work panels and their keyboard shortcuts from every management view', () => {
+    const { view, $, document } = page();
+    for (const name of ['manage', 'projects', 'account', 'channels', 'notifications', 'server', 'system', 'help']) {
+      view.showView(name);
+      assert.equal($('waiting').hidden, true);
+      assert.equal($('activity').hidden, true);
+      assert.equal($('app').classList.contains('focused-view'), true);
+      view.onKey({ target: document.body, key: 'j', preventDefault: () => assert.fail('hidden cards cannot receive keyboard navigation') });
+    }
+    view.showView('overview');
+    assert.equal($('waiting').hidden, false);
+    assert.equal($('activity').hidden, false);
+    assert.equal($('app').classList.contains('focused-view'), false);
+    // A task keeps its own requests above its box, and its facts where Activity stood.
+    view.showView('task');
+    assert.equal($('waiting').hidden, true);
+    assert.equal($('activity').hidden, true);
+    assert.equal($('app').classList.contains('focused-view'), false);
+  });
+
+  it('traps focus, closes on Escape or selection and restores the desktop navigation', () => {
+    const { view, context, $, document } = page();
+    context.narrow = true;
+    view.renderNodes();
+    view.setNavigationOpen(false);
+    assert.equal($('navigation').hidden, true);
+    view.setNavigationOpen(true);
+    assert.ok(document.activeElement === $('navigation-close'));
+    assert.equal($('main-content').inert, true);
+    let prevented = false;
+    view.onNavigationKey({ key: 'Tab', shiftKey: true, preventDefault: () => { prevented = true; } });
+    assert.equal(prevented, true);
+    assert.ok(document.activeElement === $('help-open'));
+    view.onNavigationKey({ key: 'Escape', preventDefault() {} });
+    assert.equal($('navigation').hidden, true);
+    assert.equal($('main-content').inert, false);
+    assert.ok(document.activeElement === $('navigation-open'));
+    view.setNavigationOpen(true);
+    view.openProject('node-2', 'id-one');
+    assert.equal(view.state.navigationOpen, false);
+    assert.equal($('navigation-backdrop').hidden, true);
+    context.narrow = false;
+    view.setNavigationOpen(false);
+    assert.equal($('navigation').hidden, false);
+    assert.equal($('navigation').hasAttribute('aria-modal'), false);
+  });
+
+  it('keeps a folded desktop workspace reachable after using the phone drawer', () => {
+    const { view, context, $, document } = page();
+    const sidebar = $('navigation');
+    $('app').classList.add('workspace-folded');
+    view.setNavigationOpen(false);
+    assert.equal(sidebar.inert, true);
+
+    context.narrow = true;
+    view.setNavigationOpen(true);
+    assert.equal(sidebar.hidden, false);
+    assert.equal(sidebar.inert, false);
+    assert.equal($('main-content').inert, true);
+    assert.ok(document.activeElement === $('navigation-close'));
+
+    context.narrow = false;
+    view.setNavigationOpen(false);
+    assert.equal(sidebar.inert, true);
+    assert.equal($('main-content').inert, false);
+    assert.ok(document.activeElement === $('workspace-toggle'));
+  });
+});
+
+describe('Shell navigation', () => {
+  const shellId = 'a'.repeat(32);
+  function shells() {
+    const r = page(['shellEntries', 'openShell', 'renderCrumbs']);
+    const shown: string[] = [];
+    const fake: any = {
+      list: (node: string) => node === 'node-2'
+        ? { status: 'ready', shells: [{ shell_id: shellId, cwd: '/home/ann/boss-agent', command: 'vim', created_at: 1, activity_at: null, attached: 1 }] }
+        : node === 'node-10' ? { status: 'host_stopped', shells: [] } : null,
+      show(node: string, id: string) { shown.push(`${node}/${id}`); fake.current = { node, shellId: id }; },
+      visible() {}, refresh: async () => {}, current: null,
+    };
+    r.view.state.shellViews = fake;
+    r.context.loadShellViews = async () => fake;
+    r.context.newShell = async () => {};
+    r.view.state.nodes = [{ name: 'node-2', online: true, shell_supported: true }, { name: 'node-10', online: true, shell_supported: true }, { name: 'offline', online: false }];
+    r.view.state.expandedNodes.set('node-2', true);
+    r.view.state.expandedNodes.set('node-10', true);
+    return { ...r, shown, fake };
+  }
+
+  it('opens a Shell from its address and gives it the whole work column', async () => {
+    const { view, $, location, shown, document } = shells();
+    location.hash = `#shell=node-2/${shellId}`;
+    view.followHash();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.deepEqual(shown, [`node-2/${shellId}`]);
+    assert.equal($('shell').hidden, false);
+    assert.equal($('overview').hidden, true);
+    assert.equal($('waiting').hidden, true);
+    assert.equal($('activity').hidden, true);
+    assert.ok($('app').classList.contains('focused-view'));
+    view.renderNavigation();
+    assert.equal(document.querySelector(`[data-navigation-key="shell:node-2/${shellId}"]`).getAttribute('aria-current'), 'page');
+    $('shell-node').textContent = 'node-2';
+    $('shell-title').textContent = 'boss-agent · vim';
+    view.renderCrumbs();
+    assert.deepEqual([...$('crumbs').querySelectorAll('li')].map((item: any) => item.textContent.trim()), ['Workspace', 'node-2', 'boss-agent · vim']);
+    // The same address again opens nothing twice.
+    view.followHash();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(shown.length, 1);
+  });
+});

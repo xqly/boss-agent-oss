@@ -1,0 +1,37 @@
+{
+  "name": "boss-agent-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Central management of coding-agent sessions across multiple machines, driven from an instant-messaging client",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "preinstall": "node scripts/prepare.mjs",
+    "setup:services": "node scripts/install.mjs",
+    "build": "node scripts/build.mjs",
+    "clean": "node scripts/build.mjs --clean",
+    "test": "pnpm run build && node scripts/test.mjs",
+    "lint": "eslint . --max-warnings 0",
+    "lint:fix": "eslint . --fix --max-warnings 0",
+    "check:seam": "bash scripts/check-seam.sh",
+    "check": "pnpm run check:seam && pnpm run lint && pnpm run test",
+    "boss": "node packages/cli/dist/main.js",
+    "restart": "node scripts/restart.mjs",
+    "restart:hq": "pnpm run build && node scripts/restart.mjs hq",
+    "update:services": "node scripts/update.mjs",
+    "i18n:check": "node packages/i18n/dist/check.js"
+  },
+  "devDependencies": {
+    "@eslint/js": "10",
+    "@eslint/json": "2",
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^20.19.9",
+    "eslint": "10",
+    "globals": "16",
+    "typescript": "^5.9.2",
+    "typescript-eslint": "8"
+  }
+}

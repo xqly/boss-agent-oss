@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Node enrolment exports a self-contained bundle of the deployed commit.
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Persistent terminal test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tmux util-linux
+
+      # ADR-0001, mechanically. This runs before the build so that a seam
+      # violation is reported as itself rather than as a downstream type error.
+      - name: ADR-0001 seam check
+        run: bash scripts/check-seam.sh
+
+      - name: Lint
+        run: pnpm lint
+
+      - run: pnpm build
+
+      - name: Test
+        run: node scripts/test.mjs
+
+      # Three suites are deliberately absent: they need credentials and spend real
+      # tokens, the second needs a real terminal, and the third takes ten minutes
+      # by design. Run all three by hand after every Claude Code upgrade —
+      #   BOSS_SMOKE=1 node scripts/test.mjs packages/cli/dist/smoke.test.js
+      #   BOSS_TTY=1   node scripts/test.mjs packages/cli/dist/tty.test.js
+      #   BOSS_PARK=1  node scripts/test.mjs packages/cli/dist/hook-park.test.js
+      # The park suite is the one that catches a moved hook-cancellation cap, which
+      # is what silently turned "Approvals park indefinitely" into ten minutes. The
+      # same cap in a terminal is a fourth, gated again because it adds eleven
+      # minutes to the TTY suite and answers a question that changes rarely —
+      #   BOSS_TTY=1 BOSS_TTY_PARK=1 node scripts/test.mjs packages/cli/dist/tty.test.js
+      # Worth running when the cap moves: it asserts the fallback, not the number.

@@ -1,0 +1,28 @@
+{
+  "name": "@boss/agent-claude",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Agent Adapter for the Claude Code CLI",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc --build"
+  },
+  "dependencies": {
+    "@boss/hook": "workspace:*",
+    "@boss/i18n": "workspace:^",
+    "@boss/protocol": "workspace:*",
+    "@xterm/headless": "6.0.0",
+    "node-pty": "1.1.0"
+  }
+}

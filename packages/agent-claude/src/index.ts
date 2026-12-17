@@ -1,0 +1,30 @@
+import type { AgentAdapterFactory, AgentSpawnSpec } from '@boss/protocol';
+import { ClaudePtyAdapter, type ClaudePtyAdapterOptions } from './pty-adapter.js';
+import { limitClaudeTitler, requestClaudeTitle } from './title.js';
+
+export * from './adapter.js';
+export * from './auto-mode.js';
+export * from './pty-adapter.js';
+export * from './options.js';
+export * from './skills.js';
+export * from './settings.js';
+export * from './terminal-host.js';
+export * from './native-sessions.js';
+export * from './stream.js';
+export * from './title.js';
+export * from './control-process.js';
+export * from './transcript.js';
+export * from './history.js';
+
+/** How many title helpers a Node runs at once; each is a whole `claude` process. */
+export const CLAUDE_TITLERS_AT_ONCE = 2;
+
+/** The factory the Daemon is handed at start-up. Its Sessions share one bounded titler. */
+export function createClaudeAdapterFactory(options: ClaudePtyAdapterOptions = {}): AgentAdapterFactory {
+  const titler = options.titler ?? limitClaudeTitler((request) => requestClaudeTitle(request, { bin: options.bin ?? 'claude' }), CLAUDE_TITLERS_AT_ONCE);
+  const shared = { ...options, titler };
+  const factory: AgentAdapterFactory = (spec: AgentSpawnSpec) => new ClaudePtyAdapter(spec, shared);
+  // A Claude agent an earlier release started, carried over by a live switch (ADR-0021).
+  factory.takeOver = (from) => ClaudePtyAdapter.takeOver(from, shared);
+  return factory;
+}

@@ -1,0 +1,13 @@
+export { deepseekClient, ModelError, ReplyParser, wordsOf } from './model.js';
+export type { ContentBlock, DeepSeekOptions, Message, ModelClient, ModelErrorKind, ModelReply, ModelRequest, ToolDefinition, Usage } from './model.js';
+export { MAX_ROUNDS, runTurn } from './loop.js';
+export type { Recorded, ToolOutcome, ToolResult, TurnOptions, TurnResult } from './loop.js';
+export { buildMessages, buildRequest, NOT_RUN } from './transcript.js';
+export type { BuildOptions, BuiltRequest, Entry } from './transcript.js';
+export { ADMIN_TOOL_DEFINITIONS, DIRECT_TIMEOUT_MS, LIST_RESULT_LIMIT, MAX_STEPS, render, RESULT_LIMIT, runsConcurrently, runTool, TEXT_LIMIT, TOOL_DEFINITIONS, toolsFor, toolTimeout } from './tools.js';
+export { ADMIN_PERSONA, PERSONA } from './persona.js';
+export { ToolError } from './ports.js';
+export type { AccountAspect, ActionsProposal, AdminReader, AnswerChoice, AnswerProposal, Approach, AssistantPorts, CardSink, CommandProposal, DirectProposal, FleetReader, HqAspect, Json, LeaderAspect, LeaderQuery, ProposedAction, ProposedStep, SecretaryRole, StepsProposal, TaskAspect, TaskOrigin, TaskProposal, TaskQuery } from './ports.js';
+export { ACTION_FIELDS, ACTIONS, actionSpec, finishesLater, isDanger, isDirect, isPageOnly, MAX_ACTIONS, MAX_DIRECT, offeredFor, proposableBy } from './actions.js';
+export type { ActionSpec, ActionUse } from './actions.js';
+export { MASK, redact } from './redact.js';

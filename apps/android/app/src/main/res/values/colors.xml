@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The page's own background, the bg variable in packages/hub/web/app.css. -->
+    <color name="page">#FFFFFF</color>
+    <!-- The tile of packages/hub/web/favicon.svg. -->
+    <color name="launcher_background">#15171C</color>
+</resources>

@@ -1,0 +1,133 @@
+/** Only an Intern opens a tab. Tabs an earlier page saved for Leaders or Projects are dropped. */
+function keyOf(tab) {
+  if (tab?.kind !== 'task' || typeof tab.node !== 'string' || !tab.node || typeof tab.id !== 'string' || !tab.id) return null;
+  return JSON.stringify([tab.kind, tab.node, tab.id]);
+}
+
+/** The route owns selection. Leaving for any other page deselects, without closing anything. */
+export function createWorkspaceTabs({ root, icon, t, navigate, onClose, storage = () => sessionStorage }) {
+  const tabs = new Map();
+  const rows = new Map();
+  let user = null;
+  let active = null;
+  let recent = [];
+  const storageKey = () => `boss.hub.workspaceTabs:${user}`;
+
+  function persist() {
+    try {
+      storage().setItem(storageKey(), JSON.stringify({ tabs: [...tabs.values()], recent }));
+    } catch { /* Storage unavailable; navigation still works in memory. */ }
+  }
+
+  function setUser(id) {
+    if (user === id) return;
+    user = id;
+    active = null;
+    recent = [];
+    tabs.clear();
+    rows.clear();
+    root.replaceChildren();
+    if (user != null) {
+      try {
+        const saved = JSON.parse(storage().getItem(storageKey()));
+        for (const tab of Array.isArray(saved?.tabs) ? saved.tabs : []) {
+          const key = keyOf(tab);
+          if (key && typeof tab.label === 'string' && tab.label) tabs.set(key, tab);
+        }
+        const order = Array.isArray(saved?.recent) ? saved.recent : [];
+        recent = [...new Set([...order.filter((key) => tabs.has(key)), ...tabs.keys()])];
+      } catch { /* Ignore unreadable state and keep the current route usable. */ }
+    }
+    render();
+  }
+
+  function visit(tab) {
+    if (user == null) return;
+    const key = keyOf(tab);
+    const old = tabs.get(key);
+    const label = key && (tab.label || old?.label || tab.id);
+    if (key === active && (!key || label === old?.label)) return;
+    active = key;
+    if (key) {
+      tabs.set(key, { kind: tab.kind, node: tab.node, id: tab.id, label });
+      recent = [key, ...recent.filter((item) => item !== key)];
+      persist();
+    }
+    render();
+    if (key) reveal(key);
+  }
+
+  // Only move this strip; scrollIntoView can also jump the conversation or the page.
+  function reveal(key) {
+    const bounds = root.getBoundingClientRect();
+    const tab = rows.get(key).row.getBoundingClientRect();
+    if (tab.left < bounds.left) root.scrollLeft += tab.left - bounds.left;
+    else if (tab.right > bounds.right) root.scrollLeft += tab.right - bounds.right;
+  }
+
+  function close(key) {
+    if (!tabs.has(key)) return;
+    const tab = tabs.get(key);
+    const focused = rows.get(key).row.contains(root.ownerDocument.activeElement);
+    tabs.delete(key);
+    recent = recent.filter((item) => item !== key);
+    rows.get(key).row.remove();
+    rows.delete(key);
+    const closingActive = key === active;
+    if (closingActive) active = recent[0] ?? null;
+    persist();
+    render();
+    if (closingActive) {
+      if (active) reveal(active);
+      navigate(tabs.get(active) ?? null);
+    }
+    onClose?.(tab);
+    if (focused) rows.get(active ?? recent[0])?.open.focus({ preventScroll: true });
+  }
+
+  function makeRow(key) {
+    const doc = root.ownerDocument;
+    const row = doc.createElement('div');
+    row.className = 'workspace-tab';
+    const open = doc.createElement('button');
+    open.type = 'button';
+    open.className = 'workspace-tab-open';
+    const label = doc.createElement('span');
+    label.className = 'workspace-tab-label';
+    open.append(icon('bot'), label);
+    open.addEventListener('click', () => { if (active !== key) navigate(tabs.get(key)); });
+    const dismiss = doc.createElement('button');
+    dismiss.type = 'button';
+    dismiss.className = 'workspace-tab-close';
+    dismiss.append(icon('x'));
+    dismiss.addEventListener('click', () => close(key));
+    row.append(open, dismiss);
+    root.append(row);
+    return { row, open, label, dismiss };
+  }
+
+  function render() {
+    root.hidden = !tabs.size;
+    for (const [key, tab] of tabs) {
+      if (!rows.has(key)) rows.set(key, makeRow(key));
+      const { row, open, label, dismiss } = rows.get(key);
+      if (label.textContent !== tab.label) label.textContent = tab.label;
+      open.title = tab.label;
+      dismiss.title = t('web.tabs.close', { name: tab.label });
+      dismiss.setAttribute('aria-label', dismiss.title);
+      row.classList.toggle('is-active', key === active);
+      if (key === active) open.setAttribute('aria-current', 'page');
+      else open.removeAttribute('aria-current');
+    }
+  }
+
+  return {
+    setUser, visit, refresh: render,
+    signOut() {
+      if (user != null) {
+        try { storage().removeItem(storageKey()); } catch { /* Storage unavailable. */ }
+      }
+      setUser(null);
+    },
+  };
+}

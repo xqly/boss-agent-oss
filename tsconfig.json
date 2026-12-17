@@ -1,0 +1,44 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "packages/protocol"
+    },
+    {
+      "path": "packages/i18n"
+    },
+    {
+      "path": "packages/agent-claude"
+    },
+    {
+      "path": "packages/agent-codex"
+    },
+    {
+      "path": "packages/daemon"
+    },
+    {
+      "path": "packages/connector-common"
+    },
+    {
+      "path": "packages/connector-telegram"
+    },
+    {
+      "path": "packages/connector-feishu"
+    },
+    {
+      "path": "packages/connector-dingtalk"
+    },
+    {
+      "path": "packages/assistant"
+    },
+    {
+      "path": "packages/hub"
+    },
+    {
+      "path": "packages/hook"
+    },
+    {
+      "path": "packages/cli"
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "name": "@boss/assistant",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The Assistant's model loop: a DeepSeek (Anthropic Messages) client, the tools it may call and its persona. It reads and proposes through ports and can send no command itself (ADR-0032).",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc --build"
+  }
+}

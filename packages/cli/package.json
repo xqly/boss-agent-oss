@@ -1,0 +1,35 @@
+{
+  "name": "@boss/cli",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Boss Agent command line: runs the Leader and its Desk, installs observation hooks, and reports on a Leader",
+  "type": "module",
+  "bin": {
+    "boss": "./dist/main.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc --build"
+  },
+  "dependencies": {
+    "@boss/agent-claude": "workspace:*",
+    "@boss/agent-codex": "workspace:*",
+    "@boss/connector-dingtalk": "workspace:*",
+    "@boss/connector-feishu": "workspace:*",
+    "@boss/connector-telegram": "workspace:*",
+    "@boss/daemon": "workspace:*",
+    "@boss/hook": "workspace:*",
+    "@boss/hub": "workspace:*",
+    "@boss/i18n": "workspace:*",
+    "@boss/protocol": "workspace:*",
+    "node-pty": "1.1.0"
+  }
+}

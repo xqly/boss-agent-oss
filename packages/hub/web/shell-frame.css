@@ -1,0 +1,7 @@
+/*
+ * The Shell document: the terminal fills the frame. Its colours and font come from the
+ * page, which posts them (ADR-0024); nothing here names a word or a colour of its own.
+ */
+html, body { margin: 0; height: 100%; overflow: hidden; }
+#terminal { position: absolute; inset: 0; padding: 6px 4px 4px 8px; box-sizing: border-box; }
+#terminal .xterm { height: 100%; }

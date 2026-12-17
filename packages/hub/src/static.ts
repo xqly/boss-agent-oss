@@ -1,0 +1,121 @@
+import { readFile } from 'node:fs/promises';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { availableLanguages, localesDir, resolveLanguage } from '@boss/i18n';
+import { SHELL_DOCUMENT_HEADERS } from './csp.js';
+
+/**
+ * The web page's files, by name.
+ *
+ * An allowlist rather than a directory: nothing that is not named here is served, so
+ * there is no path to traverse and no stray file — an editor's backup, a token someone
+ * saved next to the page — to leak.
+ */
+const FILES: Record<string, { file: string; type: string; headers?: Readonly<Record<string, string>> }> = {
+  '/': { file: 'index.html', type: 'text/html; charset=utf-8' },
+  '/index.html': { file: 'index.html', type: 'text/html; charset=utf-8' },
+  '/app.js': { file: 'app.js', type: 'text/javascript; charset=utf-8' },
+  '/logic.js': { file: 'logic.js', type: 'text/javascript; charset=utf-8' },
+  '/workspace-tabs.js': { file: 'workspace-tabs.js', type: 'text/javascript; charset=utf-8' },
+  '/skills.js': { file: 'skills.js', type: 'text/javascript; charset=utf-8' },
+  '/boxes.js': { file: 'boxes.js', type: 'text/javascript; charset=utf-8' },
+  '/threads.js': { file: 'threads.js', type: 'text/javascript; charset=utf-8' },
+  '/side-chats.js': { file: 'side-chats.js', type: 'text/javascript; charset=utf-8' },
+  '/attachments.js': { file: 'attachments.js', type: 'text/javascript; charset=utf-8' },
+  '/session-settings.js': { file: 'session-settings.js', type: 'text/javascript; charset=utf-8' },
+  '/enrol.js': { file: 'enrol.js', type: 'text/javascript; charset=utf-8' },
+  '/files.js': { file: 'files.js', type: 'text/javascript; charset=utf-8' },
+  '/file-highlight-worker.js': { file: 'file-highlight-worker.js', type: 'text/javascript; charset=utf-8' },
+  '/markdown.js': { file: 'markdown.js', type: 'text/javascript; charset=utf-8' },
+  '/icons.js': { file: 'icons.js', type: 'text/javascript; charset=utf-8' },
+  '/status.js': { file: 'status.js', type: 'text/javascript; charset=utf-8' },
+  '/sound.js': { file: 'sound.js', type: 'text/javascript; charset=utf-8' },
+  '/shells.js': { file: 'shells.js', type: 'text/javascript; charset=utf-8' },
+  '/todos.js': { file: 'todos.js', type: 'text/javascript; charset=utf-8' },
+  '/assistant.js': { file: 'assistant.js', type: 'text/javascript; charset=utf-8' },
+  '/notifications.js': { file: 'notifications.js', type: 'text/javascript; charset=utf-8' },
+  // A Shell's own document, framed by the page (ADR-0024), and what it loads.
+  '/shell.html': { file: 'shell.html', type: 'text/html; charset=utf-8', headers: SHELL_DOCUMENT_HEADERS },
+  '/shell-frame.js': { file: 'shell-frame.js', type: 'text/javascript; charset=utf-8' },
+  '/shell-bridge.js': { file: 'shell-bridge.js', type: 'text/javascript; charset=utf-8' },
+  '/shell-frame.css': { file: 'shell-frame.css', type: 'text/css; charset=utf-8' },
+  '/app.css': { file: 'app.css', type: 'text/css; charset=utf-8' },
+  '/favicon.svg': { file: 'favicon.svg', type: 'image/svg+xml' },
+  '/favicon-lit.svg': { file: 'favicon-lit.svg', type: 'image/svg+xml' },
+};
+
+/** Installed modules served locally; the page never loads a CDN script. */
+const SCRIPTS: Record<string, string> = {
+  '/file-reference.js': fileURLToPath(import.meta.resolve('@boss/protocol/file-reference')),
+  '/i18n.js': fileURLToPath(import.meta.resolve('@boss/i18n/core')),
+  '/marked.js': fileURLToPath(import.meta.resolve('marked')),
+  '/marked-cjk.js': fileURLToPath(import.meta.resolve('marked-cjk-friendly')),
+  // ES module builds; neither package has an exports map, so the paths resolve as named.
+  '/xterm.js': fileURLToPath(import.meta.resolve('@xterm/xterm/lib/xterm.mjs')),
+  '/xterm-fit.js': fileURLToPath(import.meta.resolve('@xterm/addon-fit/lib/addon-fit.mjs')),
+};
+
+/** Installed stylesheets, served the same way. */
+const STYLES: Record<string, string> = {
+  '/xterm.css': fileURLToPath(import.meta.resolve('@xterm/xterm/css/xterm.css')),
+};
+
+for (const language of ['core', 'markup', 'css', 'clike', 'javascript', 'typescript', 'jsx', 'tsx', 'python', 'go', 'rust', 'c', 'cpp', 'java', 'bash', 'json', 'yaml', 'sql', 'markdown', 'toml', 'ini', 'docker', 'makefile']) {
+  SCRIPTS[`/prism/${language}.js`] = fileURLToPath(import.meta.resolve(`prismjs/components/prism-${language}.js`));
+}
+
+/** `web/` beside `dist/`, which is where the package ships it. */
+export function defaultWebRoot(): string {
+  return resolve(dirname(fileURLToPath(import.meta.url)), '..', 'web');
+}
+
+/**
+ * Serves the page, and the words it needs: `/i18n.js`, `/locales/index.json` (which
+ * languages there are, and the Hub's own), and `/locales/<tag>.json` for each of them.
+ * A catalog is named only if it is one of the languages found, so the path is never
+ * built from what the request said.
+ */
+export async function serveStatic(req: IncomingMessage, res: ServerResponse, webRoot: string, language: string | null = null): Promise<void> {
+  const path = new URL(req.url ?? '/', 'http://hub.invalid').pathname;
+  if (req.method !== 'GET' && req.method !== 'HEAD') return notFound(res);
+  if (path === '/locales/index.json') {
+    const available = availableLanguages();
+    const body = Buffer.from(JSON.stringify({ languages: available, default: resolveLanguage(language) }));
+    return send(req, res, body, 'application/json; charset=utf-8');
+  }
+  const locale = /^\/locales\/([A-Za-z0-9-]+)\.json$/.exec(path)?.[1];
+  const file: { path: string; type: string; headers?: Readonly<Record<string, string>> } | null =
+    SCRIPTS[path]
+      ? { path: SCRIPTS[path], type: 'text/javascript; charset=utf-8' }
+      : STYLES[path]
+        ? { path: STYLES[path], type: 'text/css; charset=utf-8' }
+      : locale !== undefined
+        ? availableLanguages().includes(locale)
+          ? { path: join(localesDir(), `${locale}.json`), type: 'application/json; charset=utf-8' }
+          : null
+        : FILES[path]
+          ? { path: join(webRoot, FILES[path].file), type: FILES[path].type, headers: FILES[path].headers }
+          : null;
+  if (!file) return notFound(res);
+  let body: Buffer;
+  try {
+    body = await readFile(file.path);
+  } catch {
+    return notFound(res);
+  }
+  // A document with its own policy replaces the page's: its CSP and framing headers.
+  for (const [name, value] of Object.entries(file.headers ?? {})) res.setHeader(name, value);
+  send(req, res, body, file.type);
+}
+
+function send(req: IncomingMessage, res: ServerResponse, body: Buffer, type: string): void {
+  // Revalidate every time: the page is small, and a stale one after an upgrade talks
+  // to an API that has moved on.
+  res.writeHead(200, { 'Content-Type': type, 'Content-Length': body.length, 'Cache-Control': 'no-cache' });
+  res.end(req.method === 'HEAD' ? undefined : body);
+}
+
+function notFound(res: ServerResponse): void {
+  res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('not found\n');
+}

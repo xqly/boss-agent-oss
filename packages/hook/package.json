@@ -1,0 +1,28 @@
+{
+  "name": "@boss/hook",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The hook binary an agent spawns when it needs a permission decision. Blocks on the Daemon's socket.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./main": {
+      "default": "./dist/main.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "boss-hook": "./dist/main.js"
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc --build"
+  },
+  "dependencies": {
+    "@boss/protocol": "workspace:*"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "name": "@boss/protocol",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The Control Protocol: the IM-agnostic vocabulary the Daemon speaks upstream",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./file-reference": {
+      "types": "./dist/file-reference.d.ts",
+      "default": "./dist/file-reference.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc --build"
+  }
+}
