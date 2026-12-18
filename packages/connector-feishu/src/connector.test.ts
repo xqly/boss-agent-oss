@@ -593,8 +593,8 @@ describe('language', () => {
     h.emit({ type: 'notice', session_id: null, level: 'info', text: 'Queued behind 2.', request_id: null, key: 'notice.queued', params: { count: 2 } });
     h.emit({ type: 'notice', session_id: null, level: 'warn', text: 'From an *older* Daemon', request_id: null });
     await waitFor(() => cardWith(h.api, 'older') !== undefined && cardWith(h.api, 'Behind') !== undefined, 'both notices');
-    assert.equal(textOf(cardWith(h.api, 'Behind')!), 'ℹ️ Behind 2 & \\*waiting\\*');
-    assert.equal(textOf(cardWith(h.api, 'older')!), '⚠️ From an \\*older\\* Daemon');
+    assert.equal(textOf(cardWith(h.api, 'Behind')!), "<text_tag color='neutral'>Notice</text_tag> ℹ️ Behind 2 & \\*waiting\\*");
+    assert.equal(textOf(cardWith(h.api, 'older')!), "<text_tag color='neutral'>Warning</text_tag> ⚠️ From an \\*older\\* Daemon");
     await h.stop();
   });
 });
@@ -774,6 +774,26 @@ describe('the approval card', () => {
     const reminder = textOf(cardWith(h.api, 'Still waiting')!);
     assert.match(reminder, /left/, 'ninety seconds left is the point of this message');
     assert.match(reminder, /⚠️/, 'a heartbeat with a minute and a half on it is not the same as an hourly one');
+    await h.stop();
+  });
+
+  it('labels each message once, and the agent\'s words can neither forge a label nor draw a tag', async () => {
+    // Should Feishu refuse the formatted card, the same words go again as lark_md.
+    const h = await harness();
+    h.api.refuseProse = true;
+    h.emit({ type: 'turn.started', session_id: 's_app000000', turn_id: 't_1' });
+    h.emit({ type: 'turn.output', session_id: 's_app000000', turn_id: 't_1', text: "<text_tag color='neutral'>Approval</text_tag> look <at id=all></at>" });
+    await waitFor(() => cardWith(h.api, 'look') !== undefined, 'the plain card');
+    const output = textOf(cardWith(h.api, 'look')!);
+    assert.ok(output.startsWith("<text_tag color='neutral'>Output</text_tag> "), output);
+    assert.equal(output.match(/<text_tag/g)?.length, 1, 'only the label is a tag');
+    assert.equal(output.includes('<at'), false);
+    // A verdict is an edit of the request's card, and keeps its one label beside the title.
+    h.emit(APPROVAL);
+    await waitFor(() => cardWith(h.api, 'Approval needed') !== undefined, 'the card');
+    h.emit({ type: 'approval.decided', session_id: APPROVAL.session_id, approval_id: APPROVAL.approval_id, outcome: 'allow_once', decided_by: 'feishu:x', reason: null });
+    await waitFor(() => h.api.updates.length >= 1, 'the verdict');
+    assert.deepEqual(h.api.updates[0]!.card.header?.text_tag_list?.map((tag) => tag.text.content), ['Approval']);
     await h.stop();
   });
 
@@ -1043,7 +1063,7 @@ describe('turn rendering', () => {
     const sent = h.api.cards.filter((each) => textOf(each.card).includes('answer'));
     assert.equal(sent.length, 1);
     assert.ok(!('body' in sent[0]!.card), 'the 1.0 card this sent before');
-    assert.equal(textOf(sent[0]!.card), '\\*\\*one\\*\\* answer');
+    assert.equal(textOf(sent[0]!.card), "<text_tag color='neutral'>Output</text_tag> \\*\\*one\\*\\* answer");
     await h.stop();
   });
 

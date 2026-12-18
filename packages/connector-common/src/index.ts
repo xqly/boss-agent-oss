@@ -1,4 +1,5 @@
 export * from './blocks.js';
+export * from './categories.js';
 export * from './connector.js';
 export * from './plans.js';
 export * from './completion-messages.js';

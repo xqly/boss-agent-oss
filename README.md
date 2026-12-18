@@ -55,7 +55,7 @@ and updated 3 tests.
 - **States you can trust** — Each intern is working, standing by, awaiting your call or off duty, and says why it stopped: failed, crashed, halted, internship over or lost contact. When work comes to rest, the message carries its answer.
 - **All your machines on one bot and one page** — HQ gives each user one bot and one web page for all their Leaders. Each Leader dials out to HQ, so only HQ needs to be reachable, and each user sees only their own Leaders ([ADR-0012](./docs/adr/0012-users-own-nodes.md), [ADR-0015](./docs/adr/0015-hub-owns-messaging-for-bound-nodes.md)).
 - **A Secretary that proposes** — Tell HQ what you want done. The Secretary, on DeepSeek's API, splits it into steps across your Leaders and Projects and puts them in a Proposal; nothing starts until you press Start ([ADR-0032](./docs/adr/0032-the-assistant-runs-in-the-hub.md)).
-- **More on the page** — Todos, a switch for each kind of notification, server details, Terminals on each Linux Leader that keep running with the page closed, and an Android app, built from `apps/android/`, that shows the same page.
+- **More on the page** — Todos, a label and a switch for each kind of message, server details, Terminals on each Linux Leader that keep running with the page closed, and an Android app, built from `apps/android/`, that shows the same page.
 - **Five languages** — English, Simplified Chinese, Traditional Chinese, Japanese and Korean, on the bots, the page and push notifications.
 
 > [!IMPORTANT]

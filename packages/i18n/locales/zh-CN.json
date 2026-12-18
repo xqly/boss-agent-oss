@@ -141,7 +141,8 @@
       "xhigh": "更高",
       "max": "最高",
       "ultra": "极致"
-    }
+    },
+    "categoryLabel": "【{name}】"
   },
   "serviceUpdate": {
     "usage": "用法：./scripts/update.mjs\n或：pnpm update:services\n获取 origin/main，快进更新当前仓库，安装依赖并构建，然后重启本机所有已安装的 Boss Agent 服务。\n请以服务所属用户在干净的工作区运行。Leader 检查待批的请示时使用当前的 BOSS_HOME 和 BOSS_CONFIG，请与已安装服务的配置保持一致。\n帮助：./scripts/update.mjs --help",
@@ -958,36 +959,45 @@
       "starting": "正在启动接收…"
     },
     "notifications": {
-      "open": "推送",
-      "title": "推送",
+      "open": "通知",
+      "title": "通知",
       "columns": {
         "category": "类别",
-        "send": "推送"
+        "activity": "动态",
+        "push": "推送"
       },
-      "always": "始终推送",
+      "always": "始终",
+      "absent": "不会出现",
       "turnedOn": "{category}：推送",
       "turnedOff": "{category}：不推送",
+      "shown": "{category}：动态显示",
+      "hidden": "{category}：动态不显示",
       "groups": {
         "attention": "需要你处理",
         "yours": "你下达的指示",
         "agent": "实习生自己开始的工作",
-        "other": "异常和提示"
+        "other": "异常和提示",
+        "answers": "回应你的"
       },
       "categories": {
         "approval": "请示",
-        "question": "提问和表单",
-        "plan": "计划待确认",
-        "reminder": "仍在等待和已超时",
-        "output": "实习生输出",
+        "question": "提问",
+        "plan": "计划",
+        "reminder": "催办",
+        "output": "输出",
         "done": "完成",
-        "failed": "失败和被叫停",
-        "files": "预览文件",
-        "agent_turn": "输出和结果",
-        "exit": "任务退出",
-        "warning": "警告和错误",
-        "info": "一般提示",
+        "failed": "未完成",
+        "files": "文件",
+        "agent_turn": "自发",
+        "exit": "退出",
+        "warning": "警告",
+        "info": "提示",
         "online": "渠道上线",
-        "auto_update": "Leader 自动更新失败"
+        "auto_update": "自动更新",
+        "task": "任务变动",
+        "leader": "Leader 连接",
+        "reply": "回复",
+        "secretary": "秘书"
       }
     },
     "help": {
@@ -1042,13 +1052,13 @@
         "terminal": "你在终端中启动的实习生也会列出，并标有「{terminal}」。其中有些无法从聊天中叫停，请在终端里叫停。"
       },
       "notifications": {
-        "title": "选择推送哪些消息",
-        "choose": "在「{notifications}」里选择消息渠道和手机给你推送哪些消息，每类一个开关，改了从下一条消息起生效。",
-        "always": "请示、提问和表单、计划待确认始终推送：实习生会一直等你回答。",
+        "title": "选择看到和收到哪些消息",
+        "choose": "在「{notifications}」里按类别选择：动态里显示哪些，消息渠道和手机推送哪些。改了立刻生效。",
+        "always": "请示、提问和表单、待确认的计划始终推送、始终显示：实习生会一直等你回答。你在聊天里发命令得到的回复和秘书的回答也始终发送。",
         "output": "关掉「{output}」后，每条指示结束时只发一条消息，并带上实习生的最终回答。",
         "agent": "「{agentTurns}」指不是由你的消息开始的工作，比如后台任务回报结果或定时唤醒。",
         "notices": "「{warnings}」也包括你在聊天里执行失败的命令，关掉后这些提示也不会推送。",
-        "replies": "你在聊天里发命令得到的回复（如 /status）始终发送，已发卡片的更新也是。"
+        "labels": "每条消息和每条动态都标着它的类别；在动态里点类别标签，就能改这一类的开关。卡片更新后类别不变。"
       },
       "continue": {
         "title": "继续任务",
@@ -1419,6 +1429,8 @@
         "hqCheck": "查看总部更新会带来什么",
         "notificationsSetOn": "打开推送：{category}",
         "notificationsSetOff": "关闭推送：{category}",
+        "notificationsSetActivityOn": "动态显示：{category}",
+        "notificationsSetActivityOff": "动态不显示：{category}",
         "hqUpdate": "把总部更新到最新版本",
         "hqUpdateTo": "把总部更新到 {commit}",
         "leadersAutoUpdateOn": "打开：总部更新后自动更新 Leader",

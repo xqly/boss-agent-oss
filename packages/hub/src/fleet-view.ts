@@ -673,7 +673,7 @@ const HELP_WORDS: Record<string, string> = {
   thatsAll: 'bot.button.thatsAll', skip: 'bot.button.skip', decline: 'bot.button.decline', implement: 'web.task.implement',
   keepPlanning: 'web.task.keepPlanning', ranOut: 'bot.ranOutOfTime', done: 'bot.done', failed: 'bot.failed', stopped: 'bot.stopped',
   terminal: 'bot.terminal', notifications: 'web.notifications.open', settings: 'web.settings.title', output: 'web.notifications.categories.output',
-  agentTurns: 'web.notifications.groups.agent', warnings: 'web.notifications.categories.warning',
+  agentTurns: 'web.notifications.categories.agent_turn', warnings: 'web.notifications.categories.warning',
   autoUpdate: 'web.settings.autoUpdate', autoUpdateFailed: 'web.notifications.categories.auto_update',
 };
 /** The chat's own command lines, which the page's Help lists under its commands topic: `HELP_COMMANDS` in `web/logic.js`. */

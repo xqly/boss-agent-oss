@@ -1,4 +1,4 @@
-import type { ApprovalOutcome, ControlEvent, Logger, ParkKind } from '@boss/protocol';
+import type { ApprovalOutcome, ControlEvent, Logger, NotificationCategory, ParkKind } from '@boss/protocol';
 import { abbreviateSessionId, describeError, NotificationGate, projectDisplayName, sessionLabel, turnCompletion } from '@boss/protocol';
 import { english, type BossTranslator } from '@boss/i18n';
 import { notificationFilter } from './notifications.js';
@@ -35,6 +35,8 @@ export interface PushMessage {
   park_kind: ParkKind | null;
   outcome: ApprovalOutcome | null;
   expires_at: number | null;
+  /** The message's category (ADR-0044), which its title also names. */
+  category: NotificationCategory;
   title: string;
   body: string;
 }
@@ -72,10 +74,12 @@ export class PushDispatcher {
   handle(node: string, owner: string, e: ControlEvent): void {
     const gate = this.gateFor(owner);
     gate.observe(e, node);
-    const message = this.messageFor(node, e);
-    if (!message) return;
+    const category = gate.category(e, node);
+    const unlabelled = category === null ? null : this.messageFor(node, e);
+    if (!unlabelled || category === null) return;
     // A decision clears its Approval from every other phone, whatever the User muted.
-    if (e.type !== 'approval.decided' && !gate.permits(e, node)) return;
+    if (e.type !== 'approval.decided' && !gate.allows(category)) return;
+    const message: PushMessage = { ...unlabelled, category, title: `${this.i18n.t('common.categoryLabel', { name: this.i18n.t(`web.notifications.categories.${category}`) })} ${unlabelled.title}` };
     // Only the phones of the User whose Node it is, and none while they are disabled.
     if (this.deps.store.user(owner)?.disabled_at !== null) return;
     const devices = this.deps.store.listDevices(owner);
@@ -95,7 +99,8 @@ export class PushDispatcher {
     return gate;
   }
 
-  messageFor(node: string, e: ControlEvent): PushMessage | null {
+  /** What a lock screen shows of `e`, before `handle` names its category. */
+  messageFor(node: string, e: ControlEvent): Omit<PushMessage, 'category'> | null {
     const { t, has } = this.i18n;
     const blank = {
       node,

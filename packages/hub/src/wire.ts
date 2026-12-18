@@ -1,5 +1,5 @@
 import { validExecResult, validExecRun, validAttachmentChunk, validAttachmentResult, validFileOperation, validFileResult, validLogsQuery, validLogsResult, isControlEvent, validBuild, validUpdateProgress, validSessionBackground, isShellCommand, validShellCommand, validShellsResult, validShellViewerEvent, normalizeSessionState, PULL_REQUESTS_MAX, PULL_REQUEST_LOOKUP_ERRORS, PULL_REQUEST_REPOSITORY, PULL_REQUEST_STATES, PULL_REQUEST_TITLE_MAX } from '@boss/protocol';
-import type { ControlCommand, ControlEvent, SessionSummary } from '@boss/protocol';
+import type { ControlCommand, ControlEvent, NotificationCategory, SessionSummary } from '@boss/protocol';
 
 /**
  * What travels on the Hub's two sockets, and nothing else.
@@ -169,6 +169,12 @@ export interface EventEnvelope {
   /** The Hub's clock when it arrived; `event.ts` is the Node's. */
   received_at: number;
   event: ControlEvent;
+  /**
+   * The category of whatever message the event makes, or null when it makes none
+   * (ADR-0044). HQ names it, having seen every event before it, so the page never has to
+   * know who started a Turn. Absent from frames an older HQ kept.
+   */
+  category?: NotificationCategory | null;
 }
 
 /**
@@ -183,6 +189,8 @@ export interface NodeStatusFrame {
   received_at: number;
   online: boolean;
   resynced: boolean;
+  /** Always the Leader category (ADR-0044); absent from frames an older HQ kept. */
+  category?: NotificationCategory;
 }
 
 /** A read receipt from another page or device owned by the same User. */
@@ -245,7 +253,19 @@ export interface KnowledgeChangedFrame {
   received_at: number;
 }
 
-export type StreamFrame = StreamHelloFrame | FeedFrame | ResyncFrame | TodoChangedFrame | AssistantFrame | KnowledgeChangedFrame;
+/**
+ * The User switched a category on or off, on this page or another (ADR-0044). Live to
+ * that User's streams alone, like `todo.changed`; a page re-reads `/notifications` on it,
+ * so Activity hides or shows that category everywhere at once.
+ */
+export interface NotificationsChangedFrame {
+  t: 'notifications.changed';
+  seq: null;
+  hub_epoch: string;
+  received_at: number;
+}
+
+export type StreamFrame = StreamHelloFrame | FeedFrame | ResyncFrame | TodoChangedFrame | AssistantFrame | KnowledgeChangedFrame | NotificationsChangedFrame;
 
 /* ── Validation ────────────────────────────────────────────────────────── */
 

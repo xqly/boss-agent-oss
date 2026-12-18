@@ -169,3 +169,19 @@ to learn once belongs in the Help view (`web.help.*`).
   intro or note, and its message may not run past 100 characters. Shorten the
   words or change the control; never add an exemption to get past it.
 
+## Every message names its category
+
+Every message a channel sends, and every line Activity shows, belongs to exactly one
+category from `packages/protocol/src/notifications.ts`, and shows it (ADR-0044). This
+holds for every message added later too.
+
+- A new Control Protocol event gets its category in `notificationCategory`, or none
+  when it makes no message. There is no default branch, so the build fails until it
+  has one.
+- A Connector sends only through its `src/outbox.ts`, whose methods take the category
+  and put its label on the message. `pnpm lint` (`boss/message-sends`) fails a send
+  anywhere else. Device push's payload needs a category too.
+- A new kind of message takes the category that fits it. Add a category only when none
+  does: give it a short name in every catalog (`web.notifications.categories.*`), say
+  in the pull request which one you added, and lock it on only if an agent waits on it
+  or it answers the Operator.

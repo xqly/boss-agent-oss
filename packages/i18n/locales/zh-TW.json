@@ -141,7 +141,8 @@
       "xhigh": "更高",
       "max": "最高",
       "ultra": "極致"
-    }
+    },
+    "categoryLabel": "【{name}】"
   },
   "serviceUpdate": {
     "usage": "用法：./scripts/update.mjs\n或：pnpm update:services\n取得 origin/main，以快轉方式更新目前的儲存庫，安裝相依套件並建置，然後重新啟動本機所有已安裝的 Boss Agent 服務。\n請以服務所屬使用者在乾淨的工作目錄中執行。Leader 檢查待批的請示時使用目前的 BOSS_HOME 和 BOSS_CONFIG，請與已安裝服務的設定保持一致。\n說明：./scripts/update.mjs --help",
@@ -958,36 +959,45 @@
       "starting": "正在啟動接收…"
     },
     "notifications": {
-      "open": "推播",
-      "title": "推播",
+      "open": "通知",
+      "title": "通知",
       "columns": {
         "category": "類別",
-        "send": "推播"
+        "activity": "動態",
+        "push": "推播"
       },
-      "always": "一律推播",
+      "always": "一律",
+      "absent": "不會出現",
       "turnedOn": "{category}：推播",
       "turnedOff": "{category}：不推播",
+      "shown": "{category}：動態顯示",
+      "hidden": "{category}：動態不顯示",
       "groups": {
         "attention": "需要你處理",
         "yours": "你下達的指示",
         "agent": "實習生自己開始的工作",
-        "other": "異常與提示"
+        "other": "異常與提示",
+        "answers": "回應你的"
       },
       "categories": {
         "approval": "請示",
-        "question": "提問與表單",
-        "plan": "計畫待確認",
-        "reminder": "仍在等待與已逾時",
-        "output": "實習生輸出",
+        "question": "提問",
+        "plan": "計畫",
+        "reminder": "催辦",
+        "output": "輸出",
         "done": "完成",
-        "failed": "失敗與被叫停",
-        "files": "預覽檔案",
-        "agent_turn": "輸出與結果",
-        "exit": "任務結束",
-        "warning": "警告與錯誤",
-        "info": "一般提示",
+        "failed": "未完成",
+        "files": "檔案",
+        "agent_turn": "自發",
+        "exit": "結束",
+        "warning": "警告",
+        "info": "提示",
         "online": "頻道上線",
-        "auto_update": "Leader 自動更新失敗"
+        "auto_update": "自動更新",
+        "task": "任務變動",
+        "leader": "Leader 連線",
+        "reply": "回覆",
+        "secretary": "秘書"
       }
     },
     "help": {
@@ -1042,13 +1052,13 @@
         "terminal": "你在終端機中啟動的實習生也會列出，並標有「{terminal}」。其中有些無法從聊天中叫停，請在終端機裡叫停。"
       },
       "notifications": {
-        "title": "選擇推播哪些訊息",
-        "choose": "在「{notifications}」裡選擇訊息管道和手機推播哪些訊息給你，每類一個開關，變更從下一則訊息起生效。",
-        "always": "請示、提問與表單、計畫待確認一律推播：實習生會一直等你回答。",
+        "title": "選擇看到和收到哪些訊息",
+        "choose": "在「{notifications}」裡按類別選擇：動態裡顯示哪些，訊息管道和手機推播哪些。變更立即生效。",
+        "always": "請示、提問與表單、待確認的計畫一律推播、一律顯示：實習生會一直等你回答。你在聊天中下指令得到的回覆和秘書的回答也一律傳送。",
         "output": "關閉「{output}」後，每個指示結束時只傳一則訊息，並附上實習生的最終回答。",
         "agent": "「{agentTurns}」指不是由你的訊息開始的工作，例如背景任務回報結果或定時喚醒。",
         "notices": "「{warnings}」也包括你在聊天中執行失敗的指令，關閉後這些提示也不會推播。",
-        "replies": "你在聊天中下指令得到的回覆（如 /status）一律傳送，已傳卡片的更新也是。"
+        "labels": "每則訊息和每則動態都標示著它的類別；在動態裡點類別標籤，就能變更這一類的開關。卡片更新後類別不變。"
       },
       "continue": {
         "title": "繼續任務",
@@ -1419,6 +1429,8 @@
         "hqCheck": "查看總部更新會帶來什麼",
         "notificationsSetOn": "開啟推播：{category}",
         "notificationsSetOff": "關閉推播：{category}",
+        "notificationsSetActivityOn": "動態顯示：{category}",
+        "notificationsSetActivityOff": "動態不顯示：{category}",
         "hqUpdate": "把總部更新到最新版本",
         "hqUpdateTo": "把總部更新到 {commit}",
         "leadersAutoUpdateOn": "開啟：總部更新後自動更新 Leader",

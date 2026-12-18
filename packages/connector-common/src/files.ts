@@ -1,7 +1,7 @@
 import { parseBuffer } from 'music-metadata';
 import { randomBytes } from 'node:crypto';
 import { basename, isAbsolute, resolve } from 'node:path';
-import { FileAccessError, FileClient, FILE_BYTES_LIMIT, turnCompletion, fileHash, fileReference, inlineFileReference, type ControlEvent, type FileAccess, type FileInfo, type NotificationGate } from '@boss/protocol';
+import { FileAccessError, FileClient, FILE_BYTES_LIMIT, turnCompletion, fileHash, fileReference, inlineFileReference, type ControlEvent, type FileAccess, type FileInfo, type NotificationCategory, type NotificationGate } from '@boss/protocol';
 import type { BossTranslator } from '@boss/i18n';
 import { parseInline, parseMarkdown, type MdInline } from './markdown.js';
 import type { KnownSession } from './inventory.js';
@@ -22,8 +22,9 @@ export class FileInbox {
     sessions: ReadonlyMap<string, KnownSession>;
     /** The User's choice; the files offered after a Turn are a category of their own (ADR-0029). */
     notifications?: NotificationGate;
-    say(text: string, buttons: FileButton[]): Promise<unknown>;
-    deliver(file: FileInfo, data: Uint8Array): Promise<'native' | 'file' | 'unsupported'>;
+    /** Every message names its category (ADR-0044): an answer to the Operator's own command or tap, or the offer after a Turn. */
+    say(text: string, buttons: FileButton[], category: NotificationCategory): Promise<unknown>;
+    deliver(file: FileInfo, data: Uint8Array, category: NotificationCategory): Promise<'native' | 'file' | 'unsupported'>;
   }) {}
   stop(): void { this.stopped = true; this.controller?.abort(); this.actions.clear(); this.output.clear(); }
   start(): void { this.stopped = false; }
@@ -35,8 +36,9 @@ export class FileInbox {
     return { label: '', command: `/files --ref ${id}` };
   }
   private button(label: string, action: Action): FileButton { return { ...this.ref(action), label: Array.from(label).length > 40 ? Array.from(label).slice(0, 39).join('') + '…' : label }; }
+  /** An answer to what the Operator asked for. */
   private async say(text: string, buttons: FileButton[] = []): Promise<void> {
-    if (!this.stopped) await this.deps.say(text, buttons);
+    if (!this.stopped) await this.deps.say(text, buttons, 'reply');
   }
   async text(verb: string | null, argument: string): Promise<boolean> {
     if (verb !== '/files' && verb !== '/preview') return false;
@@ -134,7 +136,7 @@ export class FileInbox {
     if (file.size > FILE_BYTES_LIMIT) { await this.say(t('files.limit')); return; }
     const content = await client.content(file.path, signal);
     signal.throwIfAborted();
-    const delivered = await this.deps.deliver(content.file, content.data);
+    const delivered = await this.deps.deliver(content.file, content.data, 'reply');
     if (delivered === 'unsupported') await this.say(t('files.error.unsupported') + (buttons.length ? '' : `\n${t('files.noWeb')}`), buttons);
   }
   /** References are offered after a Turn, and never uploaded until the Operator taps. */
@@ -148,7 +150,8 @@ export class FileInbox {
     if (!completion) return;
     const text = ((this.output.get(event.session_id) ?? '') + '\n' + (completion.result ?? '')).slice(-512 * 1024);
     this.output.delete(event.session_id);
-    if (this.deps.notifications && !this.deps.notifications.allows(this.deps.notifications.filesCategory(event))) return;
+    const category = this.deps.notifications?.filesCategory(event) ?? 'files';
+    if (this.deps.notifications && !this.deps.notifications.allows(category)) return;
     const key = `${event.session_id}:${event.type}:${event.type === 'turn.completed' ? event.turn_id : event.ts}`;
     if (this.offered.has(key)) return;
     this.offered.add(key);
@@ -171,9 +174,9 @@ export class FileInbox {
       const lines = block.kind === 'paragraph' || block.kind === 'quote' ? block.lines : block.kind === 'list' ? block.items.map((item) => item.text) : block.kind === 'table' ? [...block.header, ...block.rows.flat()] : [block.text];
       for (const line of lines) inspect(parseInline(line));
     }
-    if (found.size) await this.say(this.deps.i18n.t('files.previewFiles'), found.size > 5
+    if (found.size && !this.stopped) await this.deps.say(this.deps.i18n.t('files.previewFiles'), found.size > 5
       ? [this.button(this.deps.i18n.t('files.previewFiles'), { kind: 'references', node, path: null, references: [...found.values()] })]
-      : [...found].map(([path, action]) => this.button(basename(path), action)));
+      : [...found].map(([path, action]) => this.button(basename(path), action)), category);
   }
 }
 

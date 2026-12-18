@@ -141,7 +141,8 @@
       "xhigh": "더 높음",
       "max": "최대",
       "ultra": "최고 수준"
-    }
+    },
+    "categoryLabel": "[{name}]"
   },
   "serviceUpdate": {
     "usage": "사용법: ./scripts/update.mjs\n또는: pnpm update:services\norigin/main을 가져와 이 체크아웃을 fast-forward로 업데이트하고 의존성을 설치합니다. 빌드가 성공하면 설치된 모든 로컬 Boss Agent 서비스를 재시작합니다.\n서비스 소유 사용자로 작업 트리가 깨끗한 상태에서 실행하세요. 리더의 결재 요청 확인은 현재 BOSS_HOME 및 BOSS_CONFIG를 사용합니다. 설치된 서비스의 설정과 일치시켜 주세요.\n도움말: ./scripts/update.mjs --help",
@@ -962,32 +963,41 @@
       "title": "알림",
       "columns": {
         "category": "종류",
-        "send": "보내기"
+        "activity": "활동",
+        "push": "보내기"
       },
-      "always": "항상 보냄",
+      "always": "항상",
+      "absent": "나타나지 않음",
       "turnedOn": "{category}: 보냄",
       "turnedOff": "{category}: 보내지 않음",
+      "shown": "{category}: 활동에 표시",
+      "hidden": "{category}: 활동에 표시 안 함",
       "groups": {
         "attention": "응답이 필요함",
         "yours": "내가 내린 지시",
         "agent": "인턴이 스스로 시작한 일",
-        "other": "문제와 안내"
+        "other": "문제와 안내",
+        "answers": "나에게 온 답"
       },
       "categories": {
         "approval": "결재 요청",
-        "question": "질문과 양식",
-        "plan": "확인할 계획",
-        "reminder": "미리 알림과 시간 초과",
-        "output": "인턴 출력",
+        "question": "질문",
+        "plan": "계획",
+        "reminder": "독촉",
+        "output": "출력",
         "done": "완료",
-        "failed": "실패와 중지",
-        "files": "파일 미리보기",
-        "agent_turn": "출력과 결과",
-        "exit": "작업 종료",
-        "warning": "경고와 오류",
+        "failed": "미완료",
+        "files": "파일",
+        "agent_turn": "자발",
+        "exit": "종료",
+        "warning": "경고",
         "info": "안내",
         "online": "채널 시작",
-        "auto_update": "리더 자동 업데이트 실패"
+        "auto_update": "자동 업데이트",
+        "task": "작업 변경",
+        "leader": "리더 연결",
+        "reply": "답장",
+        "secretary": "비서"
       }
     },
     "help": {
@@ -1042,13 +1052,13 @@
         "terminal": "터미널에서 시작한 인턴도 “{terminal}” 표시와 함께 나열됩니다. 일부는 채팅에서 중지할 수 없으니 터미널에서 중지하세요."
       },
       "notifications": {
-        "title": "받을 알림 고르기",
-        "choose": "“{notifications}”에서 메시지 채널과 휴대폰이 보낼 메시지를 종류별로 고릅니다. 바꾸면 다음 메시지부터 적용됩니다.",
-        "always": "결재 요청, 질문과 양식, 확인할 계획은 항상 보냅니다. 인턴이 답을 받을 때까지 기다리기 때문입니다.",
+        "title": "표시하고 받을 메시지 고르기",
+        "choose": "“{notifications}”에서 활동에 표시할 것과 메시지 채널과 휴대폰이 보낼 것을 종류별로 고릅니다. 바꾸면 바로 적용됩니다.",
+        "always": "결재 요청, 질문과 양식, 확인할 계획은 항상 보내고 표시합니다. 인턴이 답을 받을 때까지 기다리기 때문입니다. 채팅 명령에 대한 답장과 비서의 답변도 항상 보냅니다.",
         "output": "“{output}”을 끄면 지시마다 끝날 때 메시지 하나만 보내며, 인턴의 최종 답변이 담깁니다.",
         "agent": "“{agentTurns}”은 내 메시지로 시작되지 않은 일입니다. 백그라운드 작업의 보고나 예약된 재개 등이 있습니다.",
         "notices": "“{warnings}”에는 채팅에서 실패한 내 명령도 포함되므로, 끄면 그 알림도 오지 않습니다.",
-        "replies": "채팅 명령(/status 등)에 대한 답장은 항상 보내며, 이미 보낸 카드의 갱신도 마찬가지입니다."
+        "labels": "모든 메시지와 활동의 줄에는 종류가 표시됩니다. 활동에서 종류 표시를 누르면 그 종류의 스위치를 바꿀 수 있습니다. 갱신된 카드의 종류는 바뀌지 않습니다."
       },
       "continue": {
         "title": "작업 이어서 하기",
@@ -1419,6 +1429,8 @@
         "hqCheck": "본부 업데이트 내용 확인",
         "notificationsSetOn": "알림 켜기: {category}",
         "notificationsSetOff": "알림 끄기: {category}",
+        "notificationsSetActivityOn": "활동에 표시: {category}",
+        "notificationsSetActivityOff": "활동에 표시 안 함: {category}",
         "hqUpdate": "본부를 최신 버전으로 업데이트",
         "hqUpdateTo": "본부를 {commit} 버전으로 업데이트",
         "leadersAutoUpdateOn": "켜기: 본부 업데이트 후 리더 자동 업데이트",

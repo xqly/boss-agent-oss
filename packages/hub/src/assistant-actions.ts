@@ -327,7 +327,10 @@ export async function runAction(deps: CardDeps, userId: string, card: AssistantC
       return { result: { type: action.type, status: 'running', watch: { kind: 'channel.scan', channel: text('kind') } } };
     }
     case 'notifications.set':
-      return done(await call({ method: 'PUT', path: `/api/v1/notifications/${encodeURIComponent(text('category'))}`, body: { on: action.on } }));
+      return done(await call({
+        method: 'PUT', path: `/api/v1/notifications/${encodeURIComponent(text('category'))}`,
+        body: { on: action.on, ...(action.surface === 'activity' ? { surface: 'activity' } : {}) },
+      }));
     case 'leaders.auto_update':
       return done(await call({ method: 'PUT', path: '/api/v1/settings', body: { auto_update_leaders: action.on } }));
     case 'hq.check': {

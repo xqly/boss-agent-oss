@@ -81,9 +81,21 @@ export interface CardActionRow {
   actions: CardButton[];
 }
 export type CardElement = CardDiv | CardHr | CardActionRow;
+/** A tag beside a header's title; Feishu shows the first three. */
+export interface HeaderTag {
+  tag: 'text_tag';
+  text: { tag: 'plain_text'; content: string };
+  color: 'neutral';
+}
+export interface CardHeaderJson {
+  title: CardText;
+  template: string;
+  /** The message's category, beside its title (ADR-0044). */
+  text_tag_list?: HeaderTag[];
+}
 export interface Card {
   config: { wide_screen_mode: true; update_multi: true };
-  header?: { title: CardText; template: string };
+  header?: CardHeaderJson;
   elements: CardElement[];
 }
 
@@ -98,7 +110,7 @@ export interface CardMarkdown {
 export interface ProseCard {
   schema: '2.0';
   config: { update_multi: true };
-  header?: { title: CardText; template: string };
+  header?: CardHeaderJson;
   body: { elements: CardMarkdown[] };
 }
 
@@ -113,7 +125,9 @@ const TABLES_PER_ELEMENT = 4;
  * exactly as the Telegram Connector escapes before adding its HTML tags.
  */
 export function escapeLarkMd(value: string): string {
-  return value.replace(/([\\*_~`[\]])/g, '\\$1');
+  // `<` would open one of the tags lark_md draws, `<at>` or `<font>` or `<text_tag>`, so it
+  // goes as the entity Feishu's guide gives for it.
+  return value.replace(/([\\*_~`[\]])/g, '\\$1').replace(/</g, '&#60;');
 }
 
 export function bold(value: string): string {

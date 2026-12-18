@@ -4,6 +4,11 @@ status: accepted
 
 # A User chooses which notifications reach them, by category
 
+Extended by [ADR-0044](./0044-every-message-names-its-category.md) (2026-12-18): every
+message now has a category, replies and the Secretary's included, and shows it; Activity
+has a switch per category of its own; and a channel's replies and the Secretary's answers
+are locked on, like the requests below.
+
 The message channel had become too busy to read. Replaying the Feishu Connector's
 rules over the Hub's retained feed for 11 hours on 2026-11-24 gave about 460
 messages: 68% were `turn.output` segments, many of them a line of narration between

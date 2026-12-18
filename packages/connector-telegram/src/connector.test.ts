@@ -1,4 +1,4 @@
-import type { FileAccess, FileInfo } from '@boss/protocol';
+import type { FileAccess, FileInfo, NotificationFilter } from '@boss/protocol';
 import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
 import {
@@ -152,7 +152,7 @@ after(async () => {
   for (const connector of running) await connector.stop().catch(() => {});
 });
 
-async function harness(overrides: Partial<TelegramConfig> = {}, store = createMemoryStore(), i18n?: BossTranslator, files?: FileAccess): Promise<Harness> {
+async function harness(overrides: Partial<TelegramConfig> = {}, store = createMemoryStore(), i18n?: BossTranslator, files?: FileAccess, notifications?: NotificationFilter): Promise<Harness> {
   const api = new FakeApi();
   const { daemon, upstream } = createLinkPair();
   const commands: ControlCommand[] = [];
@@ -165,6 +165,7 @@ async function harness(overrides: Partial<TelegramConfig> = {}, store = createMe
     api: api as unknown as BotApi,
     ...(i18n ? { i18n } : {}),
     files,
+    notifications,
   });
   running.push(connector);
   await connector.start();
@@ -269,6 +270,8 @@ describe('late Session names on completion messages', () => {
     const edited = h.api.edits[0]!;
     assert.match(original.split('\n')[0]!, /Unnamed-app000/);
     assert.match(edited.text.split('\n')[0]!, /Fix &lt;login&gt; &amp; tests/);
+    // The edit replaces the whole text, and keeps the message's one label.
+    assert.match(edited.text, /^\[Done\] ✅/);
     assert.equal(edited.text.slice(edited.text.indexOf('\n')), original.slice(original.indexOf('\n')));
     assert.equal(edited.message_id, 501);
     assert.equal(h.api.sent.length, 2);
@@ -592,8 +595,8 @@ describe('language', () => {
     h.emit({ type: 'notice', session_id: null, level: 'info', text: 'Queued behind 2.', request_id: null, key: 'notice.queued', params: { count: 2 } });
     h.emit({ type: 'notice', session_id: null, level: 'warn', text: 'From an <older> Daemon', request_id: null });
     await waitFor(() => h.api.sent.some((sent) => sent.text.includes('older')), 'both notices');
-    assert.ok(h.api.sent.some((sent) => sent.text === 'ℹ️ Behind 2 &amp; waiting'));
-    assert.ok(h.api.sent.some((sent) => sent.text === '⚠️ From an &lt;older&gt; Daemon'));
+    assert.ok(h.api.sent.some((sent) => sent.text === '[Notice] ℹ️ Behind 2 &amp; waiting'));
+    assert.ok(h.api.sent.some((sent) => sent.text === '[Warning] ⚠️ From an &lt;older&gt; Daemon'));
     await h.stop();
   });
 });
@@ -1079,7 +1082,7 @@ describe('streaming a Turn as a draft, and stopping it', () => {
 
     h.emit({ type: 'turn.delta', session_id: 's_app000000', turn_id: 't_1', text: 'Looking at <the> ' });
     h.emit({ type: 'turn.delta', session_id: 's_app000000', turn_id: 't_1', text: 'build.' });
-    await waitFor(() => h.api.drafts.some((draft) => draft.text === 'Looking at &lt;the&gt; build.'), 'the prose, escaped');
+    await waitFor(() => h.api.drafts.some((draft) => draft.text === '[Output] Looking at &lt;the&gt; build.'), 'the prose, escaped');
     const id = h.api.drafts[0]!.draft_id;
     assert.ok(h.api.drafts.every((draft) => draft.draft_id === id), 'one draft id for the Turn, so updates animate');
 
@@ -1139,6 +1142,19 @@ describe('streaming a Turn as a draft, and stopping it', () => {
     h.api.deliver(stopped(h.api.drafts[0]!.draft_id, 424242), stopped(h.api.drafts[0]!.draft_id, CHAT, 'group'));
     await new Promise((resolve) => setTimeout(resolve, 100));
     assert.ok(!h.commands.some((c) => c.type === 'turn.interrupt'));
+    await h.stop();
+  });
+
+  it('stops the preview once the output is switched off, as it stops the output', async () => {
+    let output = true;
+    const h = await harness({ streamDrafts: true }, createMemoryStore(), undefined, undefined, (category) => category !== 'output' || output);
+    h.emit({ type: 'turn.started', session_id: 's_app000000', turn_id: 't_1' });
+    h.emit({ type: 'turn.delta', session_id: 's_app000000', turn_id: 't_1', text: 'Looking' });
+    await waitFor(() => h.api.drafts.some((draft) => draft.text?.includes('Looking')), 'the draft');
+    output = false;
+    h.emit({ type: 'turn.delta', session_id: 's_app000000', turn_id: 't_1', text: ' at the build.' });
+    await waitFor(() => h.api.actions.includes('typing'), 'typing instead');
+    assert.ok(!h.api.drafts.some((draft) => draft.text?.includes('the build')));
     await h.stop();
   });
 
@@ -1242,7 +1258,7 @@ describe('turn rendering', () => {
     await waitFor(() => h.api.sent.some((sent) => sent.text.includes('one')), 'the plain retry');
     assert.deepEqual(
       h.api.sent.filter((sent) => sent.text.includes('one')).map((sent) => sent.text),
-      ['Plan\n\n• one &amp; &lt;two&gt;'],
+      ['[Output] Plan\n\n• one &amp; &lt;two&gt;'],
     );
     await h.stop();
   });

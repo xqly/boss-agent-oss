@@ -148,12 +148,12 @@ describe('HubStore on disk', () => {
     seed.addSignIn('signin', ann.id, Number.MAX_SAFE_INTEGER);
     seed.close();
     const old = new Database(path);
-    old.exec('DROP TABLE assistant_files; DROP TABLE project_knowledge; DROP TABLE todo_links; DROP TABLE todo_steps; DROP TABLE assistant_cards; DROP TABLE assistant_entries; DROP TABLE todos; DROP TABLE session_reads; ALTER TABLE users DROP COLUMN notifications_off; ALTER TABLE users DROP COLUMN can_update; ALTER TABLE users DROP COLUMN auto_update_since; ALTER TABLE nodes DROP COLUMN auto_update_build');
+    old.exec('DROP TABLE assistant_files; DROP TABLE project_knowledge; DROP TABLE todo_links; DROP TABLE todo_steps; DROP TABLE assistant_cards; DROP TABLE assistant_entries; DROP TABLE todos; DROP TABLE session_reads; ALTER TABLE users DROP COLUMN notifications_off; ALTER TABLE users DROP COLUMN can_update; ALTER TABLE users DROP COLUMN auto_update_since; ALTER TABLE users DROP COLUMN activity_off; ALTER TABLE nodes DROP COLUMN auto_update_build');
     old.pragma('user_version = 8');
     old.close();
 
     const upgraded = new HubStore(path);
-    assert.equal(upgraded.schemaVersion, 20);
+    assert.equal(upgraded.schemaVersion, 21);
     assert.ok(upgraded.listUsers().every((user) => user.can_update === 0));
     assert.equal(upgraded.signedIn('signin')?.user.password_hash, 'hash');
     assert.equal(upgraded.nodeByTokenHash('node-hash')?.owner_id, ann.id);
@@ -183,12 +183,12 @@ describe('HubStore on disk', () => {
     seed.addTodo(ann.id, { title: 'kept', notes: '', submission: null });
     seed.close();
     const old = new Database(path);
-    old.exec('DROP TABLE assistant_files; DROP TABLE project_knowledge; DROP TABLE todo_links; DROP TABLE todo_steps; DROP TABLE assistant_cards; DROP TABLE assistant_entries; ALTER TABLE users DROP COLUMN notifications_off; ALTER TABLE users DROP COLUMN auto_update_since; ALTER TABLE nodes DROP COLUMN auto_update_build');
+    old.exec('DROP TABLE assistant_files; DROP TABLE project_knowledge; DROP TABLE todo_links; DROP TABLE todo_steps; DROP TABLE assistant_cards; DROP TABLE assistant_entries; ALTER TABLE users DROP COLUMN notifications_off; ALTER TABLE users DROP COLUMN auto_update_since; ALTER TABLE users DROP COLUMN activity_off; ALTER TABLE nodes DROP COLUMN auto_update_build');
     old.pragma('user_version = 11');
     old.close();
 
     const upgraded = new HubStore(path);
-    assert.equal(upgraded.schemaVersion, 20);
+    assert.equal(upgraded.schemaVersion, 21);
     assert.deepEqual(upgraded.notificationsOff(ann.id), []);
     assert.equal(upgraded.signedIn('signin')?.user.id, ann.id);
     assert.deepEqual(upgraded.listTodos(ann.id).map((todo) => todo.title), ['kept']);
@@ -203,6 +203,11 @@ describe('HubStore on disk', () => {
     assert.deepEqual(reopened.notificationsOff(ann.id), ['output', 'online']);
     assert.deepEqual(reopened.notificationsOff(bob.id), []);
     assert.deepEqual(reopened.setNotification(ann.id, 'output', true), ['online']);
+    // Activity's choice is its own (v21), and keeps only what Activity can show.
+    assert.deepEqual(reopened.notificationsOff(ann.id, 'activity'), []);
+    assert.deepEqual(reopened.setNotification(ann.id, 'output', false, 'activity'), ['output']);
+    assert.deepEqual(reopened.setNotification(ann.id, 'online', false, 'activity'), ['output'], 'the greeting is never in Activity');
+    assert.deepEqual(reopened.notificationsOff(ann.id), ['online']);
     reopened.close();
   });
 
@@ -215,11 +220,11 @@ describe('HubStore on disk', () => {
     seed.saveNodeReport('alpha', '{"report":"retained"}');
     seed.close();
     const old = new Database(path);
-    old.exec('DROP TABLE assistant_files; DROP TABLE project_knowledge; DROP TABLE todo_links; DROP TABLE todo_steps; DROP TABLE assistant_cards; DROP TABLE assistant_entries; DROP TABLE todos; DROP TABLE session_reads; DROP TABLE upstream_state; DROP TABLE event_feed; DROP TABLE resource_samples; DROP TABLE node_updates; DROP TABLE hub_commands; DROP TABLE execution_receipts; ALTER TABLE node_status DROP COLUMN build; ALTER TABLE users DROP COLUMN notifications_off; ALTER TABLE users DROP COLUMN can_update; ALTER TABLE users DROP COLUMN auto_update_since; ALTER TABLE nodes DROP COLUMN auto_update_build');
+    old.exec('DROP TABLE assistant_files; DROP TABLE project_knowledge; DROP TABLE todo_links; DROP TABLE todo_steps; DROP TABLE assistant_cards; DROP TABLE assistant_entries; DROP TABLE todos; DROP TABLE session_reads; DROP TABLE upstream_state; DROP TABLE event_feed; DROP TABLE resource_samples; DROP TABLE node_updates; DROP TABLE hub_commands; DROP TABLE execution_receipts; ALTER TABLE node_status DROP COLUMN build; ALTER TABLE users DROP COLUMN notifications_off; ALTER TABLE users DROP COLUMN can_update; ALTER TABLE users DROP COLUMN auto_update_since; ALTER TABLE users DROP COLUMN activity_off; ALTER TABLE nodes DROP COLUMN auto_update_build');
     old.pragma('user_version = 3');
     old.close();
     const upgraded = new HubStore(path);
-    assert.equal(upgraded.schemaVersion, 20);
+    assert.equal(upgraded.schemaVersion, 21);
     assert.equal(upgraded.user(owner.id)?.password_hash, 'password-hash');
     assert.equal(upgraded.nodeByTokenHash('node-hash')?.owner_id, owner.id);
     assert.equal(upgraded.signedIn('signin-hash')?.user.id, owner.id);
@@ -238,13 +243,13 @@ describe('HubStore on disk', () => {
     seed.keyValueStore(owner.id, 'connector').set('operator', 'phone');
     seed.close();
     const old = new Database(path);
-    old.exec('DROP TABLE assistant_files; DROP TABLE project_knowledge; DROP TABLE todo_links; DROP TABLE todo_steps; DROP TABLE assistant_cards; DROP TABLE assistant_entries; DROP TABLE todos; DROP TABLE session_reads; DROP TABLE event_feed; DROP TABLE resource_samples; DROP TABLE node_updates; DROP TABLE hub_commands; DROP TABLE execution_receipts; ALTER TABLE node_status DROP COLUMN build; ALTER TABLE users DROP COLUMN notifications_off; ALTER TABLE users DROP COLUMN can_update; ALTER TABLE users DROP COLUMN auto_update_since; ALTER TABLE nodes DROP COLUMN auto_update_build');
+    old.exec('DROP TABLE assistant_files; DROP TABLE project_knowledge; DROP TABLE todo_links; DROP TABLE todo_steps; DROP TABLE assistant_cards; DROP TABLE assistant_entries; DROP TABLE todos; DROP TABLE session_reads; DROP TABLE event_feed; DROP TABLE resource_samples; DROP TABLE node_updates; DROP TABLE hub_commands; DROP TABLE execution_receipts; ALTER TABLE node_status DROP COLUMN build; ALTER TABLE users DROP COLUMN notifications_off; ALTER TABLE users DROP COLUMN can_update; ALTER TABLE users DROP COLUMN auto_update_since; ALTER TABLE users DROP COLUMN activity_off; ALTER TABLE nodes DROP COLUMN auto_update_build');
     old.pragma('user_version = 4');
     old.close();
 
     const upgraded = new HubStore(path);
     try {
-      assert.equal(upgraded.schemaVersion, 20);
+      assert.equal(upgraded.schemaVersion, 21);
       assert.equal(upgraded.user(owner.id)?.password_hash, 'password-hash');
       assert.equal(upgraded.nodeByTokenHash('node-hash')?.owner_id, owner.id);
       assert.equal(upgraded.signedIn('signin-hash')?.user.id, owner.id);
@@ -285,7 +290,7 @@ describe('HubStore on disk', () => {
     store.close();
 
     const reopened = new HubStore(path);
-    assert.equal(reopened.schemaVersion, 20);
+    assert.equal(reopened.schemaVersion, 21);
     assert.equal(reopened.node('edge')?.token_hash, 'h1');
     reopened.close();
   });
@@ -303,7 +308,7 @@ describe('HubStore on disk', () => {
     v1.close();
 
     const store = new HubStore(path);
-    assert.equal(store.schemaVersion, 20);
+    assert.equal(store.schemaVersion, 21);
     assert.deepEqual(store.listNodes(), []);
     assert.equal(store.nodeByTokenHash('h1'), null);
     assert.equal(store.device('d_1'), null);
@@ -342,13 +347,13 @@ describe('HubStore: the Assistant\'s cards and Todo steps', () => {
     seed.addTodo(ann, { title: 'kept', notes: 'from before', submission: null });
     seed.close();
     const old = new Database(path);
-    old.exec('DROP TABLE assistant_files; DROP TABLE project_knowledge; DROP TABLE todo_links; DROP TABLE todo_steps; DROP TABLE assistant_cards; DROP TABLE assistant_entries; ALTER TABLE users DROP COLUMN auto_update_since; ALTER TABLE nodes DROP COLUMN auto_update_build');
+    old.exec('DROP TABLE assistant_files; DROP TABLE project_knowledge; DROP TABLE todo_links; DROP TABLE todo_steps; DROP TABLE assistant_cards; DROP TABLE assistant_entries; ALTER TABLE users DROP COLUMN auto_update_since; ALTER TABLE users DROP COLUMN activity_off; ALTER TABLE nodes DROP COLUMN auto_update_build');
     old.pragma('user_version = 12');
     old.close();
 
     const store = new HubStore(path);
     try {
-      assert.equal(store.schemaVersion, 20);
+      assert.equal(store.schemaVersion, 21);
       assert.deepEqual(store.listTodos(ann).map((t) => [t.title, t.notes]), [['kept', 'from before']]);
 
       const card = store.addAssistantCard(ann, { kind: 'steps', body: { summary: 'fix it' }, todoId: null });
@@ -404,7 +409,7 @@ describe('HubStore: the Assistant\'s cards and Todo steps', () => {
       DROP TABLE assistant_files;
       ALTER TABLE todo_steps DROP COLUMN files;
       ALTER TABLE todo_steps DROP COLUMN options;
-      ALTER TABLE users DROP COLUMN auto_update_since;
+      ALTER TABLE users DROP COLUMN auto_update_since; ALTER TABLE users DROP COLUMN activity_off;
       ALTER TABLE nodes DROP COLUMN auto_update_build;
     `);
     db.pragma('user_version = 16');
@@ -412,7 +417,7 @@ describe('HubStore: the Assistant\'s cards and Todo steps', () => {
 
     const store = new HubStore(path);
     try {
-      assert.equal(store.schemaVersion, 20);
+      assert.equal(store.schemaVersion, 21);
       assert.deepEqual(store.assistantCards(ann, { since: 0 }), before);
       assert.equal(store.assistantCard(ann, old.id)?.superseded_by, replacing.id);
       assert.equal(store.assistantCard(ann, steps.id)?.todo_id, started.todo.id);
@@ -462,13 +467,13 @@ describe('HubStore: Project knowledge', () => {
     const old = new Database(path);
     old.exec('DROP TABLE project_knowledge');
     // What v17 added, so the store is a v13 one again.
-    old.exec('ALTER TABLE assistant_entries DROP COLUMN wake; DROP TABLE assistant_files; ALTER TABLE todo_steps DROP COLUMN files; ALTER TABLE todo_steps DROP COLUMN options; ALTER TABLE users DROP COLUMN auto_update_since; ALTER TABLE nodes DROP COLUMN auto_update_build');
+    old.exec('ALTER TABLE assistant_entries DROP COLUMN wake; DROP TABLE assistant_files; ALTER TABLE todo_steps DROP COLUMN files; ALTER TABLE todo_steps DROP COLUMN options; ALTER TABLE users DROP COLUMN auto_update_since; ALTER TABLE users DROP COLUMN activity_off; ALTER TABLE nodes DROP COLUMN auto_update_build');
     old.pragma('user_version = 13');
     old.close();
 
     const store = new HubStore(path);
     try {
-      assert.equal(store.schemaVersion, 20);
+      assert.equal(store.schemaVersion, 21);
       assert.equal(store.todoSteps(ann).length, 1);
       store.editKnowledge(ann, { scope: 'alpha/web', projectNode: 'alpha', text: 'node-scoped' });
       store.editKnowledge(ann, { scope: 'github.com/x/web', projectNode: null, text: 'shared' });

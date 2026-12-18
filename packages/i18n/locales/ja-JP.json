@@ -141,7 +141,8 @@
       "xhigh": "さらに高い",
       "max": "最大",
       "ultra": "最高度"
-    }
+    },
+    "categoryLabel": "【{name}】"
   },
   "serviceUpdate": {
     "usage": "使い方：./scripts/update.mjs\nまたは：pnpm update:services\norigin/main を取得し、このチェックアウトを fast-forward で更新して依存関係をインストールします。ビルドが成功した後、インストール済みのローカル Boss Agent サービスをすべて再起動します。\nサービスの所有ユーザーで、作業ツリーがクリーンな状態で実行してください。リーダーの承認依頼の確認には現在の BOSS_HOME と BOSS_CONFIG を使用します。インストール済みサービスの設定と一致させてください。\nヘルプ：./scripts/update.mjs --help",
@@ -962,32 +963,41 @@
       "title": "通知",
       "columns": {
         "category": "種類",
-        "send": "送信"
+        "activity": "アクティビティ",
+        "push": "送信"
       },
-      "always": "常に送信",
+      "always": "常に",
+      "absent": "表示されない",
       "turnedOn": "{category}：送信する",
       "turnedOff": "{category}：送信しない",
+      "shown": "{category}：アクティビティに表示する",
+      "hidden": "{category}：アクティビティに表示しない",
       "groups": {
         "attention": "あなたの対応が必要",
         "yours": "あなたが出した指示",
         "agent": "インターンが自分で始めた作業",
-        "other": "異常とお知らせ"
+        "other": "異常とお知らせ",
+        "answers": "あなたへの返答"
       },
       "categories": {
         "approval": "承認依頼",
-        "question": "質問とフォーム",
-        "plan": "確認待ちの計画",
-        "reminder": "催促とタイムアウト",
-        "output": "インターンの出力",
+        "question": "質問",
+        "plan": "計画",
+        "reminder": "催促",
+        "output": "出力",
         "done": "完了",
-        "failed": "失敗と中止",
-        "files": "ファイルのプレビュー",
-        "agent_turn": "出力と結果",
-        "exit": "タスクの終了",
-        "warning": "警告とエラー",
+        "failed": "未完了",
+        "files": "ファイル",
+        "agent_turn": "自発",
+        "exit": "終了",
+        "warning": "警告",
         "info": "お知らせ",
         "online": "連携の起動",
-        "auto_update": "リーダーの自動更新の失敗"
+        "auto_update": "自動更新",
+        "task": "タスクの変化",
+        "leader": "リーダー接続",
+        "reply": "返信",
+        "secretary": "秘書"
       }
     },
     "help": {
@@ -1042,13 +1052,13 @@
         "terminal": "ターミナルで開始したインターンも「{terminal}」と付いて一覧に表示されます。チャットから中止できないものもあるので、その場合はターミナルで中止してください。"
       },
       "notifications": {
-        "title": "通知する内容を選ぶ",
-        "choose": "「{notifications}」で、メッセージ連携とスマートフォンが送るメッセージを種類ごとに選べます。変更は次のメッセージから反映されます。",
-        "always": "承認依頼、質問とフォーム、確認待ちの計画は常に送信されます。インターンはあなたが答えるまで待つからです。",
+        "title": "表示と通知の内容を選ぶ",
+        "choose": "「{notifications}」で、アクティビティに表示するものと、メッセージ連携とスマートフォンが送るものを種類ごとに選べます。変更はすぐに反映されます。",
+        "always": "承認依頼、質問とフォーム、確認待ちの計画は常に送信・表示されます。インターンはあなたが答えるまで待つからです。チャットのコマンドへの返信と秘書の回答も常に送信されます。",
         "output": "「{output}」をオフにすると、各指示の終わりに1通だけ送られ、インターンの最終的な回答が含まれます。",
         "agent": "「{agentTurns}」とは、あなたのメッセージから始まらなかった作業です。バックグラウンドタスクの報告や予定された再開などです。",
         "notices": "「{warnings}」には、チャットで失敗したあなたのコマンドも含まれるため、オフにするとそれも届きません。",
-        "replies": "チャットのコマンド（/status など）への返信は常に送信され、送信済みカードの更新も同様です。"
+        "labels": "すべてのメッセージとアクティビティの行には種類が表示されます。アクティビティで種類のラベルを押すと、その種類のスイッチを変更できます。更新されたカードの種類は変わりません。"
       },
       "continue": {
         "title": "タスクを続ける",
@@ -1419,6 +1429,8 @@
         "hqCheck": "本部の更新内容を確認",
         "notificationsSetOn": "通知をオン：{category}",
         "notificationsSetOff": "通知をオフ：{category}",
+        "notificationsSetActivityOn": "アクティビティに表示：{category}",
+        "notificationsSetActivityOff": "アクティビティに表示しない：{category}",
         "hqUpdate": "本部を最新版に更新",
         "hqUpdateTo": "本部を {commit} に更新",
         "leadersAutoUpdateOn": "オン：本部の更新後にリーダーを自動更新",

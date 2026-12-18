@@ -307,6 +307,14 @@ export class HubServer {
     }
   }
 
+  /** Tells the User's open pages, and nobody else, that what their Activity shows changed (ADR-0044). */
+  notificationsChanged(userId: string): void {
+    const frame: StreamFrame = { t: 'notifications.changed', seq: null, hub_epoch: this.feed.epoch, received_at: Date.now() };
+    for (const client of this.clients) {
+      if (client.userId === userId) client.send(frame);
+    }
+  }
+
   /** Tells the User's open pages, and nobody else, that their Projects' knowledge changed. */
   knowledgeChanged(userId: string): void {
     const frame: StreamFrame = { t: 'knowledge.changed', seq: null, hub_epoch: this.feed.epoch, received_at: Date.now() };
@@ -335,6 +343,7 @@ export class HubServer {
       accounts: this.accounts,
       revoke: (userId) => this.revoke(userId),
       todoChanged: (userId, todoId) => this.todoChanged(userId, todoId),
+      notificationsChanged: (userId) => this.notificationsChanged(userId),
       forgetNode: (node) => this.forgetNode(node),
       version: this.options.version,
       build: this.options.build,

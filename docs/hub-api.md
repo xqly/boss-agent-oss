@@ -98,7 +98,8 @@ Every error has the same shape. Some errors add fields beside `error`:
 | 409 | `hub_update_refused` | `/hub/update`: HQ cannot update itself now. `error.key` says why, from `hubUpdate`. Nothing changed. |
 | 409 | `hub_updating` | `POST /nodes/:node/updates` while HQ updates itself. Nothing was sent. |
 | 409 | `todo_limit` | `POST /todos`: you already have 5000 Todos. Delete some first. |
-| 409 | `category_locked` | `PUT /notifications/:category`: approvals, questions and plans to confirm are always sent |
+| 409 | `category_locked` | `PUT /notifications/:category`: approvals, questions, plans to confirm, replies and the Secretary's answers are always sent and shown |
+| 409 | `category_not_on_surface` | `PUT /notifications/:category`: that category never appears on the `surface` named |
 | 413 | `too_large` | The body is over 64 KiB |
 | 422 | `wrong_decision` | `allow_*` for a question or form, `answer` for an Approval, or `allow_session` where the agent did not offer it |
 | 422 | `check_failed` | The platform did not confirm the channel's identity. The old settings and receiver are retained. |
@@ -1119,18 +1120,20 @@ A Proposal is `{"id", "number", "kind": "steps" | "follow_up" | "interrupt" | "e
 
 ### Notifications (User)
 
-What your channels and phones send you unasked, by category ([ADR-0029](./adr/0029-a-user-chooses-which-notifications-reach-them.md)). Every category starts on. The choice covers each of your channels hosted on this HQ and Device push; Activity, the stream and a Leader's own channel are not affected. The Admin gets `403 users_only`.
+Every message belongs to one category ([ADR-0029](./adr/0029-a-user-chooses-which-notifications-reach-them.md), [ADR-0044](./adr/0044-every-message-names-its-category.md)), and you choose, per category, what Activity shows (`activity`) and what your channels and phones send (`push`). Every category starts on. `push` covers each of your channels hosted on this HQ and Device push; a Leader's own channel sends everything. The Admin gets `403 users_only`.
 
 ```json
 { "groups": [
   { "id": "attention", "categories": [
-    { "id": "approval", "locked": true, "on": true },
-    { "id": "reminder", "locked": false, "on": false } ] } ] }
+    { "id": "approval", "locked": true, "activity": true, "push": true },
+    { "id": "reminder", "locked": false, "activity": true, "push": false } ] },
+  { "id": "other", "categories": [
+    { "id": "leader", "locked": false, "activity": false, "push": null } ] } ] }
 ```
-The groups, in order, are `attention` (`approval`, `question`, `plan`, `reminder`), `yours` (`output`, `done`, `failed`, `files`: instructions you started), `agent` (`agent_turn`: an instruction the agent started itself, its output, result and file offer together) and `other` (`exit`, `warning`, `info`, `online`, `auto_update`: HQ's notice that a Leader it updated on its own did not follow it, [ADR-0042](./adr/0042-leaders-follow-hq-updates.md)). A `locked` category stops an agent until it is answered and is always on.
+`activity` and `push` say whether that surface shows the category; null means it never appears there. The groups, in order, are `attention` (`approval`, `question`, `plan`, `reminder`), `yours` (`output`, `done`, `failed`, `files`: instructions you started), `agent` (`agent_turn`: an instruction the agent started itself, its output, result and file offer together), `other` (`exit`, `warning`, `info`, `online`, `auto_update`: HQ's notice that a Leader it updated on its own did not follow it, [ADR-0042](./adr/0042-leaders-follow-hq-updates.md); `task`: an intern started, resumed, observed, archived or restored; `leader`: a Leader connected or disconnected) and `answers` (`reply`: a channel's answer to your own command or tap; `secretary`: what the Secretary says in a chat). `files`, `online`, `reply` and `secretary` exist only in a chat, and `task` and `leader` only in Activity. A `locked` category is a request an agent waits on, or an answer to you, and is always sent and shown.
 
 - `GET /api/v1/notifications` returns the view above.
-- `PUT /api/v1/notifications/:category {"on": true | false}` switches one category and returns the view. The body holds `on` and nothing else (`400 bad_request`). An unknown id is `404 unknown_category`, and a locked one `409 category_locked`. One category changes per call, so two devices switching different categories both keep theirs. The next message any of your channels sends already follows it.
+- `PUT /api/v1/notifications/:category {"on": true | false, "surface"?: "activity" | "push"}` switches one category on one surface and returns the view. Without `surface` it is `push`. The body holds those two fields and nothing else (`400 bad_request`). An unknown id is `404 unknown_category`, a locked one `409 category_locked`, and one the surface never shows `409 category_not_on_surface`. One category changes per call, so two devices switching different categories both keep theirs. The next message any of your channels sends already follows it, and every stream of yours gets `notifications.changed`.
 
 ### Settings (User)
 
@@ -1164,8 +1167,10 @@ wss://<hub>/api/v1/stream[?recent=<n>&since=<seq>&epoch=<hub_epoch>]
 **`event`:** one Control event from one Leader.
 ```json
 { "t": "event", "seq": 1235, "hub_epoch": "k3j…", "node": "edge",
-  "received_at": 1790000000100, "event": { "type": "approval.requested", "ts": …, … } }
+  "received_at": 1790000000100, "category": "approval", "event": { "type": "approval.requested", "ts": …, … } }
 ```
+`category` is the category of the message the event makes, or null for one that makes none, such as `turn.started` ([ADR-0044](./adr/0044-every-message-names-its-category.md)). HQ names it, having seen every event before it, so a client need not know who started a Turn. Frames kept by an older HQ have no `category`.
+
 `seq` is **null** for `turn.delta` and `turn.activity`. That progress is delivered live but never buffered or replayed, because `turn.output` carries the full text afterwards. The `*.result` query replies are never sent.
 
 `turn.activity` is one tool call: `{session_id, turn_id, tool_name, tool_input?}`. `tool_input` says what the call acts on — a command, a path, a pattern, a URL — and is never the whole input: string values are cut to 240 characters, a list keeps its first five strings or numbers, nested objects and lists of them are dropped, and at most eight fields are kept. It is absent when nothing short was left, and from older Leaders. Tool names are the agent's own (`Bash`, `Read`, `apply_patch`, `mcp__server__tool`, …).
@@ -1216,7 +1221,7 @@ A `session.exited` event's `reason` is the HubSession's `exit.reason`. After `ki
 **`node.status`:** a Leader connected or disconnected.
 ```json
 { "t": "node.status", "seq": 1236, "hub_epoch": "k3j…", "node": "edge",
-  "received_at": …, "online": true, "resynced": true }
+  "received_at": …, "online": true, "resynced": true, "category": "leader" }
 ```
 `resynced: true` means HQ has just replaced its picture of the Leader from a fresh inventory. That is the cue to re-fetch `/approvals` and `/sessions`. On `online: false`, the Leader's Approvals become `stale`.
 
@@ -1247,6 +1252,11 @@ Re-read `GET /api/v1/assistant` on `assistant.changed`, and whenever the stream 
 **`knowledge.changed`:** your Projects' profiles changed. Re-read `GET /api/v1/projects`. Live only, to your own streams, like `todo.changed`.
 ```json
 { "t": "knowledge.changed", "seq": null, "hub_epoch": "k3j…", "received_at": 1790000000500 }
+```
+
+**`notifications.changed`:** you switched a category on or off, from this client, another one or the Secretary. Re-read `GET /api/v1/notifications`, and hide from Activity what it hides. Live only, to your own streams, like `todo.changed`.
+```json
+{ "t": "notifications.changed", "seq": null, "hub_epoch": "k3j…", "received_at": 1790000000600 }
 ```
 
 **`resync`:** the requested resume point is no longer available.
@@ -1290,9 +1300,11 @@ A payload crosses Apple's or Google's servers, so it **never carries `tool_input
   "collapse_id": "edge:a1b2c3",
   "node": "edge", "session_id": "…", "approval_id": "a1b2c3",
   "project": "boss-agent", "tool_name": "Bash", "park_kind": "approval",
-  "outcome": null, "expires_at": 1790000600000,
-  "title": "Approval needed · edge", "body": "boss-agent: Bash" }
+  "outcome": null, "expires_at": 1790000600000, "category": "approval",
+  "title": "[Approval] Approval needed · edge", "body": "boss-agent: Bash" }
 ```
+
+`category` is the message's category, and `title` starts with its name ([ADR-0044](./adr/0044-every-message-names-its-category.md)). A category switched off for `push` is not pushed, except a decision, which clears its Approval from every phone.
 
 | `kind` | Sent when | `collapse_id` |
 |---|---|---|

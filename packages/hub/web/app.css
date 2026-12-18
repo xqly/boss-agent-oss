@@ -1253,6 +1253,9 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
 .feed .line { display: flex; gap: 4px 10px; flex-wrap: wrap; align-items: baseline; }
 .feed .at { color: var(--muted); font: 11px var(--mono); font-variant-numeric: tabular-nums; }
 .feed .where { color: var(--muted); font: 11px var(--mono); }
+/* A line's category (ADR-0044): one grey chip, which opens that category's switches. */
+.feed button.kind { min-height: 0; min-width: 0; padding: 0 7px; border: 0; font-size: 11px; line-height: 16px; cursor: pointer; }
+.feed button.kind:hover:not(:disabled) { background: color-mix(in srgb, var(--sc) 24%, var(--panel)); }
 .feed .title { flex-basis: 100%; font-weight: 500; }
 .feed-empty { padding: 10px 0; font-size: 13px; }
 .feed .body { white-space: pre-wrap; word-break: break-word; margin-top: 4px; max-height: 18em; overflow: auto; color: var(--muted); font-size: 13px; }
@@ -1510,8 +1513,11 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
 .knowledge-state.error { color: var(--error); }
 .row-detail.knowledge { width: calc(100cqw - 32px); display: grid; gap: 8px; }
 .row-detail.knowledge > .result { margin: 0; }
-/* Notifications: a category's name takes the row, its one switch keeps to the end. */
+/* Notifications: a category's name takes the row, its two switches keep to the end. */
 .notification-categories td.category { width: 100%; }
+.notification-categories :is(th, td):is(.activity, .push) { white-space: nowrap; text-align: center; }
+.notification-categories td :is(.absent, .always) { color: var(--muted); font-size: 13px; }
+.notification-categories tr.focused td { background: var(--sunken); }
 
 /* A Node's host and room, from its report. Its name is the way to its details. */
 .sessions td.node-name { white-space: normal; min-width: min(16rem, 45cqw); }

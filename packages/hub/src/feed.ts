@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { QUERY_RESULT_TYPES, isShellViewerEvent, type ControlEvent } from '@boss/protocol';
+import { NODE_STATUS_CATEGORY, NotificationGate, QUERY_RESULT_TYPES, isShellViewerEvent, type ControlEvent } from '@boss/protocol';
 import type { HubStore } from './store.js';
 import type { EventEnvelope, FeedFrame, NodeStatusFrame, SessionReadFrame } from './wire.js';
 
@@ -18,6 +18,10 @@ import type { EventEnvelope, FeedFrame, NodeStatusFrame, SessionReadFrame } from
  * so a name another User enrols later never inherits the old owner's history. The
  * sequence numbers are shared by everyone, so their gaps say how busy the Hub is —
  * and nothing more.
+ *
+ * Each frame also carries the category of the message it makes (ADR-0044), named here
+ * because only the feed sees every event in order: who started a Turn, and what a
+ * decided request had asked, come from events a page may no longer hold.
  */
 
 export interface FeedReplay {
@@ -45,6 +49,7 @@ export class EventFeed {
   private lastSeq = 0;
   private readonly buffer: Kept[] = [];
   private readonly subscribers = new Set<FeedSubscriber>();
+  private readonly categories = new NotificationGate();
 
   constructor(
     private readonly capacity: number,
@@ -55,7 +60,7 @@ export class EventFeed {
       const saved = store.loadFeed(capacity);
       this.lastSeq = saved.seq;
       for (const row of saved.frames) {
-        const frame = JSON.parse(row.frame) as FeedFrame;
+        const frame = this.categorise(JSON.parse(row.frame) as FeedFrame);
         this.buffer.push({ frame: { ...frame, seq: row.seq, hub_epoch: this.epoch }, owner: row.owner_id });
       }
     }
@@ -72,6 +77,7 @@ export class EventFeed {
     // and so does what a Shell prints, which belongs to one viewer (ADR-0024).
     if (QUERY_RESULT_TYPES.has(controlEvent.type) || isShellViewerEvent(controlEvent.type)) return null;
     const live = LIVE_ONLY.has(controlEvent.type);
+    this.categories.observe(controlEvent, node);
     const envelope: EventEnvelope = {
       t: 'event',
       ...(historical ? { historical: true } : {}),
@@ -80,6 +86,7 @@ export class EventFeed {
       node,
       received_at: receivedAt,
       event: controlEvent,
+      category: this.categories.category(controlEvent, node),
     };
     if (!live && !this.keep(envelope, owner)) { this.lastSeq--; return null; }
     this.fanOut(envelope, owner);
@@ -95,6 +102,7 @@ export class EventFeed {
       received_at: receivedAt,
       online,
       resynced,
+      category: NODE_STATUS_CATEGORY,
     };
     this.keep(frame, owner);
     this.fanOut(frame, owner);
@@ -154,6 +162,14 @@ export class EventFeed {
     return () => {
       this.subscribers.delete(handler);
     };
+  }
+
+  /** A kept frame read back, with the category an older HQ did not record; also teaches the gate what came before. */
+  private categorise(frame: FeedFrame): FeedFrame {
+    if (frame.t === 'node.status') return { ...frame, category: NODE_STATUS_CATEGORY };
+    if (frame.t !== 'event') return frame;
+    this.categories.observe(frame.event, frame.node);
+    return frame.category === undefined ? { ...frame, category: this.categories.category(frame.event, frame.node) } : frame;
   }
 
   private keep(frame: FeedFrame, owner: string): boolean {

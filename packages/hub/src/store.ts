@@ -2,8 +2,8 @@ import { createHash, randomUUID, randomBytes } from 'node:crypto';
 import { chmodSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import Database from 'better-sqlite3';
-import { LOCKED_NOTIFICATIONS, NOTIFICATION_CATEGORIES, parseNotificationsOff, updateFinished } from '@boss/protocol';
-import type { BuildInfo, NodeUpdate, NotificationCategory, UpdateProgress, KeyValueStore } from '@boss/protocol';
+import { LOCKED_NOTIFICATIONS, NOTIFICATION_CATEGORIES, appearsOn, parseNotificationsOff, updateFinished } from '@boss/protocol';
+import type { BuildInfo, NodeUpdate, NotificationCategory, NotificationSurface, UpdateProgress, KeyValueStore } from '@boss/protocol';
 import { METRIC_RETENTION_MS, type MetricSample } from './metrics.js';
 
 /**
@@ -34,6 +34,8 @@ export interface UserRow {
   last_signin_at: number | null;
   /** The notification categories this User switched off, as JSON; null while all are on (ADR-0029). */
   notifications_off: string | null;
+  /** The categories this User hides from Activity, as JSON; null while all show (ADR-0044). */
+  activity_off: string | null;
   /**
    * Null while this User's Leaders do not follow HQ's updates (ADR-0042). Once they do, the
    * HQ build it was switched on at, empty when that build was unknown: only a later build
@@ -437,6 +439,18 @@ MIGRATIONS.push(`
   ALTER TABLE nodes ADD COLUMN auto_update_build TEXT;
 `);
 
+// v21: the categories each User hides from Activity (ADR-0044), kept apart from what
+// their channels send. Null, as every existing User starts, shows all of them.
+MIGRATIONS.push(`
+  ALTER TABLE users ADD COLUMN activity_off TEXT;
+`);
+
+/** The column each surface's switched-off categories are kept in; never built from a request. */
+const OFF_COLUMN: Readonly<Record<NotificationSurface, 'notifications_off' | 'activity_off'>> = {
+  push: 'notifications_off',
+  activity: 'activity_off',
+};
+
 export interface AssistantFileRow {
   id: string;
   owner_id: string;
@@ -707,26 +721,29 @@ export class HubStore {
       .run(allowed ? 1 : 0, userId).changes > 0;
   }
 
-  /** What this User switched off; nothing for one this Hub does not have. */
-  notificationsOff(userId: string): NotificationCategory[] {
-    const row = this.db.prepare('SELECT notifications_off FROM users WHERE id = ?').get(userId) as { notifications_off: string | null } | undefined;
-    return parseNotificationsOff(row?.notifications_off);
+  /** What this User switched off on `surface`; nothing for one this Hub does not have. */
+  notificationsOff(userId: string, surface: NotificationSurface = 'push'): NotificationCategory[] {
+    const column = OFF_COLUMN[surface];
+    const row = this.db.prepare(`SELECT ${column} AS off FROM users WHERE id = ?`).get(userId) as { off: string | null } | undefined;
+    return parseNotificationsOff(row?.off, surface);
   }
 
   /**
-   * Switches one category for an ordinary User and returns what is off afterwards, or
-   * null for anyone else. Read and written together, so two devices switching different
-   * categories at the same moment both keep theirs. A locked category stays on.
+   * Switches one category on one surface for an ordinary User and returns what is off
+   * there afterwards, or null for anyone else. Read and written together, so two devices
+   * switching different categories at the same moment both keep theirs. A locked
+   * category, or one the surface never shows, stays as it is.
    */
-  setNotification(userId: string, category: NotificationCategory, on: boolean): NotificationCategory[] | null {
+  setNotification(userId: string, category: NotificationCategory, on: boolean, surface: NotificationSurface = 'push'): NotificationCategory[] | null {
+    const column = OFF_COLUMN[surface];
     return this.db.transaction(() => {
-      const row = this.db.prepare("SELECT notifications_off FROM users WHERE id = ? AND role = 'user'").get(userId) as { notifications_off: string | null } | undefined;
+      const row = this.db.prepare(`SELECT ${column} AS off FROM users WHERE id = ? AND role = 'user'`).get(userId) as { off: string | null } | undefined;
       if (!row) return null;
-      const off = new Set(parseNotificationsOff(row.notifications_off));
+      const off = new Set(parseNotificationsOff(row.off, surface));
       if (on) off.delete(category);
       else off.add(category);
-      const next = NOTIFICATION_CATEGORIES.filter((entry) => off.has(entry) && !LOCKED_NOTIFICATIONS.has(entry));
-      this.db.prepare('UPDATE users SET notifications_off = ? WHERE id = ?').run(next.length > 0 ? JSON.stringify(next) : null, userId);
+      const next = NOTIFICATION_CATEGORIES.filter((entry) => off.has(entry) && !LOCKED_NOTIFICATIONS.has(entry) && appearsOn(entry, surface));
+      this.db.prepare(`UPDATE users SET ${column} = ? WHERE id = ?`).run(next.length > 0 ? JSON.stringify(next) : null, userId);
       return next;
     }).immediate();
   }
