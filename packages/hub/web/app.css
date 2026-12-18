@@ -209,7 +209,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--primary); margin: 
 
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; white-space: nowrap; }
 .brand span { color: var(--muted); font-weight: 500; }
-.brand .brand-mark { width: 20px; height: 20px; color: var(--text); }
+.brand .brand-mark { flex: none; width: 20px; height: 20px; }
 .brand-lg { font-size: 22px; }
 .brand-lg .brand-mark { width: 26px; height: 26px; }
 
