@@ -565,6 +565,7 @@ Asks the Leader for its Projects. Possible errors are 503 and 504.
 { "node": "edge", "projects": [ { "name": "boss-agent", "cwd": "/root/boss-agent", "agent": "claude",
                                    "repository": "github.com/acme/boss-agent", "branch": "main", … } ],
   "agents": ["claude", "codex"], "project_add": true, "project_remove": true, "session_options": true,
+  "session_attachments": true,
   "modes": { "claude": ["acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions"],
              "codex": ["read-only", "auto", "full-access"] },
   "mode_defaults": { "claude": "auto" } }
@@ -573,7 +574,8 @@ Asks the Leader for its Projects. Possible errors are 503 and 504.
 
 `project_add` says this Leader supports saving Projects; `project_remove` says it
 supports deleting their registrations. Absent flags are false. `session_options` says
-per-conversation model, reasoning-effort and work-mode overrides are supported.
+per-conversation model, reasoning-effort and work-mode overrides are supported;
+`session_attachments` says a new intern's first message can carry files (below).
 HQ derives these flags from the Leader's advertised features. The page first selects
 a Leader, then one of these Projects, and submits its `name` when creating an intern.
 
@@ -788,6 +790,16 @@ back to a configured Project.
   are refused by the Leader before creation. Claude uses its existing `mode: "plan"`
   and has no separate work mode.
 
+- `attachments` optionally lists the files the first message carries: at most 10 ids
+  returned by [`POST /api/v1/nodes/:node/attachments`](#files-attached-to-messages), in
+  the order they were attached. `prompt` may then be null or empty. It requires the
+  Leader's `session.attachments` feature, or HQ returns `409 attachments_unsupported`
+  (`attachments.unsupported`) before sending anything. A Leader starts a first message
+  only for words, so files with none follow the create as the intern's first message,
+  as `POST …/prompt` sends them. If the Leader does not confirm the create in time,
+  HQ sends no files and answers `504 node_timeout`: the same request with its
+  `Idempotency-Key` sends them, and the Leader makes no second intern.
+
 Missing or null overrides preserve existing defaults. An override must be a
 nonempty string without control characters, at most 2,000 characters; malformed
 values are `400 bad_request`. Explicit overrides require the Leader's
@@ -807,7 +819,9 @@ prevents duplicate submits.
 | `201 {"session_id"}` | Started |
 | `422 rejected` | The Leader refused, and `message` says why |
 | `202 {"session_id", "status": "pending"}` | Sent, but not confirmed in time. Watch the stream for `session.created` with this id. |
+| `409 attachments_unsupported` | Files named, and the Leader cannot start an intern with them. Nothing was sent. |
 | `503 node_offline` | Not sent |
+| `504 node_timeout` | Files without words, and the create was not confirmed in time; no files were sent |
 
 ### `GET /api/v1/nodes/:node/history[?limit=&archive=]`
 Asks the Leader for its tasks of both origins, newest first, finished ones included: `{node, sessions: [SessionSummary…], now}`. `limit` is 1 to 200; left out, the Leader's default applies. A finished task comes back with `state: "exited"`; one whose agent the Leader has released, with `residency: "cold"`. The Leader's own log is the record, so an offline Leader's tasks cannot be listed (503).
@@ -821,7 +835,7 @@ A terminal registration that has done no work is left out unless it is archived;
 a Leader built before 2026-12-02 still lists it under `all`.
 
 ### `GET /api/v1/nodes/:node/sessions/:sid/history`
-What happened in one intern's conversation, oldest first: `{node, session, entries, truncated, activity?, prompt_options, side_chats, attachments, pull_requests, background_details}`, or `404 unknown_session`. `prompt_options` is true only when the connected Leader advertises support for mode changes on follow-ups, `side_chats` only when it starts side chats (below), `attachments` only when it keeps files for messages ([Files attached to messages](#files-attached-to-messages)), `pull_requests` only when it lists the pull requests an intern names (below), and `background_details` only when its `background` snapshots carry `details`. `entries` are the Boss's prompts, the agent's replies, how each instruction ended, the Approvals and questions it raised with how they were answered, and how the intern ended:
+What happened in one intern's conversation, oldest first: `{node, session, entries, truncated, activity?, prompt_options, side_chats, attachments, session_attachments, pull_requests, background_details}`, or `404 unknown_session`. `prompt_options` is true only when the connected Leader advertises support for mode changes on follow-ups, `side_chats` only when it starts side chats (below), `attachments` only when it keeps files for messages ([Files attached to messages](#files-attached-to-messages)), `session_attachments` only when a side chat's question can carry them too, `pull_requests` only when it lists the pull requests an intern names (below), and `background_details` only when its `background` snapshots carry `details`. `entries` are the Boss's prompts, the agent's replies, how each instruction ended, the Approvals and questions it raised with how they were answered, and how the intern ended:
 
 ```json
 { "kind": "prompt",   "at": 1767000000000, "turn_id": "t1", "text": "Fix the flaky test", "attachments": [{ "id": "a1b2c3d4e5f60718", "name": "shot.png", "path": "/home/boss/.boss/attachments/a1b2c3d4e5f60718/shot.png", "size": 48213, "mime": "image/png", "image": true }] }
@@ -947,6 +961,8 @@ The IM bots continue a task with `/continue <intern> <message>`, which reaches t
 ### `POST /api/v1/nodes/:node/sessions/:sid/side`
 Starts a side chat of an intern ([ADR-0027](./adr/0027-btw-opens-a-side-chat-a-fork-of-the-task.md)): `{"prompt": "Why a recursive descent parser?"}`. It is a new intern on the same Leader, whose agent forks this intern's conversation and takes `prompt` as its first message. The intern itself is only read, so it may be working, parked, at rest, or a terminal's. The side chat runs on the same agent and in the same folder, with the same model, reasoning effort, work mode and Mode, unless `model`, `reasoning_effort`, `work_mode` or `mode` names others (the first three need `session.options`).
 
+`attachments` optionally names files for the question, as for [`POST …/sessions`](#post-apiv1nodesnodesessions), and needs the Leader's `session.attachments` feature. A side chat starts with a question, so files never go without one.
+
 The agent's first message is the Boss's after an English boundary. The boundary says the conversation is a copy of a task that goes on elsewhere, and that nothing in it should change unless asked. The history and the stream carry only the Boss's words. Follow-ups go to `POST …/sessions/<side chat>/prompt`, and Halt, archive and Approvals work as for any intern. Archiving an intern archives its side chats, and restoring it restores those archived with it.
 
 | Response | Meaning |
@@ -957,6 +973,7 @@ The agent's first message is the Boss's after an English boundary. The boundary 
 | `404 unknown_session` | HQ knows no such intern on this Leader. |
 | `409 side_unsupported` | The Leader does not advertise `session.side` (key `notice.sideChatUnsupported`), or its update is pending (`nodeUpdate.pending`). Nothing was sent. |
 | `409 side_nested` | The intern is a side chat itself (`notice.sideChatNested`). |
+| `409 attachments_unsupported` | Files named, and the Leader cannot start a side chat with them (`attachments.unsupported`). Nothing was sent. |
 | `422 rejected` | The Leader refused: for example, an intern with no conversation yet (`notice.sideChatUnavailable`). |
 | `503 node_offline` | Not sent. |
 
@@ -1483,8 +1500,9 @@ answers are ephemeral: never feed events, stored history or offline replay.
 | `503 node_offline` | Not sent |
 
 The Leader keeps each file in `attachments/<id>/<name>` beside its socket for
-7 days from arrival. A message names files by `id`; the agent receives them as
-described in [SETUP.md](../SETUP.md#message-attachments).
+7 days from arrival. A message names files by `id`, a new intern's or side chat's
+first message too; the agent receives them as described in
+[SETUP.md](../SETUP.md#message-attachments).
 
 ## Read-only Leader files
 

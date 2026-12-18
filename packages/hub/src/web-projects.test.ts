@@ -9,6 +9,7 @@ import ts from 'typescript';
 
 const logic: any = await import(new URL('../web/logic.js', import.meta.url).href);
 const boxes: any = await import(new URL('../web/boxes.js', import.meta.url).href);
+const { createAttachmentTray } = await import(new URL('../web/attachments.js', import.meta.url).href);
 logic.setTranslator(english);
 const source = ts.createSourceFile('app.js', readFileSync(new URL('../web/app.js', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
 const project = (name: string, cwd: string) => ({ name, cwd, agent: 'codex', description: null });
@@ -82,6 +83,7 @@ function page(realOverview = false) {
   const requests: any[] = [];
   const names = [
     'newSubmissionId', 'el', 'clear', 'setResult', 'renderNewTaskNodes', 'loadNewTaskNode', 'newTaskSelection', 'renderNewProjects', 'updateNewTaskStart',
+    'newAttachmentsAvailable', 'addNewAttachments', 'renderNewAttachments',
     'openAddProject', 'renderProjectNodes', 'loadProjectNode', 'renderProjectDirectories', 'projectFolder', 'renderProjectSave', 'cancelAddProject', 'saveProject',
     'renderDirectoryCreate', 'openDirectoryCreate', 'cancelDirectoryCreate', 'resetDirectoryCreate', 'directoryNameKey', 'createProjectDirectory',
     'renderAgents', 'newTaskAgent', 'renderModes', 'renderPermissionModes', 'syncNewOptions', 'saveNewOptions', 'renderNewOptions',
@@ -882,6 +884,38 @@ it('keeps a selected skill and the creation identity when a response is lost', a
   assert.equal(sends.length, 2); assert.equal(sends[0][3], sends[1][3]);
   assert.equal(sends[0][2].skill.id, '/work/review/SKILL.md');
   assert.equal($('new-prompt').value, '');
+});
+
+// Files chosen for one Leader and created on another would be refused there as missing.
+it('creates a conversation with the files chosen, sent again to a Leader chosen since, and gives them back when refused', async () => {
+  const { view, context, $, document, requests } = page();
+  let outcome = 422;
+  const takesFiles = (reply: any) => ({ ...reply, body: { ...reply.body, session_attachments: true } });
+  context.answer = async (method: string, path: string) => method === 'POST'
+    ? { status: outcome, body: outcome === 201 ? { session_id: 's_new' } : { error: { code: 'rejected', message: 'No' } } }
+    : takesFiles(info(path.includes('/beta/') ? 'beta' : 'alpha', [project('work', '/work')]));
+  const uploads: string[] = [];
+  view.state.newAttachments = createAttachmentTray({
+    list: $('new-attachments'), t: english.t, icon: () => document.createElement('span'), changed: () => view.updateNewTaskStart(),
+    upload: async (_file: unknown, node: string) => { uploads.push(node); return { ok: true, attachment: { id: `a_${node}`, name: 'shot.png' } }; },
+    url: { createObjectURL: () => 'blob:shot', revokeObjectURL() {} },
+  });
+  view.renderNewTaskNodes(); $('new-node').value = 'alpha'; await view.loadNewTaskNode(); await flush();
+  assert.equal($('new-attach').hidden, false);
+  view.addNewAttachments([{ name: 'shot.png', size: 9, type: 'image/png' }]);
+  await flush();
+  $('new-node').value = 'beta'; await view.loadNewTaskNode(); await flush();
+  assert.deepEqual(uploads, ['alpha', 'beta']);
+  // The send key with no words sends the files alone.
+  await view.startTask({ preventDefault() {}, submitter: null });
+  const sent = requests.filter((request) => request[0] === 'POST');
+  assert.equal(sent[0][1], '/api/v1/nodes/beta/sessions');
+  assert.deepEqual([sent[0][2].prompt, sent[0][2].attachments], [null, ['a_beta']]);
+  assert.deepEqual(view.state.newAttachments.items.map((item: any) => item.info.id), ['a_beta']);
+  outcome = 201;
+  await view.startTask({ preventDefault() {} });
+  assert.equal(view.state.newAttachments.items.length, 0);
+  assert.deepEqual(context.openedTask, ['beta', 's_new']);
 });
 
 describe('web Project management table', () => {

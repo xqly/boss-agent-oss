@@ -1,8 +1,9 @@
 import { formatBytes } from './logic.js';
 
 /**
- * Files sent with a message (ADR-0035): the tray above a task's box, where each file goes
- * to its Leader the moment it is chosen, and the cards a sent message shows them as.
+ * Files sent with a message (ADR-0035): the tray above a box, a task's, a side chat's or a
+ * new conversation's, where each file goes to its Leader the moment it is chosen, and the
+ * cards a sent message shows them as.
  */
 
 /** What a Leader takes and keeps of one message's files. */
@@ -29,7 +30,7 @@ function maker(doc) {
 }
 
 /**
- * The files waiting to go with each task's next message, one list per task. A file
+ * The files waiting to go with each box's next message, one list per box. A file
  * uploads as soon as it is added; a message waits for every upload, and a file that
  * failed is uploaded again or removed.
  */
@@ -42,18 +43,21 @@ export function createAttachmentTray({ list, t, icon, upload, changed = () => {}
   const set = (next) => { if (next.length) trays.set(current, next); else trays.delete(current); };
   const drop = (item) => { if (item.preview) url.revokeObjectURL(item.preview); };
   const update = () => { render(); changed(); };
+  const held = (item) => [...trays.values()].some((files) => files.includes(item));
 
-  async function send(key, item) {
+  async function send(item) {
     item.status = 'uploading';
     item.error = null;
+    // Only the newest upload of a file names it: one to a Leader left since may still answer.
+    const attempt = item.attempt = (item.attempt ?? 0) + 1;
     const result = await upload(item.file, item.node);
-    if (!(trays.get(key) ?? []).includes(item)) return;
+    if (item.attempt !== attempt || !held(item)) return;
     if (result.ok) Object.assign(item, { status: 'ready', info: result.attachment });
     else Object.assign(item, { status: 'failed', error: result.error });
-    if (key === current) update();
+    if (items().includes(item)) update();
   }
 
-  /** Adds files for `node`'s task, and says why any were left out. */
+  /** Adds files for a message on `node`, and says why any were left out. */
   function add(files, node) {
     const next = [...items()];
     let refused = null;
@@ -63,7 +67,7 @@ export function createAttachmentTray({ list, t, icon, upload, changed = () => {}
       const picture = /^image\//.test(file.type ?? '');
       const item = { key: `a${++counter}`, file, node, name: file.name || 'file', size: file.size, picture, status: 'uploading', info: null, error: null, preview: picture ? url.createObjectURL(file) : null };
       next.push(item);
-      void send(current, item);
+      void send(item);
     }
     set(next);
     update();
@@ -77,7 +81,7 @@ export function createAttachmentTray({ list, t, icon, upload, changed = () => {}
   }
 
   function retry(item) {
-    void send(current, item);
+    void send(item);
     update();
   }
 
@@ -101,14 +105,31 @@ export function createAttachmentTray({ list, t, icon, upload, changed = () => {}
   return {
     add,
     render,
-    /** Shows the files of the task now open; each task keeps its own. */
+    /** Shows the files of the box now open; each box keeps its own. */
     select(key) { current = key; render(); },
     get items() { return items(); },
     /** A message cannot go while a file is still uploading or failed. */
     blocking: () => items().some((item) => item.status !== 'ready'),
+    /** The form's Leader changed: each file shown goes to `node` again, as it went to the last. */
+    retarget(node) {
+      const moved = items().filter((item) => item.node !== node);
+      for (const item of moved) {
+        Object.assign(item, { node, info: null });
+        void send(item);
+      }
+      if (moved.length) update();
+    },
+    /** The files waiting in box `from` become box `to`'s, ahead of any there, uploads and all. */
+    move(from, to) {
+      const moving = trays.get(from) ?? [];
+      if (from === to || !moving.length) return;
+      trays.delete(from);
+      trays.set(to, [...moving, ...(trays.get(to) ?? [])]);
+      if (from === current || to === current) update();
+    },
     /** The files for a message being sent, leaving the tray empty. */
     take() { const taken = items(); set([]); update(); return taken; },
-    /** Puts back the files of a message that was refused, ahead of any added since: in the task open now, or in `key`'s. */
+    /** Puts back the files of a message that was refused, ahead of any added since: in the box open now, or in `key`'s. */
     restore(taken, key = current) {
       const next = [...taken, ...(trays.get(key) ?? [])].slice(0, ATTACHMENTS_PER_MESSAGE);
       if (next.length) trays.set(key, next); else trays.delete(key);
@@ -116,9 +137,37 @@ export function createAttachmentTray({ list, t, icon, upload, changed = () => {}
     },
     /** Lets go of the files of a message that went. */
     release(taken) { taken.forEach(drop); },
-    /** Forgets every task's files, as at sign-out. */
+    /** Forgets every box's files, as at sign-out. */
     reset() { for (const tray of trays.values()) tray.forEach(drop); trays.clear(); render(); },
   };
+}
+
+/** Files dropped onto a box's form are attached to its next message, where `can()` says it takes files. */
+export function wireDrop(form, can, add) {
+  const dragging = (event) => {
+    if (!can() || !event.dataTransfer?.types.includes('Files')) return;
+    event.preventDefault();
+    form.classList.add('dropping');
+  };
+  form.addEventListener('dragenter', dragging);
+  form.addEventListener('dragover', dragging);
+  form.addEventListener('dragleave', (event) => { if (!form.contains(event.relatedTarget)) form.classList.remove('dropping'); });
+  form.addEventListener('drop', (event) => {
+    form.classList.remove('dropping');
+    if (!can() || !event.dataTransfer?.files.length) return;
+    event.preventDefault();
+    add([...event.dataTransfer.files]);
+  });
+}
+
+/** A paste holding pictures or files attaches them, where `can()` says the box takes files; pasted words stay words. */
+export function wirePaste(box, can, add) {
+  box.addEventListener('paste', (event) => {
+    const files = [...(event.clipboardData?.files ?? [])];
+    if (!files.length || !can()) return;
+    event.preventDefault();
+    add(files);
+  });
 }
 
 /**
