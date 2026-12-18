@@ -1,5 +1,16 @@
 # Boss Agent
 
+## This repository is public
+
+- Never write a deployment's own details into the repository, a commit message,
+  a pull request or a comment: host names, domains, addresses, accounts, email
+  addresses, session ids, project names, transcripts or logs. Use placeholders
+  such as `hub.example.com`, `node-a` and `s_1`.
+- Commit with a GitHub noreply address.
+- The checks the Operator makes by hand — a real phone, the real agent
+  binaries, the deployed Hub — are kept outside the repository. A
+  `CLAUDE.local.md` beside the checkout, when there is one, says where.
+
 ## One worktree per development task
 
 - Keep the primary checkout on `main` for synchronization and deployment. Before
