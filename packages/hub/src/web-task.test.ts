@@ -324,6 +324,28 @@ describe('task transcript order', () => {
     assert.deepEqual(tray.items.map((item: any) => item.info.id), ['a0000000000000001']);
     assert.ok(document.querySelector('.pending') === null);
   });
+
+  // Left behind, the files would go with the task's next message instead of the question.
+  it('hands the box\'s files to the side chat `/btw` asks, and keeps them when it does not start', async () => {
+    const { app, context, document, state } = page();
+    const released: any[] = [];
+    const tray: any = { items: [{ info: { id: 'a0000000000000001' }, status: 'ready' }], blocking: () => false,
+      take() { const taken = this.items; this.items = []; return taken; }, restore(taken: any[]) { this.items = taken; }, release(taken: any[]) { released.push(...taken); } };
+    state.attachments = tray;
+    context.attachmentsAvailable = () => true;
+    let starts = false;
+    const asked: any[] = [];
+    state.sideChats = { available: () => true, startsWithFiles: () => true,
+      start: async (question: string, files: any[]) => { asked.push([question, files.map((file) => file.info.id)]); return starts; } };
+    const input: any = document.getElementById('task-text');
+    input.value = '/btw what does this say?';
+    await app.sendPrompt({ preventDefault() {} });
+    assert.deepEqual(asked, [['what does this say?', ['a0000000000000001']]]);
+    assert.deepEqual([tray.items.map((item: any) => item.info.id), input.value], [['a0000000000000001'], '/btw what does this say?']);
+    starts = true;
+    await app.sendPrompt({ preventDefault() {} });
+    assert.deepEqual([tray.items.length, released.length, input.value], [0, 1, '']);
+  });
 });
 
 describe('copying a message', () => {

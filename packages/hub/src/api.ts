@@ -782,6 +782,7 @@ async function nodeRoute(
         return sendJson(res, 200, {
           node, projects, agents: agents ?? [], modes: modes ?? {}, mode_defaults: mode_defaults ?? {},
           session_options: ctx.registry.supports(node, 'session.options'),
+          session_attachments: ctx.registry.supports(node, 'session.attachments'),
           project_add: ctx.registry.supports(node, 'project.add'),
           project_remove: ctx.registry.supports(node, 'project.remove'),
         });
@@ -960,7 +961,7 @@ async function nodeRoute(
     // `activity` only when the Node keeps it: absent tells the page to rely on the stream.
     return sendJson(res, 200, { node, session: ctx.state.describeSummary(node, result.session), entries: result.entries, truncated: result.truncated,
       ...(result.activity !== undefined ? { activity: result.activity } : {}), session_settings: ctx.registry.supports(node, 'session.settings'), prompt_options: ctx.registry.supports(node, 'prompt.options'), prompt_settings: ctx.registry.supports(node, 'prompt.settings'), side_chats: ctx.registry.supports(node, 'session.side'),
-      attachments: ctx.registry.supports(node, 'prompt.attachments'),
+      attachments: ctx.registry.supports(node, 'prompt.attachments'), session_attachments: ctx.registry.supports(node, 'session.attachments'),
       pull_requests: ctx.registry.supports(node, 'session.pull_requests'), background_details: ctx.registry.supports(node, 'session.background_details') });
   }
 
@@ -1238,14 +1239,31 @@ async function createSession(req: IncomingMessage, res: ServerResponse, node: st
   }
   if (Object.keys(overrides).length) requireOptionsFeature(node, 'session.options', ctx);
   if (cwd !== null) requireDirectoryFeature(node, 'session.cwd', ctx);
+  const attachments = requestAttachments(body.attachments);
+  if (attachments) requireStartAttachments(node, ctx);
+  // A Leader starts a first message only for words, so files sent alone follow the
+  // create as that message, the way a task's box sends them (ADR-0035).
+  const alone = attachments !== undefined && (typeof prompt !== 'string' || !prompt.trim());
 
   const commandId = submissionId(req, node, 'create');
   const sessionId = req.headers['idempotency-key'] ? 's_' + commandId.slice(0, 24) : newSessionId();
   const result = await startSession(ctx.registry, ctx.createWaitMs, {
     node, project: project === null ? null : project, ...(cwd === null ? {} : { cwd }),
     prompt: prompt as string | null, ...(skill ? { skill } : {}), agent: agent as string | null, mode: mode as string | null,
-    overrides, commandId, sessionId,
+    overrides, commandId, sessionId, ...(attachments && !alone ? { attachments } : {}),
   });
+  if (alone && result.status === 'started') {
+    const sent = await submitText(ctx.registry, ctx.createWaitMs, {
+      node, sessionId, text: '', overrides: {}, changing: false, commandId: submissionId(req, node, 'create/files'), attachments: attachments!,
+    });
+    if (sent.status === 'started') return sendJson(res, 201, { session_id: sessionId });
+    if (sent.status === 'sent') return sendJson(res, 202, { session_id: sessionId, status: 'pending' });
+    const refused = sent.key === undefined ? {} : { key: sent.key, params: sent.params ?? {} };
+    return sendJson(res, 422, { error: { code: 'rejected', message: sent.text, ...refused }, session_id: sessionId });
+  }
+  // Unconfirmed, the files were not sent. The same request with its Idempotency-Key
+  // sends them: the Leader answers a repeated create without making a second task.
+  if (alone && result.status === 'pending') throw new QueryTimeoutError(node, 'session.create');
   if (result.status === 'pending') return sendJson(res, 202, { session_id: sessionId, status: 'pending' });
   if (result.status === 'started') return sendJson(res, 201, { session_id: sessionId });
   // The Daemon's own words, and the catalog key they came from so a client can show
@@ -1280,6 +1298,8 @@ async function createSideChat(req: IncomingMessage, res: ServerResponse, node: s
     overrides[key] = value.trim();
   }
   if (overrides.model || overrides.reasoning_effort || overrides.work_mode) requireOptionsFeature(node, 'session.options', ctx);
+  const attachments = requestAttachments(body.attachments);
+  if (attachments) requireStartAttachments(node, ctx);
 
   const commandId = submissionId(req, node, sourceId + '/side');
   const sessionId = req.headers['idempotency-key'] ? 's_' + commandId.slice(0, 24) : newSessionId();
@@ -1296,13 +1316,22 @@ async function createSideChat(req: IncomingMessage, res: ServerResponse, node: s
   );
   ctx.registry.send(node, command({
     type: 'session.create', command_id: commandId, session_id: sessionId, project: null, prompt,
-    request_id: newRequestId(), agent: null, side_of: sourceId, ...overrides,
+    request_id: newRequestId(), agent: null, side_of: sourceId, ...overrides, ...(attachments ? { attachments } : {}),
   }));
   const result = await outcome;
   if (!result) return sendJson(res, 202, { session_id: sessionId, side_of: sourceId, status: 'pending' });
   if (result.ok) return sendJson(res, 201, { session_id: sessionId, side_of: sourceId });
   const words = result.key === undefined ? {} : { key: result.key, params: result.params ?? {} };
   return sendJson(res, 422, { error: { code: 'rejected', message: result.text, ...words }, session_id: sessionId });
+}
+
+/**
+ * Files for a new conversation's first message go only to a Leader that hands them over
+ * with it (ADR-0038); an older one would start the conversation without them.
+ */
+function requireStartAttachments(node: string, ctx: ApiContext): void {
+  if (!ctx.registry.isOnline(node)) throw new NodeOfflineError(node);
+  if (!ctx.registry.supports(node, 'session.attachments')) throw unsupported(node, ctx, 'attachments_unsupported', 'Update this Node to send attachments', 'attachments.unsupported');
 }
 
 /** Older Nodes must refuse an override instead of silently starting with other settings. */

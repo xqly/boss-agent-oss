@@ -388,15 +388,19 @@ Install the updated dependencies with `pnpm install --frozen-lockfile --prod=fal
 and rebuild the updated Leader and HQ with `pnpm build`, then apply the safe restart
 procedure in §8 to the services hosting them. Refresh the page; the Android app
 shows the same page. No agent run or hook change is needed. The Leader advertises
-`prompt.attachments`. An older Leader's tasks show no paperclip, and HQ refuses
+`prompt.attachments`, and `session.attachments` for a new intern's or side chat's
+first message. An older Leader's tasks show no paperclip, and HQ refuses
 attachments sent to it with an update message.
 
-In a task's box, attach files with the paperclip, by pasting, or by dropping them on
-the box: at most 10 files per message, 10 MiB each, of any kind. Each file goes to
-the task's Leader as soon as it is chosen, and Send waits until all of them have
-arrived; a failed upload is retried or removed on its card. A message may carry
-files alone. The conversation shows the files under the message: pictures as
-themselves and other files as cards, both opening in the file viewer.
+In a task's box, a side chat's box or the New conversation form, attach files with
+the paperclip, by pasting, or by dropping them on the box: at most 10 files per
+message, 10 MiB each, of any kind. Each file goes to the Leader as soon as it is
+chosen, and Send or Create waits until all of them have arrived; a failed upload is
+retried or removed on its card. Choosing another Leader in the form uploads the
+files to it again. A message may carry files alone, except a new side chat's first,
+which is a question; `/btw` with a question takes the files in the task's box with
+it. The conversation shows the files under the message: pictures as themselves and
+other files as cards, both opening in the file viewer.
 
 The Leader keeps each file in `~/.boss/attachments/<id>/<name>`, beside
 `daemon.sock` when `socketPath` is custom. It removes a file 7 days after it
@@ -411,7 +415,7 @@ marks the file expired. The agent gets the file where the Leader keeps it:
   agent to read with its own tools.
 
 Interns started in a terminal and continued from HQ take no attachments, and
-neither do the new-task form, side chats or IM messages.
+neither do IM messages.
 
 ### Leader file previews
 

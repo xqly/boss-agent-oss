@@ -98,14 +98,14 @@ export function createDirectoryBrowser(query, changed = () => {}) {
 
 /** A project list and selection belong to one Node; a late reply cannot restore an old choice. */
 export function createProjectReader(query, changed = () => {}) {
-  const state = { node: null, projects: [], selected: null, agents: [], modes: {}, mode_defaults: {}, session_options: false, project_add: false, loading: false, error: null };
+  const state = { node: null, projects: [], selected: null, agents: [], modes: {}, mode_defaults: {}, session_options: false, session_attachments: false, project_add: false, loading: false, error: null };
   let generation = 0;
   return {
     state,
     async open(node, preferred = null) {
       const wanted = preferred ?? (state.node === node ? state.selected?.name : null);
       const current = ++generation;
-      Object.assign(state, { node, projects: [], selected: null, agents: [], modes: {}, mode_defaults: {}, session_options: false, project_add: false, loading: !!node, error: null });
+      Object.assign(state, { node, projects: [], selected: null, agents: [], modes: {}, mode_defaults: {}, session_options: false, session_attachments: false, project_add: false, loading: !!node, error: null });
       changed();
       if (!node) return;
       let result;
@@ -116,7 +116,7 @@ export function createProjectReader(query, changed = () => {}) {
         const data = result.body;
         Object.assign(state, {
           projects: data.projects, agents: data.agents ?? [], modes: data.modes ?? {}, mode_defaults: data.mode_defaults ?? {},
-          session_options: data.session_options === true, project_add: data.project_add === true,
+          session_options: data.session_options === true, session_attachments: data.session_attachments === true, project_add: data.project_add === true,
         });
         state.selected = state.projects.find((project) => project.name === wanted)
           ?? (state.projects.length === 1 ? state.projects[0] : null);

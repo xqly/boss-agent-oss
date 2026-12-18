@@ -5,6 +5,7 @@
  * screen and over it on a phone. Their requests are answered here too, on the same
  * cards as everywhere else.
  */
+import { wireDrop, wirePaste } from './attachments.js';
 import { escapePressed, fitToText, keepDraft, putBack, readDraft } from './boxes.js';
 import { createThread } from './threads.js';
 import { activityOf, activityStep, canArchive, changesHistory, historyLines, isArchived, sessionActions, sessionAtWork, sessionRuntimeState } from './logic.js';
@@ -21,7 +22,7 @@ export function sideChatsOf(sessions, node, taskId) {
 
 export function createSideChats({
   root, toggle, count, api, t, errorText, announce = () => {}, icon, messageRow, renderState, agentName,
-  context, newId, modal, bringBack, timeOf, docked = () => {},
+  context, newId, modal, bringBack, timeOf, docked = () => {}, tray = null,
   storage = globalThis.sessionStorage, draftPrefix = () => 'boss.hub.draft:side:',
 }) {
   const doc = root.ownerDocument;
@@ -36,6 +37,8 @@ export function createSideChats({
   const chats = new Map();
   let openKey = null;
   let frame = 0;
+  /** Which box's files the tray shows: each side chat keeps its own, and so does a new one (ADR-0035). */
+  let trayShown = null;
 
   function el(tag, props = {}, ...children) {
     const node = doc.createElement(tag);
@@ -58,6 +61,7 @@ export function createSideChats({
   const draftKey = (key, sideId) => `${draftPrefix()}${key.replace('\u0000', '/')}/${sideId ?? 'new'}`;
   const kept = (key, sideId) => readDraft(storage, draftKey(key, sideId));
   const keep = (key, sideId, text) => keepDraft(storage, draftKey(key, sideId), text);
+  const trayKey = (key, sideId) => `${key}\u0000${sideId ?? 'new'}`;
 
   function viewOf(task) {
     const key = taskKey(task);
@@ -88,6 +92,36 @@ export function createSideChats({
   function listed() {
     const { task, sessions } = context();
     return task ? sideChatsOf(sessions, task.node, task.session_id) : [];
+  }
+
+  /**
+   * Whether the box shown takes files: a side chat's where its Leader keeps them for a
+   * message, a new one's where its Leader starts a conversation with them.
+   */
+  function attachable() {
+    const { task, online } = context();
+    if (!tray || !task || !online || openKey === null || openKey !== taskKey(task)) return false;
+    const selected = viewOf(task).selected;
+    if (selected === null) return available() && task.sessionAttachments === true;
+    const session = listed().find((entry) => entry.session_id === selected) ?? chatOf(task.node, selected).session;
+    return task.attachmentsSupported === true && !!session && sessionAcceptsPrompt(session, online);
+  }
+
+  /** The tray shows the files of the box shown. */
+  function showTray(task) {
+    const key = trayKey(taskKey(task), viewOf(task).selected);
+    if (!tray || trayShown === key) return;
+    trayShown = key;
+    tray.select(key);
+  }
+
+  function attach(files) {
+    const { task } = context();
+    if (!files.length || !task || !attachable()) return;
+    showTray(task);
+    const refused = tray.add(files, task.node);
+    setResult(refused ? 'error' : '', refused ?? '');
+    render();
   }
 
   function isOpen() {
@@ -179,22 +213,31 @@ export function createSideChats({
   }
 
   /**
-   * Sends what the side chat's box holds: to the side chat shown, or as the first
-   * question of a new one, which the Node forks from the task.
+   * Sends what the side chat's box holds, its files too: to the side chat shown, or as
+   * the first question of a new one, which the Node forks from the task. One started
+   * from the task's box is handed that box's files.
    */
-  async function send(text = find('text').value, { fromTask = false } = {}) {
+  async function send(text = find('text').value, { fromTask = false, files = [] } = {}) {
     const { task, online } = context();
-    if (!task || !text.trim() || !online) return false;
+    if (!task || !online) return false;
     const view = viewOf(task);
     const selected = fromTask ? null : view.selected;
+    if (!fromTask) showTray(task);
+    const own = !fromTask && attachable() ? tray.items : [];
+    const attached = fromTask ? files : own;
+    // A new side chat starts with a question; one already open takes files alone too.
+    if (selected === null ? !text.trim() : !text.trim() && !attached.length) return false;
+    if (own.length && tray.blocking()) return false;
     if (selected === null && !available()) return false;
     const target = selected ? chatOf(task.node, selected) : null;
     // One message at a time, as in the task's box: a second one sent now would fork a second chat.
     if (target ? target.pending : view.sending) return false;
-    const identity = JSON.stringify([task.node, task.session_id, selected, text]);
-    const pending = { text, at: Date.now() };
+    const ids = attached.map((file) => file.info.id);
+    const identity = JSON.stringify([task.node, task.session_id, selected, text, ids]);
+    const pending = { text, at: Date.now(), ...(attached.length ? { attachments: attached.map((file) => file.info) } : {}) };
     const retry = view.retry?.identity === identity ? view.retry : { identity, key: newId() };
     view.retry = retry;
+    const taken = own.length ? tray.take() : [];
     if (!fromTask) {
       find('text').value = '';
       fitToText(find('text'));
@@ -212,9 +255,11 @@ export function createSideChats({
     const path = selected
       ? `/api/v1/nodes/${enc(task.node)}/sessions/${enc(selected)}/prompt`
       : `/api/v1/nodes/${enc(task.node)}/sessions/${enc(task.session_id)}/side`;
-    const { status, body } = await api('POST', path, selected ? { text } : { prompt: text }, retry.key);
+    const words = selected ? { text } : { prompt: text };
+    const { status, body } = await api('POST', path, { ...words, ...(ids.length ? { attachments: ids } : {}) }, retry.key);
     if (status === 200 || status === 201 || status === 202 || status >= 400 && status < 500) view.retry = null;
     if (status === 200 || status === 201 || status === 202) {
+      if (taken.length) tray.release(taken);
       if (!selected && body?.session_id) {
         view.sending = null;
         view.started.add(body.session_id);
@@ -222,9 +267,10 @@ export function createSideChats({
         chat.pending = pending;
         if (openKey === taskKey(task) && viewOf(task).selected === null) {
           view.selected = body.session_id;
-          // Words written while it started are now that chat's, not the next new one's.
+          // Words and files added while it started are now that chat's, not the next new one's.
           keep(openKey, body.session_id, find('text').value);
           keep(openKey, null, '');
+          tray?.move(trayKey(openKey, null), trayKey(openKey, body.session_id));
           scheduleLoad(chat, 0);
         }
       } else if (target) scheduleLoad(target, 0);
@@ -234,15 +280,16 @@ export function createSideChats({
     }
     if (target) target.pending = null;
     else view.sending = null;
-    if (!fromTask) giveBack(task, selected, text);
+    if (!fromTask) giveBack(task, selected, text, taken);
     setResult('error', errorText(status, body));
     render();
     return false;
   }
 
   /** A message that did not go returns to the box of the side chat it was written in, ahead of anything written since. */
-  function giveBack(task, sideId, text) {
+  function giveBack(task, sideId, text, taken) {
     const key = taskKey(task);
+    if (taken.length) tray.restore(taken, trayKey(key, sideId));
     if (openKey === key && viewOf(task).selected === sideId) {
       const box = find('text');
       box.value = putBack(text, box.value);
@@ -301,7 +348,7 @@ export function createSideChats({
       }
       return row;
     });
-    if (chat.pending) rows.push(messageRow({ role: 'you', at: chat.pending.at, text: chat.pending.text, pending: true, key: 'pending' }, agent, ctx));
+    if (chat.pending) rows.push(messageRow({ role: 'you', at: chat.pending.at, text: chat.pending.text, attachments: chat.pending.attachments, pending: true, key: 'pending' }, agent, ctx));
     const activity = sessionAtWork(session) ? activityOf(context().activity, chat.node, chat.id) : null;
     if (activity?.steps.length) {
       const step = activity.steps.at(-1);
@@ -356,7 +403,7 @@ export function createSideChats({
     drawn = showing;
     thread.keep(() => {
       const focusedLine = lines.contains(doc.activeElement) ? doc.activeElement.closest('li')?.dataset.line : undefined;
-      const rows = chat ? lineRows(chat, session, task) : view.sending ? [messageRow({ role: 'you', at: view.sending.at, text: view.sending.text, pending: true, key: 'pending' }, agentName(context().session?.agent ?? 'agent'), { node: task.node, session: task.session })] : [];
+      const rows = chat ? lineRows(chat, session, task) : view.sending ? [messageRow({ role: 'you', at: view.sending.at, text: view.sending.text, attachments: view.sending.attachments, pending: true, key: 'pending' }, agentName(context().session?.agent ?? 'agent'), { node: task.node, session: task.session })] : [];
       lines.replaceChildren(...rows);
       if (chat?.error) lines.append(el('li', { class: 'event tone-error' }, icon('octagon-x'), el('span', { class: 'event-text' }, chat.error)));
       if (focusedLine !== undefined) lines.querySelector(`li[data-line="${CSS.escape(focusedLine)}"] button`)?.focus({ preventScroll: true });
@@ -365,7 +412,12 @@ export function createSideChats({
     const field = find('text');
     const sending = !!view.sending || !!chat?.pending;
     field.disabled = !online;
-    find('send').disabled = !online || sending || (view.selected === null ? !can : session ? !sessionAcceptsPrompt(session, online) : true);
+    showTray(task);
+    find('attach').hidden = !attachable();
+    find('attach').title = t('attachments.attach');
+    // Send waits for every file chosen to reach the Leader.
+    find('send').disabled = !online || sending || (view.selected === null ? !can : session ? !sessionAcceptsPrompt(session, online) : true)
+      || (attachable() && !!tray?.blocking());
   }
 
   function sessionAcceptsPrompt(session, online) {
@@ -402,14 +454,23 @@ export function createSideChats({
     frame = requestAnimationFrame(() => { frame = 0; render(); });
   }
 
-  /** `/btw` or `/side` in the task's box: the question starts a side chat; none opens an empty one. */
-  async function start(question) {
+  /**
+   * `/btw` or `/side` in the task's box: the question starts a side chat, with the files
+   * handed over from that box; none opens an empty one.
+   */
+  async function start(question, files = []) {
     if (!available()) return false;
     if (!question.trim()) {
       open(null);
       return true;
     }
-    return send(question, { fromTask: true });
+    return send(question, { fromTask: true, files });
+  }
+
+  /** Whether a side chat started now takes the task's files with its question. */
+  function startsWithFiles() {
+    const { task } = context();
+    return !!tray && available() && task?.sessionAttachments === true;
   }
 
   /** Sign-out: nothing of one account's side chats stays for the next. */
@@ -418,10 +479,20 @@ export function createSideChats({
     for (const chat of chats.values()) clearTimeout(chat.timer);
     chats.clear();
     views.clear();
+    tray?.reset();
+    trayShown = null;
   }
 
   find('close').addEventListener('click', () => close());
   find('form').addEventListener('submit', (event) => { event.preventDefault(); void send(); });
+  // Files come from the paperclip, a paste or a drop onto the box, where the box shown takes them.
+  find('attach').addEventListener('click', () => find('attach-input').click());
+  find('attach-input').addEventListener('change', () => {
+    attach([...find('attach-input').files]);
+    find('attach-input').value = '';
+  });
+  wirePaste(find('text'), attachable, attach);
+  wireDrop(find('form'), attachable, attach);
   // The send key is the page's own (boxes.js); the words are kept as they are written.
   find('text').addEventListener('input', () => {
     if (openKey !== null) keep(openKey, views.get(openKey)?.selected ?? null, find('text').value);
@@ -453,5 +524,5 @@ export function createSideChats({
     if (target !== null || available()) open(target);
   });
 
-  return { available, render, open, close, isOpen, dock, onEvent, start, forget, schedule };
+  return { available, startsWithFiles, render, open, close, isOpen, dock, onEvent, start, forget, schedule };
 }
