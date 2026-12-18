@@ -468,7 +468,7 @@ describe('language', () => {
     await waitFor(() => messageWith(h.api, 'Needed') !== undefined, 'the card');
     const card = messageWith(h.api, 'Needed')!;
     // The title is plain text, which markdown escaping must not touch.
-    assert.equal(card.title, '⏸️ Needed *now*');
+    assert.equal(card.title, '[Approval] ⏸️ Needed *now*');
     assert.match(card.text, /_Answerable for about .*_ _Lost\\_in\\_restart_/);
     const buttons = card.buttons.map((button) => button.title);
     assert.deepEqual(buttons, ['✅ Once!', '⛔ Reject', '🔓 Approve for this intern', '🔍 Expand'], 'untranslated keys fall back to English');
@@ -482,8 +482,8 @@ describe('language', () => {
     h.emit({ type: 'notice', session_id: null, level: 'info', text: 'Queued behind 2.', request_id: null, key: 'notice.queued', params: { count: 2 } });
     h.emit({ type: 'notice', session_id: null, level: 'warn', text: 'From an *older* Daemon', request_id: null });
     await waitFor(() => messageWith(h.api, 'older') !== undefined && messageWith(h.api, 'Behind') !== undefined, 'both notices');
-    assert.equal(messageWith(h.api, 'Behind')!.text, 'ℹ️ Behind 2 & \\*waiting\\*');
-    assert.equal(messageWith(h.api, 'older')!.text, '⚠️ From an \\*older\\* Daemon');
+    assert.equal(messageWith(h.api, 'Behind')!.text, '[Notice] ℹ️ Behind 2 & \\*waiting\\*');
+    assert.equal(messageWith(h.api, 'older')!.text, '[Warning] ⚠️ From an \\*older\\* Daemon');
     await h.stop();
   });
 });
@@ -592,6 +592,8 @@ describe('the approval card', () => {
     await waitFor(() => h.api.sent.length > before, 'the verdict');
     assert.equal(messageWith(h.api, 'Ran out of time'), undefined);
     assert.match(textOf(h.api.sent.at(-1)!), /ab12cd34/);
+    // It stands in for an edit of the card, so it is the request's, not a switched-off reminder.
+    assert.match(h.api.sent.at(-1)!.text, /^\[Approval\] /);
     await h.stop();
   });
 
@@ -957,6 +959,16 @@ describe('turn rendering', () => {
     const cut = h.api.sent.filter((sent) => textOf(sent).includes('more characters'));
     assert.equal(cut.length, 1, 'one cut message, not ten pages');
     assert.match(textOf(cut[0]!), /4000 more characters/);
+    await h.stop();
+  });
+
+  it("keeps the agent's opening heading a heading under the category's label", async () => {
+    // Markdown reads one only at the start of a line: a label in front would make it text.
+    const h = await harness();
+    h.emit({ type: 'turn.started', session_id: 's_app000000', turn_id: 't_1' });
+    h.emit({ type: 'turn.output', session_id: 's_app000000', turn_id: 't_1', text: '## Summary\n\nTwo files changed.' });
+    await waitFor(() => messageWith(h.api, 'Summary') !== undefined, 'the output');
+    assert.equal(messageWith(h.api, 'Summary')!.text, '[Output]\n\n### Summary\n\nTwo files changed.');
     await h.stop();
   });
 

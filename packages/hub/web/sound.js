@@ -9,6 +9,8 @@ export function createSoundNotifier({
   storage,
   AudioContext = globalThis.AudioContext ?? globalThis.webkitAudioContext,
   sessionOrigin = () => null,
+  /** Whether the User hid this category from Activity, which keeps it quiet too (ADR-0044). */
+  hidden = () => false,
   onChange = () => {},
 }) {
   const preferenceKey = `boss.hub.sound.${account}`;
@@ -150,6 +152,7 @@ export function createSoundNotifier({
       if (!completed.is_error && (event.pending_turns ?? 0) > 0) return;
       kind = completed.is_error ? 'attention' : 'complete';
     }
+    if (frame.category && hidden(frame.category)) return;
     if (live && enabled) {
       if (status() === 'on') play(kind);
       else restore();

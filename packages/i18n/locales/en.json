@@ -144,7 +144,8 @@
       "xhigh": "Extra high",
       "max": "Maximum",
       "ultra": "Ultra"
-    }
+    },
+    "categoryLabel": "[{name}]"
   },
   "serviceUpdate": {
     "usage": "Usage: ./scripts/update.mjs\nOr: pnpm update:services\nFetch origin/main, fast-forward this checkout, install dependencies and build, then restart all installed local Boss Agent services.\nRun as the service owner with a clean working tree. Leader approval checks use the current BOSS_HOME and BOSS_CONFIG; match the installed service's configuration.\nHelp: ./scripts/update.mjs --help",
@@ -971,32 +972,41 @@
       "title": "Notifications",
       "columns": {
         "category": "Category",
-        "send": "Send"
+        "activity": "Activity",
+        "push": "Channels"
       },
-      "always": "Always sent",
+      "always": "Always",
+      "absent": "Does not appear",
       "turnedOn": "{category}: sent",
       "turnedOff": "{category}: not sent",
+      "shown": "{category}: shown in Activity",
+      "hidden": "{category}: hidden from Activity",
       "groups": {
         "attention": "Needs you",
         "yours": "Instructions you gave",
         "agent": "Work the intern started itself",
-        "other": "Problems and notices"
+        "other": "Problems and notices",
+        "answers": "Answers to you"
       },
       "categories": {
-        "approval": "Approvals",
-        "question": "Questions and forms",
-        "plan": "Plans to confirm",
-        "reminder": "Reminders and timeouts",
-        "output": "Intern output",
+        "approval": "Approval",
+        "question": "Question",
+        "plan": "Plan",
+        "reminder": "Reminder",
+        "output": "Output",
         "done": "Done",
-        "failed": "Failed and halted",
-        "files": "File previews",
-        "agent_turn": "Output and results",
-        "exit": "Task exits",
-        "warning": "Warnings and errors",
-        "info": "Notices",
-        "online": "Channel started",
-        "auto_update": "Leader auto-update failures"
+        "failed": "Not done",
+        "files": "Files",
+        "agent_turn": "Self-started",
+        "exit": "Exit",
+        "warning": "Warning",
+        "info": "Notice",
+        "online": "Channel up",
+        "auto_update": "Auto-update",
+        "task": "Task change",
+        "leader": "Connection",
+        "reply": "Reply",
+        "secretary": "Secretary"
       }
     },
     "help": {
@@ -1052,12 +1062,12 @@
       },
       "notifications": {
         "title": "Choose what you are told",
-        "choose": "{notifications} chooses which messages your channels and phone send you, one switch per kind. A change applies from the next message.",
-        "always": "Approvals, questions and forms, and plans to confirm are always sent: the intern waits until you answer.",
+        "choose": "{notifications} chooses, kind by kind, what Activity shows and what your channels and phone send. A change applies at once.",
+        "always": "Approvals, questions and forms, and plans to confirm are always sent and shown: the intern waits until you answer. Replies to your chat commands and the Secretary's answers are always sent too.",
         "output": "With {output} off, each instruction sends one closing message, and it carries the intern's final answer.",
-        "agent": "{agentTurns} are the ones no message of yours began, such as a background task reporting back or a scheduled wake-up.",
-        "notices": "{warnings} include a chat command of yours that failed, so switching them off hides that too.",
-        "replies": "Replies to your own chat commands, such as /status, are always sent, and so are updates to cards already sent."
+        "agent": "{agentTurns} marks work no message of yours began, such as a background task reporting back or a scheduled wake-up.",
+        "notices": "{warnings} covers a chat command of yours that failed too, so switching it off hides that as well.",
+        "labels": "Every message, and every line in Activity, is labelled with its kind. In Activity, tap the label to change that kind's switches. A card that is updated keeps its kind."
       },
       "continue": {
         "title": "Continue a task",
@@ -1431,6 +1441,8 @@
         "hqCheck": "Check what an update of HQ brings",
         "notificationsSetOn": "Turn on notifications: {category}",
         "notificationsSetOff": "Turn off notifications: {category}",
+        "notificationsSetActivityOn": "Show in Activity: {category}",
+        "notificationsSetActivityOff": "Hide from Activity: {category}",
         "hqUpdate": "Update HQ to the newest version",
         "hqUpdateTo": "Update HQ to {commit}",
         "leadersAutoUpdateOn": "Turn on: Update Leaders after HQ updates",

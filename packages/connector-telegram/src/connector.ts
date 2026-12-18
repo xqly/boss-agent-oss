@@ -11,6 +11,7 @@ import {
   resolveMode,
   sessionActions,
   turnCompletion,
+  isNotificationCategory,
   NotificationGate,
   SESSION_TITLE_MAX,
   type ApprovalAbandonReason,
@@ -22,6 +23,7 @@ import {
   type NodeResultEvent,
   type KeyValueStore,
   type Logger,
+  type NotificationCategory,
   type NotificationFilter,
   type ProjectsResultEvent,
   type ProjectSummary,
@@ -46,6 +48,7 @@ import {
 import { english, localiseMarkup, raw, type BossTranslator, type Markup, type TranslateMarkup } from '@boss/i18n';
 import { BotApi, TelegramError } from './api.js';
 import type { TelegramConfig } from './config.js';
+import { TelegramOutbox } from './outbox.js';
 import { UpdatePoller } from './poller.js';
 import {
   DEFAULT_LIMIT,
@@ -90,8 +93,13 @@ export interface TelegramConnectorOptions {
 interface CardRecord {
   chatId: number;
   messageId: number;
-  /** The card as sent, so an outcome can be appended without re-deriving it. */
+  /**
+   * The card as sent but for its label, so an outcome can be appended without re-deriving
+   * it: the outbox labels every edit again.
+   */
   html: string;
+  /** The request's, which its edits keep. Absent from a card saved before categories. */
+  category?: NotificationCategory;
 }
 
 interface TurnState {
@@ -114,6 +122,8 @@ interface TurnState {
  */
 interface DraftState {
   id: number;
+  /** The output's, which the draft previews: it goes only while that is switched on. */
+  category: NotificationCategory;
   /** Prose generated since the last whole message went out. */
   text: string;
   /** The tool in use, shown under the prose while it runs. */
@@ -142,7 +152,10 @@ interface ClarificationProgress {
 interface CompletionText {
   chatId: number;
   messageId: number;
+  /** As sent but for its label, which the outbox puts on the rename's edit again. */
   html: string;
+  /** Kept by a rename's edit. Absent from a message saved before categories. */
+  category?: NotificationCategory;
 }
 
 /**
@@ -199,6 +212,8 @@ const PENDING_TTL_MS = 24 * 3_600_000;
 export class TelegramConnector {
   private readonly plans: PlanInbox;
   private readonly api: BotApi;
+  /** Every message goes out through here, which labels it with its category (ADR-0044). */
+  private readonly outbox: TelegramOutbox;
   private readonly queue: SendQueue;
   private readonly logger: Logger;
   private poller: UpdatePoller | null = null;
@@ -247,7 +262,8 @@ export class TelegramConnector {
     this.t = this.i18n.t;
     this.plans = new PlanInbox({ link: options.link, store: options.store, i18n: this.i18n,
       actor: () => `telegram:${this.operatorId}`, show: (value) => this.showPlan(value), close: (id, message) => this.closePlan(id, message),
-      say: (message) => this.send(escapeHtml(message)),
+      // The Operator's own tap or command, answered: a plan gone, or the list of those waiting.
+      say: (message) => this.reply(escapeHtml(message)),
     });
     this.h = this.i18n.markup(escapeHtml);
     this.api =
@@ -257,6 +273,7 @@ export class TelegramConnector {
         ...(options.config.apiBaseUrl ? { baseUrl: options.config.apiBaseUrl } : {}),
         logger: this.logger,
       });
+    this.outbox = new TelegramOutbox(this.api, this.i18n);
     this.queue = new SendQueue({ logger: this.logger, minIntervalMs: options.config.minSendIntervalMs });
     this.draftsUnavailable = !options.config.streamDrafts;
     this.operatorId = options.config.operatorId ?? numberOrNull(options.store.get(OPERATOR_KEY));
@@ -265,10 +282,13 @@ export class TelegramConnector {
     this.loadCards();
     this.notifications = new NotificationGate(options.notifications);
     this.fileInbox = new FileInbox({ access: options.files, i18n: this.i18n, sessions: this.sessions, notifications: this.notifications,
-      say: (text, buttons) => this.send(renderMarkdown(text).join('\n'), { reply_markup: { inline_keyboard: buttons.map((entry) => [entry.url ? { text: entry.label, url: entry.url } : { text: entry.label, callback_data: entry.command! }]) } }),
-      deliver: (file, data) => this.chatId === null ? Promise.resolve('unsupported') : this.queue.run(this.chatId, () => this.api.sendMedia(this.chatId!, file, data)),
+      say: (text, buttons, category) => this.send(renderMarkdown(text).join('\n'), category, { reply_markup: { inline_keyboard: buttons.map((entry) => [entry.url ? { text: entry.label, url: entry.url } : { text: entry.label, callback_data: entry.command! }]) } }),
+      deliver: (file, data, category) => {
+        const chatId = this.chatId;
+        return chatId === null ? Promise.resolve('unsupported') : this.queue.run(chatId, () => this.outbox.sendMedia(chatId, file, data, category));
+      },
     });
-    this.settingsInbox = new SettingsInbox({ link: options.link, store: options.store, i18n: this.i18n, say: (text) => this.send(escapeHtml(text)) });
+    this.settingsInbox = new SettingsInbox({ link: options.link, store: options.store, i18n: this.i18n, say: (text) => this.reply(escapeHtml(text)) });
     this.loadPending();
   }
 
@@ -299,7 +319,7 @@ export class TelegramConnector {
     this.poller.start();
 
     if (this.chatId !== null) {
-      if (this.notifications.allows('online')) await this.send(this.h('bot.upOn', { product: b('Boss Agent'), node: this.options.config.nodeName }));
+      if (this.notifications.allows('online')) await this.send(this.h('bot.upOn', { product: b('Boss Agent'), node: this.options.config.nodeName }), 'online');
     } else {
       this.logger.info('waiting for the Operator to send /start so the chat can be learned');
     }
@@ -389,7 +409,7 @@ export class TelegramConnector {
     this.rememberChat(chatId);
     this.options.link.send(command({ type: 'inventory.query', request_id: newRequestId() }));
     this.logger.warn('claimed an Operator on first /start; pin this in the config file', { operator_id: userId });
-    void this.send(
+    void this.reply(
       [
         this.h('bot.claimed', { product: b('Boss Agent'), node: this.options.config.nodeName }),
         this.h('telegram.claimedPin', { id: c(String(userId)), setting: c('connector.operatorId') }),
@@ -418,9 +438,9 @@ export class TelegramConnector {
       case '/start':
         this.rememberChat(chatId);
         this.options.link.send(command({ type: 'inventory.query', request_id: newRequestId() }));
-        return void (await this.send(this.h('bot.hello', { product: b('Boss Agent'), node: this.options.config.nodeName })));
+        return void (await this.reply(this.h('bot.hello', { product: b('Boss Agent'), node: this.options.config.nodeName })));
       case '/help':
-        return void (await this.send(help(this.h)));
+        return void (await this.reply(help(this.h)));
       case '/projects':
         return this.showProjects();
       case '/new':
@@ -443,11 +463,11 @@ export class TelegramConnector {
       case '/stop':
         return this.stopTurn(argument);
       case '/whoami':
-        return void (await this.send(
+        return void (await this.reply(
           this.h('telegram.whoami', { id: c(this.operatorId === null ? this.t('bot.unset') : String(this.operatorId)), chat: c(String(chatId)) }),
         ));
       default:
-        return void (await this.send(this.h('bot.unknownCommand', { command: verb })));
+        return void (await this.reply(this.h('bot.unknownCommand', { command: verb })));
     }
   }
 
@@ -484,7 +504,7 @@ export class TelegramConnector {
     if (!parsed) return;
 
     if (parsed.kind === 'expand') {
-      await this.expand(parsed.approvalId);
+      await this.expand(parsed.approvalId, 'reply');
       return;
     }
     if (parsed.kind === 'start') {
@@ -510,7 +530,7 @@ export class TelegramConnector {
 
     const approval = this.approvals.get(parsed.approvalId);
     if (!approval) {
-      await this.send(this.h('bot.approvalGone', { id: c(parsed.approvalId) }));
+      await this.reply(this.h('bot.approvalGone', { id: c(parsed.approvalId) }));
       return;
     }
     this.options.link.send(
@@ -532,7 +552,7 @@ export class TelegramConnector {
     const { plan, session_id } = value;
     const key = `plan_card:${plan.plan_id}`;
     const previous = this.options.store.get(key);
-    if (!previous && value.text.length > 500) await this.sendLongText(value.text, session_id);
+    if (!previous && value.text.length > 500) await this.sendLongText(value.text, session_id, 'plan');
     const body = [bold(this.t(plan.state === 'editing' ? 'plan.editing' : 'plan.ready')), escapeHtml(this.labelFor(session_id)), ...renderMarkdown(plan.preview), `<code>${escapeHtml(plan.plan_id)}</code>`,
       plan.state === 'editing' ? escapeHtml(this.t('plan.feedbackCommand', { id: plan.plan_id })) : '',
       !plan.capabilities.feedback ? escapeHtml(this.t('notice.planUnavailable')) : ''].filter(Boolean).join('\n\n');
@@ -540,9 +560,9 @@ export class TelegramConnector {
       { text: this.t('web.task.implement'), callback_data: `p:${plan.plan_id}:e` },
       { text: this.t('web.task.keepPlanning'), callback_data: `p:${plan.plan_id}:c` },
     ]] : [] };
-    if (previous) await this.editText(Number(previous), body, { reply_markup });
+    if (previous) await this.editText(Number(previous), body, 'plan', { reply_markup });
     else {
-      const sent = await this.send(body, { reply_markup });
+      const sent = await this.send(body, 'plan', { reply_markup });
       if (sent) this.options.store.set(key, String(sent.message_id));
     }
   }
@@ -550,14 +570,14 @@ export class TelegramConnector {
   private async closePlan(id: string, message: string): Promise<void> {
     const key = `plan_card:${id}`;
     const previous = this.options.store.get(key);
-    if (previous) await this.editText(Number(previous), `${escapeHtml(message)} · <code>${escapeHtml(id)}</code>`, { reply_markup: { inline_keyboard: [] } });
+    if (previous) await this.editText(Number(previous), `${escapeHtml(message)} · <code>${escapeHtml(id)}</code>`, 'plan', { reply_markup: { inline_keyboard: [] } });
     this.options.store.delete(key);
   }
 
   private async showProjects(): Promise<void> {
     const result = await this.query<ProjectsResultEvent>('projects.query', 'projects.result');
-    if (!result) return void (await this.send(this.h('bot.daemonTimeout')));
-    if (result.projects.length === 0) return void (await this.send(this.h('bot.noProjects')));
+    if (!result) return void (await this.reply(this.h('bot.daemonTimeout')));
+    if (result.projects.length === 0) return void (await this.reply(this.h('bot.noProjects')));
     const lines = result.projects.map(
       (project) =>
         `• ${bold(projectDisplayName(project.name, project.cwd))} — <code>${escapeHtml(project.cwd)}</code>` +
@@ -565,7 +585,7 @@ export class TelegramConnector {
         (project.description ? `\n  ${escapeHtml(project.description)}` : ''),
     );
     const title = bold(this.t('bot.projectsOn', { node: this.options.config.nodeName }));
-    await this.send([title, ...lines, '', this.h('bot.startOne')].join('\n'));
+    await this.reply([title, ...lines, '', this.h('bot.startOne')].join('\n'));
   }
 
   /**
@@ -595,7 +615,7 @@ export class TelegramConnector {
 
   /** A flag that cannot be read stops the task: sending it on as prompt would hide the typo. */
   private async refuseFlags(problem: TaskFlagProblem): Promise<void> {
-    await this.send(escapeHtml(this.t(problem.key, problem.params)));
+    await this.reply(escapeHtml(this.t(problem.key, problem.params)));
   }
 
   /**
@@ -610,9 +630,9 @@ export class TelegramConnector {
     if (preferred) return this.createTask(preferred, text, options);
 
     const result = await this.query<ProjectsResultEvent>('projects.query', 'projects.result');
-    if (!result) return void (await this.send(this.h('bot.daemonTimeout')));
+    if (!result) return void (await this.reply(this.h('bot.daemonTimeout')));
     if (result.projects.length === 0) {
-      return void (await this.send(this.h('bot.noProjectsAddOne')));
+      return void (await this.reply(this.h('bot.noProjectsAddOne')));
     }
     const only = result.projects[0];
     if (result.projects.length === 1 && only) return this.createTask(only.name, text, options);
@@ -657,7 +677,7 @@ export class TelegramConnector {
       modeDefaults,
       projectAgents: projects.map((project) => project.agent ?? null),
     };
-    const message = await this.send(this.pickerText(entry), { reply_markup: this.pickerKeyboard(key, entry) });
+    const message = await this.reply(this.pickerText(entry), { reply_markup: this.pickerKeyboard(key, entry) });
     entry.messageId = message?.message_id ?? null;
     this.pending.set(key, entry);
     this.savePending();
@@ -715,7 +735,7 @@ export class TelegramConnector {
    */
   private async chooseInPicker(key: string, choice: { agent: number } | { mode: string | null }): Promise<void> {
     const entry = this.pending.get(key);
-    if (!entry) return void (await this.send(this.h('bot.pickerExpired')));
+    if (!entry) return void (await this.reply(this.h('bot.pickerExpired')));
     if ('agent' in choice) {
       const agent = entry.agents?.[choice.agent];
       if (agent === undefined) return;
@@ -729,14 +749,14 @@ export class TelegramConnector {
       entry.mode = choice.mode;
     }
     this.savePending();
-    if (entry.messageId !== null) await this.editText(entry.messageId, this.pickerText(entry), { reply_markup: this.pickerKeyboard(key, entry) });
+    if (entry.messageId !== null) await this.editText(entry.messageId, this.pickerText(entry), 'reply', { reply_markup: this.pickerKeyboard(key, entry) });
   }
 
   private async startFromPending(key: string, index: number): Promise<void> {
     const entry = this.pending.get(key);
     const project = entry?.projects[index];
     if (!entry || project === undefined) {
-      await this.send(this.h('bot.pickerExpired'));
+      await this.reply(this.h('bot.pickerExpired'));
       return;
     }
     this.pending.delete(key);
@@ -744,7 +764,7 @@ export class TelegramConnector {
     if (entry.messageId !== null) {
       // Strip the buttons and record the choice, so the picker does not sit there
       // looking answerable next to the task it already started.
-      await this.editText(entry.messageId, `${bold(this.t('bot.startingIn', { project }))}\n<i>${escapeHtml(ellipsise(entry.text, 160))}</i>`);
+      await this.editText(entry.messageId, `${bold(this.t('bot.startingIn', { project }))}\n<i>${escapeHtml(ellipsise(entry.text, 160))}</i>`, 'reply');
     }
     this.createTask(project, entry.text, { agent: entry.agent ?? null, mode: entry.mode ?? null });
   }
@@ -753,13 +773,13 @@ export class TelegramConnector {
     // This Node's report is asked alongside, and waited on only briefly.
     const report = this.query<NodeResultEvent>('node.query', 'node.result', STATUS_REPORT_WAIT_MS);
     const result = await this.query<InventoryResultEvent>('inventory.query', 'inventory.result', 8_000, { includeExited: true });
-    if (!result) return void (await this.send(this.h('bot.daemonTimeout')));
+    if (!result) return void (await this.reply(this.h('bot.daemonTimeout')));
     const lines = statusLines(
       { node: this.options.config.nodeName, sessions: result.sessions, approvals: result.approvals, report: (await report)?.report ?? null, nodes: result.nodes },
       { escape: escapeHtml, bold, code: (value) => c(value).markup },
       this.i18n,
     );
-    await this.sendChunked(lines);
+    await this.sendChunked(lines, 'reply');
   }
 
 
@@ -769,28 +789,28 @@ export class TelegramConnector {
    * swallows the rejection — so a big enough inventory would otherwise produce
    * no reply at all.
    */
-  private async sendChunked(lines: string[]): Promise<void> {
+  private async sendChunked(lines: string[], category: NotificationCategory): Promise<void> {
     let batch: string[] = [];
     let length = 0;
     for (const line of lines) {
       const visible = renderedLength(line) + 1;
       if (batch.length > 0 && length + visible > DEFAULT_LIMIT) {
-        await this.send(batch.join('\n'));
+        await this.send(batch.join('\n'), category);
         batch = [];
         length = 0;
       }
       batch.push(line);
       length += visible;
     }
-    if (batch.length > 0) await this.send(batch.join('\n'));
+    if (batch.length > 0) await this.send(batch.join('\n'), category);
   }
 
   private async showPending(): Promise<void> {
     const result = await this.query<InventoryResultEvent>('inventory.query', 'inventory.result');
-    if (!result) return void (await this.send(this.h('bot.daemonTimeout')));
+    if (!result) return void (await this.reply(this.h('bot.daemonTimeout')));
     const planCount = await this.plans.showPending();
     if (result.approvals.length === 0 && planCount > 0) return;
-    if (result.approvals.length === 0) return void (await this.send(this.h('bot.nothingWaiting')));
+    if (result.approvals.length === 0) return void (await this.reply(this.h('bot.nothingWaiting')));
     const now = Date.now();
     const lines = [bold(this.t('bot.pendingHeader', { count: result.approvals.length }))];
     for (const approval of result.approvals) {
@@ -809,18 +829,18 @@ export class TelegramConnector {
         verbs,
       );
     }
-    await this.sendChunked(lines);
+    await this.sendChunked(lines, 'reply');
   }
 
   private async decideByText(argument: string, decision: ApprovalDecision): Promise<void> {
     const [approvalId = '', ...reason] = argument.split(/\s+/);
     if (!approvalId) {
-      await this.send(this.h('bot.usageDecide', { command: decision === 'deny' ? '/deny' : '/approve' }));
+      await this.reply(this.h('bot.usageDecide', { command: decision === 'deny' ? '/deny' : '/approve' }));
       return;
     }
     const approval = this.approvals.get(approvalId);
     if (!approval) {
-      await this.send(this.h('bot.notPending', { id: c(approvalId) }));
+      await this.reply(this.h('bot.notPending', { id: c(approvalId) }));
       return;
     }
     this.options.link.send(
@@ -839,7 +859,7 @@ export class TelegramConnector {
   private async cancelByText(argument: string): Promise<void> {
     const approvalId = argument.trim().split(/\s+/)[0] ?? '';
     const approval = approvalId ? this.approvals.get(approvalId) : undefined;
-    if (!approval) return void (await this.send(this.h('bot.usageCancel')));
+    if (!approval) return void (await this.reply(this.h('bot.usageCancel')));
     this.options.link.send(
       command({
         type: 'approval.cancel',
@@ -864,10 +884,10 @@ export class TelegramConnector {
       return;
     }
     const result = await this.query<InventoryResultEvent>('inventory.query', 'inventory.result');
-    if (!result) return void (await this.send(this.h('bot.daemonTimeout')));
+    if (!result) return void (await this.reply(this.h('bot.daemonTimeout')));
     const killable = result.sessions.filter((session) => sessionActions(session).kill);
-    if (killable.length === 0) return void (await this.send(this.h('bot.noControllableSession')));
-    await this.send(bold(this.t('bot.killWhich')), {
+    if (killable.length === 0) return void (await this.reply(this.h('bot.noControllableSession')));
+    await this.reply(bold(this.t('bot.killWhich')), {
       reply_markup: {
         inline_keyboard: rows(
           killable.map((session) => ({
@@ -888,12 +908,12 @@ export class TelegramConnector {
     const sessionId = argument.trim();
     if (sessionId) return this.interrupt(sessionId);
     const result = await this.query<InventoryResultEvent>('inventory.query', 'inventory.result');
-    if (!result) return void (await this.send(this.h('bot.daemonTimeout')));
+    if (!result) return void (await this.reply(this.h('bot.daemonTimeout')));
     const running = result.sessions.filter((session) => sessionActions(session).stop);
-    if (running.length === 0) return void (await this.send(this.h('bot.noControllableSession')));
+    if (running.length === 0) return void (await this.reply(this.h('bot.noControllableSession')));
     const only = running[0];
     if (running.length === 1 && only) return this.interrupt(only.session_id);
-    await this.send(bold(this.t('bot.stopWhich')), {
+    await this.reply(bold(this.t('bot.stopWhich')), {
       reply_markup: {
         inline_keyboard: rows(
           running.map((session) => ({
@@ -935,20 +955,21 @@ export class TelegramConnector {
     this.interrupt(sessionId);
   }
 
-  private async expand(approvalId: string): Promise<void> {
+  /** `category` is the tap's answer, or the request's when its card could not hold all of it. */
+  private async expand(approvalId: string, category: NotificationCategory): Promise<void> {
     const approval = this.approvals.get(approvalId);
-    if (!approval) return void (await this.send(this.h('bot.approvalGone', { id: c(approvalId) })));
+    if (!approval) return void (await this.reply(this.h('bot.approvalGone', { id: c(approvalId) })));
     const card = summariseTool(approval.tool_name, approval.tool_input, this.i18n);
     const chatId = this.chatId;
     if (chatId === null) return;
     await this.queue
       .run(chatId, () =>
-        this.api.sendDocument({
+        this.outbox.sendDocument({
           chat_id: chatId,
           filename: `approval-${approvalId}-${card.filename}`,
           content: approval.kind === 'approval' ? card.full : JSON.stringify({ tool_input: approval.tool_input, questions: approval.questions }, null, 2),
           caption: this.t('bot.expandCaption', { headline: card.headline, id: approvalId }),
-        }),
+        }, category),
       )
       .catch((error) => this.logger.warn('sendDocument failed', { error: String(error) }));
   }
@@ -1001,9 +1022,9 @@ export class TelegramConnector {
         // No message announces it (ADR-0018, amended): a Turn starting asks nothing of the
         // Operator, and every prompt typed into a terminal starts one.
         this.turns.set(controlEvent.session_id, { turnId: controlEvent.turn_id, source: controlEvent.source, sentOutput: false, typing: null, draft: null });
-        // A draft previews the output, so it is drawn only where the output will be sent.
-        const previewed = this.notifications.allows(this.notifications.startedByAgent(controlEvent.session_id, controlEvent.turn_id) ? 'agent_turn' : 'output');
-        if (!controlEvent.observed && !(previewed && this.beginDraft(controlEvent.session_id))) this.startTyping(controlEvent.session_id);
+        // A draft previews the output, so it has the output's category, and is drawn only where the output will be sent.
+        const output = this.notifications.startedByAgent(controlEvent.session_id, controlEvent.turn_id) ? 'agent_turn' : 'output';
+        if (!controlEvent.observed && !(this.notifications.allows(output) && this.beginDraft(controlEvent.session_id, output))) this.startTyping(controlEvent.session_id);
         break;
       }
 
@@ -1040,7 +1061,7 @@ export class TelegramConnector {
         if (!this.notifications.permits(controlEvent)) break;
         if (state) state.sentOutput = true;
         const header = controlEvent.source ? bold(this.labelFor(controlEvent.session_id, controlEvent.source)) : undefined;
-        await this.sendLongText(controlEvent.text, controlEvent.session_id, header);
+        await this.sendLongText(controlEvent.text, controlEvent.session_id, this.categoryOf(controlEvent), header);
         break;
       }
 
@@ -1066,10 +1087,11 @@ export class TelegramConnector {
         // `turn.output` already carried the agent's prose for this Turn when there
         // was any; repeating it under a "Done" header would say everything twice.
         if (this.notifications.permits(controlEvent)) {
+          const category = this.categoryOf(controlEvent);
           if (!state?.sentOutput && completed.result) {
-            await this.sendLongText(completed.result, controlEvent.session_id, header);
+            await this.sendLongText(completed.result, controlEvent.session_id, category, header);
           } else {
-            await this.send(header, {}, controlEvent.session_id);
+            await this.send(header, category, {}, controlEvent.session_id);
           }
         }
         this.turns.delete(controlEvent.session_id);
@@ -1094,7 +1116,7 @@ export class TelegramConnector {
           controlEvent.reason,
         );
         if (controlEvent.reason === 'agent_park_cap' && this.notifications.permits(controlEvent)) {
-          await this.announceRanOutOfTime(controlEvent.approval_id, approval, card?.messageId ?? null);
+          await this.announceRanOutOfTime(controlEvent.approval_id, approval, card?.messageId ?? null, this.categoryOf(controlEvent));
         }
         break;
       }
@@ -1117,6 +1139,7 @@ export class TelegramConnector {
             `${urgent ? '⚠️' : '⏳'} ${waiting}${headline ? ` · ${bold(headline)}` : ''} · ${old}${left}`,
             asking ? this.h('bot.answerCommand', { id: controlEvent.approval_id }) : decideVerbs(controlEvent.approval_id),
           ].join('\n'),
+          this.categoryOf(controlEvent),
           record ? { reply_to_message_id: record.messageId } : {},
         );
         break;
@@ -1148,6 +1171,7 @@ export class TelegramConnector {
             : controlEvent.reason;
           await this.send(
             `🪦 ${bold(this.labelFor(controlEvent.session_id, controlEvent.source))} ${escapeHtml(reason)}${controlEvent.detail ? ` (${escapeHtml(controlEvent.detail)})` : ''}`,
+            this.categoryOf(controlEvent),
           );
         }
         // Completed, crashed or killed: this Session is not coming back, so its
@@ -1160,7 +1184,7 @@ export class TelegramConnector {
         if (!this.notifications.permits(controlEvent)) break;
         const icon = controlEvent.level === 'error' ? '⛔' : controlEvent.level === 'warn' ? '⚠️' : 'ℹ️';
         const source = controlEvent.source ? `[${escapeHtml(controlEvent.source)}] ` : '';
-        await this.send(`${icon} ${source}${localiseMarkup(this.i18n, escapeHtml, controlEvent)}`);
+        await this.send(`${icon} ${source}${localiseMarkup(this.i18n, escapeHtml, controlEvent)}`, this.categoryOf(controlEvent));
         break;
       }
 
@@ -1193,7 +1217,8 @@ export class TelegramConnector {
       committed: questions.map(() => false),
     });
     this.stopTyping(approval.session_id);
-    const message = await this.send(this.clarificationHtml(approval, questions), {
+    const category = this.categoryOf(approval);
+    const message = await this.send(this.clarificationHtml(approval, questions), category, {
       reply_markup: this.clarificationKeyboard(approval.approval_id, questions, 0, []),
     });
     if (message) {
@@ -1201,11 +1226,12 @@ export class TelegramConnector {
         chatId: message.chat.id,
         messageId: message.message_id,
         html: this.clarificationHtml(approval, questions),
+        category,
       });
       this.saveCards();
     }
     const prose = [formMessage(approval), ...questions.flatMap((question) => [question.question, ...question.options.map((option) => option.description ?? '')])].join('\n\n');
-    if (message && prose.length > DEFAULT_LIMIT) await this.expand(approval.approval_id);
+    if (message && prose.length > DEFAULT_LIMIT) await this.expand(approval.approval_id, category);
   }
 
   private clarificationHtml(approval: ApprovalRequestedEvent, questions: ClarificationQuestion[]): string {
@@ -1316,7 +1342,7 @@ export class TelegramConnector {
     const questions = approval?.questions;
     const progress = this.answers.get(approvalId);
     if (!approval || !questions || !progress) {
-      await this.send(this.h('bot.questionGone'));
+      await this.reply(this.h('bot.questionGone'));
       return;
     }
     const question = questions[questionIndex];
@@ -1398,7 +1424,7 @@ export class TelegramConnector {
       const html = this.clarificationHtml(approval, questions);
       record.html = html;
       this.saveCards();
-      await this.editText(record.messageId, html, {
+      await this.editText(record.messageId, html, cardCategory(record), {
         reply_markup: this.clarificationKeyboard(approvalId, questions, next, chosen[next] ?? []),
       });
     }
@@ -1425,13 +1451,13 @@ export class TelegramConnector {
     const questions = approval?.questions;
     const progress = this.answers.get(approvalId);
     if (!approval || !questions) {
-      await this.send(this.h('bot.usageAnswer'));
+      await this.reply(this.h('bot.usageAnswer'));
       return;
     }
     // Answered already, and the Daemon has yet to say so.
-    if (!progress) return void (await this.send(this.h('bot.questionGone')));
+    if (!progress) return void (await this.reply(this.h('bot.questionGone')));
     const said = words.join(' ').trim();
-    if (said === '') return void (await this.send(this.h('bot.usageAnswerShort')));
+    if (said === '') return void (await this.reply(this.h('bot.usageAnswerShort')));
     // The words fill the question the card has up — the first not yet committed — and
     // only that one: the others keep what was tapped, and are still asked. On the
     // agent's own multi-select they join the picks; a form's field is just the words.
@@ -1447,7 +1473,7 @@ export class TelegramConnector {
     // The card is edited in place, which notifies nobody, and may be well up the chat
     // from where the words were typed; so say what happened down here.
     if (next && !form) {
-      await this.send(this.h('bot.answerNoted', { header: b(ellipsise(question.header, 120)), next: b(ellipsise(next.header, 120)) }));
+      await this.reply(this.h('bot.answerNoted', { header: b(ellipsise(question.header, 120)), next: b(ellipsise(next.header, 120)) }));
     }
   }
 
@@ -1478,14 +1504,15 @@ export class TelegramConnector {
     // into the body.
     const html = `${header}${body[0] ? `\n${body[0]}` : ''}${footer}`;
 
-    const message = await this.send(html, { reply_markup: this.approvalKeyboard(approval.approval_id, approval.session_scope !== false) });
+    const category = this.categoryOf(approval);
+    const message = await this.send(html, category, { reply_markup: this.approvalKeyboard(approval.approval_id, approval.session_scope !== false) });
     if (message) {
-      this.cards.set(approval.approval_id, { chatId: message.chat.id, messageId: message.message_id, html });
+      this.cards.set(approval.approval_id, { chatId: message.chat.id, messageId: message.message_id, html, category });
       this.saveCards();
     }
     // Anything that did not fit goes as a file rather than as a second card.
     if (body.length > 1) {
-      await this.expand(approval.approval_id);
+      await this.expand(approval.approval_id, category);
     }
   }
 
@@ -1526,6 +1553,7 @@ export class TelegramConnector {
     approvalId: string,
     approval: ApprovalRequestedEvent | undefined,
     cardMessageId: number | null,
+    category: NotificationCategory,
   ): Promise<void> {
     const headline = approval ? this.headlineFor(approval) : null;
     const lines = [
@@ -1540,7 +1568,7 @@ export class TelegramConnector {
       lines.push(approval.terminal_prompt === undefined ? this.h('bot.ranOutUnknown', who)
         : approval.kind !== 'approval' ? this.h('bot.ranOutGaveUp', who) : this.h('bot.ranOutRefused', who));
     }
-    await this.send(lines.join('\n'), cardMessageId === null ? {} : { reply_to_message_id: cardMessageId });
+    await this.send(lines.join('\n'), category, cardMessageId === null ? {} : { reply_to_message_id: cardMessageId });
   }
 
   private async retireCard(
@@ -1560,7 +1588,7 @@ export class TelegramConnector {
     const footer = `${verdict}${by}`;
     await this.queue
       .run(record.chatId, () =>
-        this.api.editMessageText({
+        this.outbox.editMessageText({
           chat_id: record.chatId,
           message_id: record.messageId,
           text: `${truncateHtml(record.html, DEFAULT_LIMIT - renderedLength(footer) - 2)}\n\n${footer}`,
@@ -1568,7 +1596,7 @@ export class TelegramConnector {
           // Omitting reply_markup strips the buttons. There is no documented time
           // limit on a bot editing its own message.
           link_preview_options: { is_disabled: true },
-        }),
+        }, cardCategory(record)),
       )
       .catch((error) => this.logger.warn('could not update the Approval card', { approval_id: approvalId, error: String(error) }));
   }
@@ -1583,7 +1611,7 @@ export class TelegramConnector {
 
   /* ── sending ───────────────────────────────────────────────────────── */
 
-  private async sendLongText(body: string, sessionId: string, header?: string): Promise<void> {
+  private async sendLongText(body: string, sessionId: string, category: NotificationCategory, header?: string): Promise<void> {
     const chatId = this.chatId;
     if (chatId === null) return;
     const prefix = header === undefined ? '' : `${header}\n\n`;
@@ -1591,15 +1619,15 @@ export class TelegramConnector {
       // Never paginate something huge across ten messages: it exhausts the
       // per-chat rate budget and is unreadable anyway.
       const head = body.slice(0, 900);
-      await this.sendProse(`${prefix}${renderMarkdown(head).join('\n\n')}\n\n<i>${this.h('bot.moreAttached', { count: body.length - head.length })}</i>`, header === undefined ? undefined : sessionId);
+      await this.sendProse(`${prefix}${renderMarkdown(head).join('\n\n')}\n\n<i>${this.h('bot.moreAttached', { count: body.length - head.length })}</i>`, category, header === undefined ? undefined : sessionId);
       await this.queue
         .run(chatId, () =>
-          this.api.sendDocument({
+          this.outbox.sendDocument({
             chat_id: chatId,
             filename: `${abbreviateSessionId(sessionId)}-output.md`,
             content: body,
             caption: this.t('bot.fullOutput', { label: this.labelFor(sessionId) }),
-          }),
+          }, category),
         )
         .catch((error) => this.logger.warn('sendDocument failed', { error: String(error) }));
       return;
@@ -1610,7 +1638,7 @@ export class TelegramConnector {
     // Leave room for a later Title, including its HTML entities, without losing prose.
     const titleRoom = header === undefined ? 0 : SESSION_TITLE_MAX * 6;
     for (const chunk of renderMarkdown(body, DEFAULT_LIMIT - prefix.length - titleRoom)) {
-      await this.sendProse(first ? `${prefix}${chunk}` : chunk, first && header !== undefined ? sessionId : undefined);
+      await this.sendProse(first ? `${prefix}${chunk}` : chunk, category, first && header !== undefined ? sessionId : undefined);
       first = false;
     }
   }
@@ -1620,14 +1648,14 @@ export class TelegramConnector {
    * formatting, the same words go again with the tags taken out, so a markup mistake
    * costs the Operator the bold and never the answer.
    */
-  private async sendProse(html: string, completionSessionId?: string): Promise<void> {
-    if (await this.send(html, {}, completionSessionId)) return;
+  private async sendProse(html: string, category: NotificationCategory, completionSessionId?: string): Promise<void> {
+    if (await this.send(html, category, {}, completionSessionId)) return;
     const bare = html.replace(/<[^>]*>/g, '');
-    if (bare !== html && this.chatId !== null) await this.send(bare, {}, completionSessionId);
+    if (bare !== html && this.chatId !== null) await this.send(bare, category, {}, completionSessionId);
   }
 
 
-  private async send(html: string, extra: Partial<SendMessageParams> = {}, completionSessionId?: string): Promise<{ message_id: number; chat: { id: number } } | null> {
+  private async send(html: string, category: NotificationCategory, extra: Partial<SendMessageParams> = {}, completionSessionId?: string): Promise<{ message_id: number; chat: { id: number } } | null> {
     const chatId = this.chatId;
     if (chatId === null) {
       this.logger.debug('dropping a message: no chat learned yet', { preview: ellipsise(html, 80) });
@@ -1635,16 +1663,16 @@ export class TelegramConnector {
     }
     try {
       const sent = await this.queue.run(chatId, () =>
-        this.api.sendMessage({
+        this.outbox.sendMessage({
           chat_id: chatId,
           text: html,
           parse_mode: 'HTML',
           link_preview_options: { is_disabled: true },
           ...extra,
-        }),
+        }, category),
       );
       if (completionSessionId) this.completions.remember(completionSessionId, this.labelFor(completionSessionId), {
-        chatId: sent.chat.id, messageId: sent.message_id, html,
+        chatId: sent.chat.id, messageId: sent.message_id, html, category,
       });
       return sent;
     } catch (error) {
@@ -1653,11 +1681,16 @@ export class TelegramConnector {
     }
   }
 
+  /** An answer to the Operator's own command or tap, which is always sent (ADR-0044). */
+  private reply(html: string, extra: Partial<SendMessageParams> = {}): Promise<{ message_id: number; chat: { id: number } } | null> {
+    return this.send(html, 'reply', extra);
+  }
+
   private async retitleCompletion(sessionId: string): Promise<void> {
     const record = this.completions.get(sessionId);
     const label = this.labelFor(sessionId);
     if (!record || record.label === label || record.message.chatId !== this.chatId) return;
-    const { html, chatId, messageId } = record.message;
+    const { html, chatId, messageId, category } = record.message;
     const at = html.indexOf('\n');
     const header = at < 0 ? html : html.slice(0, at);
     const formatted = header.includes(bold(record.label));
@@ -1665,9 +1698,10 @@ export class TelegramConnector {
     if (!header.includes(old)) return;
     const updated = header.replace(old, () => formatted ? bold(label) : escapeHtml(label)) + (at < 0 ? '' : html.slice(at));
     try {
-      await this.queue.run(chatId, () => this.api.editMessageText({
+      // A message kept from before categories was a completion's, nearly always one that was done.
+      await this.queue.run(chatId, () => this.outbox.editMessageText({
         chat_id: chatId, message_id: messageId, text: updated, parse_mode: 'HTML', link_preview_options: { is_disabled: true },
-      }));
+      }, isNotificationCategory(category) ? category : 'done'));
       this.completions.remember(sessionId, label, { ...record.message, html: updated }, record.at);
     } catch (error) {
       this.logger.warn('could not update a completed Session\'s name', { session_id: sessionId, error: String(error) });
@@ -1706,13 +1740,14 @@ export class TelegramConnector {
    * "Thinking…" with the Stop button, so the task is stoppable from its first second
    * rather than from its first word. False when drafts are not available here.
    */
-  private beginDraft(sessionId: string): boolean {
+  private beginDraft(sessionId: string, category: NotificationCategory): boolean {
     const state = this.turns.get(sessionId);
     const chatId = this.chatId;
     // Drafts exist only in private chats, whose ids are positive; a group's are not.
     if (!state || this.draftsUnavailable || chatId === null || chatId <= 0) return false;
     const draft: DraftState = {
       id: this.nextDraftId++,
+      category,
       text: '',
       activity: null,
       paused: false,
@@ -1746,6 +1781,13 @@ export class TelegramConnector {
   private async flushDraft(sessionId: string, draft: DraftState): Promise<void> {
     const chatId = this.chatId;
     if (chatId === null || this.turns.get(sessionId)?.draft !== draft) return;
+    // Asked of every draft, as of every output message: switched off mid-Turn, the preview
+    // stops, and the Turn shows as typing, as one started with the output off does.
+    if (!this.notifications.allows(draft.category)) {
+      this.endDraft(sessionId);
+      if (!draft.paused) this.startTyping(sessionId);
+      return;
+    }
     if (draft.inFlight) {
       draft.dirty = true;
       return;
@@ -1762,13 +1804,13 @@ export class TelegramConnector {
     const prose = pages.length > 1 ? `…\n${pages.at(-1)!}` : (pages[0] ?? '');
     const parts = [header, prose, draft.activity ? `<i>⚙️ ${escapeHtml(draft.activity)}…</i>` : ''];
     try {
-      await this.api.sendMessageDraft({
+      await this.outbox.sendMessageDraft({
         chat_id: chatId,
         draft_id: draft.id,
         text: parts.filter(Boolean).join('\n\n'),
         parse_mode: 'HTML',
         can_stop: true,
-      });
+      }, draft.category);
     } catch (error) {
       if (error instanceof TelegramError && error.statusCode === 400) {
         // Not a private chat, or a server that predates drafts: either way, every
@@ -1800,6 +1842,11 @@ export class TelegramConnector {
 
   /* ── plumbing ──────────────────────────────────────────────────────── */
 
+  /** The category of the message `event` makes; only events that make one are asked. */
+  private categoryOf(event: ControlEvent): NotificationCategory {
+    return this.notifications.category(event) ?? 'info';
+  }
+
   private async query<T extends ControlEvent>(
     commandType: 'inventory.query' | 'projects.query' | 'node.query',
     resultType: T['type'],
@@ -1821,19 +1868,20 @@ export class TelegramConnector {
     return answered;
   }
 
-  private async editText(messageId: number, html: string, extra: { reply_markup?: InlineKeyboardMarkup } = {}): Promise<void> {
+  /** `category` is the edited message's, which an edit keeps. */
+  private async editText(messageId: number, html: string, category: NotificationCategory, extra: { reply_markup?: InlineKeyboardMarkup } = {}): Promise<void> {
     const chatId = this.chatId;
     if (chatId === null) return;
     await this.queue
       .run(chatId, () =>
-        this.api.editMessageText({
+        this.outbox.editMessageText({
           chat_id: chatId,
           message_id: messageId,
           text: html,
           parse_mode: 'HTML',
           link_preview_options: { is_disabled: true },
           ...extra,
-        }),
+        }, category),
       )
       .catch((error) => this.logger.warn('could not edit a message', { message_id: messageId, error: String(error) }));
   }
@@ -2060,6 +2108,11 @@ function label(sessionId: string, project: string, title: string | null | undefi
 /** "about 9m59s" is a strange thing to say. Only used where the text says "about". */
 function roundToMinute(ms: number): number {
   return Math.max(Math.round(ms / 60_000), 1) * 60_000;
+}
+
+/** A card's request's category; a card saved before categories counts as an Approval's, as in the gate. */
+function cardCategory(record: CardRecord): NotificationCategory {
+  return isNotificationCategory(record.category) ? record.category : 'approval';
 }
 
 function numberOrNull(value: string | undefined): number | null {

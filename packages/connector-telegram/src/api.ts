@@ -161,7 +161,7 @@ export class BotApi {
     return body.result as T;
   }
 
-  async sendMedia(chatId: number, file: FileInfo, data: Uint8Array): Promise<'native' | 'file'> {
+  async sendMedia(chatId: number, file: FileInfo, data: Uint8Array, caption = file.name): Promise<'native' | 'file'> {
     const gif = file.mime === 'image/gif';
     const image = file.kind === 'image' && ['image/png', 'image/jpeg', 'image/webp'].includes(file.mime) && file.size <= 10_000_000;
     const audio = file.kind === 'audio' && ['audio/mpeg', 'audio/mp4'].includes(file.mime);
@@ -171,7 +171,7 @@ export class BotApi {
     for (let attempt = 1; ; attempt++) {
       const form = new FormData();
       form.set('chat_id', String(chatId));
-      form.set('caption', file.name.slice(0, 1024));
+      form.set('caption', caption.slice(0, 1024));
       form.set(field, new Blob([new Uint8Array(data)], { type: file.mime }), file.name);
       try {
         const response = await this.fetchImpl(`${this.baseUrl}/bot${this.options.token}/${method}`, { method: 'POST', body: form, signal: AbortSignal.timeout(60_000) });

@@ -29,7 +29,8 @@ export function pendingCard(elements: PendingElement[], header?: CardHeader, leg
     if (element.tag !== 'div' || element.text.tag === 'plain_text') return [element];
     let content = element.text.content;
     try { content = plainInline(parseInline(content)); } catch { /* Plain text remains safe if parsing fails. */ }
-    return literalDivs(content);
+    // Plain text draws no tags, so an escaped `<` can be itself again.
+    return literalDivs(content.replace(/&#60;/g, '<'));
   }), header);
   const body: InteractiveCard['body']['elements'] = [];
   for (const element of elements) {

@@ -1,8 +1,8 @@
-import { isNotificationCategory, isSideChat, LOCKED_NOTIFICATIONS, validSkillSelection, validShellId, validShellSize, type ShellsResultEvent, type SkillSelection } from '@boss/protocol';
+import { appearsOn, isNotificationCategory, isNotificationSurface, isSideChat, LOCKED_NOTIFICATIONS, validSkillSelection, validShellId, validShellSize, type ShellsResultEvent, type SkillSelection } from '@boss/protocol';
 import { FileClient, validSettingsPatch, validSettingsOperationId, type SessionSettingsSnapshot } from '@boss/protocol';
 import { nodeFiles, serveFiles } from './files.js';
 import { AttachmentUploadError, readUpload, requestAttachments, storeAttachment } from './attachments.js';
-import { notificationsView } from './notifications.js';
+import { notificationsView, storedNotifications } from './notifications.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { EXEC_COMMAND_LIMIT, EXEC_DEFAULT_TIMEOUT_MS, EXEC_MAX_TIMEOUT_MS, validExecRun } from '@boss/protocol';
@@ -66,6 +66,8 @@ export interface ApiContext {
   revoke: (userId: string) => void;
   /** Tells the User's open pages that one of their Todos changed (ADR-0026). */
   todoChanged: (userId: string, todoId: string) => void;
+  /** Tells the User's open pages that what Activity shows, or the channels send, changed (ADR-0044). */
+  notificationsChanged?: (userId: string) => void;
   /** Cuts off a Node that was just removed, and forgets what the Hub knew of it. */
   forgetNode: (node: string) => void;
   version: string;
@@ -479,7 +481,11 @@ function readMetrics(node: string | null, ownerId: string | null, url: URL, ctx:
   };
 }
 
-/** What reaches this User unasked, one category at a time (ADR-0029). */
+/**
+ * What reaches this User's channels and what their Activity shows, one category and one
+ * surface at a time (ADR-0029, ADR-0044). A body without `surface` means the channels,
+ * as it always did.
+ */
 async function notificationRoute(
   req: IncomingMessage,
   res: ServerResponse,
@@ -490,21 +496,25 @@ async function notificationRoute(
 ): Promise<void> {
   if (parts.length === 0) {
     allow(method, ['GET']);
-    return sendJson(res, 200, notificationsView(ctx.store.notificationsOff(user.id)));
+    return sendJson(res, 200, notificationsView(storedNotifications(ctx.store, user.id)));
   }
   if (parts.length !== 1) throw new HttpError(404, 'not_found', 'no such endpoint');
   allow(method, ['PUT']);
   const body = await readJsonObject(req);
   const category = parts[0]!;
   if (!isNotificationCategory(category)) throw new HttpError(404, 'unknown_category', `no notification category "${category}"`);
-  if (LOCKED_NOTIFICATIONS.has(category)) throw new HttpError(409, 'category_locked', `"${category}" stops an agent until it is answered, so it is always sent`);
-  if (Object.keys(body).length !== 1 || typeof body.on !== 'boolean') {
-    throw new HttpError(400, 'bad_request', '"on" must be a boolean, with no other fields');
+  const fields = Object.keys(body);
+  if (typeof body.on !== 'boolean' || fields.some((field) => field !== 'on' && field !== 'surface') || (body.surface !== undefined && !isNotificationSurface(body.surface))) {
+    throw new HttpError(400, 'bad_request', '"on" must be a boolean and "surface", if given, "activity" or "push", with no other fields');
   }
+  const surface = body.surface === 'activity' ? 'activity' : 'push';
+  if (LOCKED_NOTIFICATIONS.has(category)) throw new HttpError(409, 'category_locked', `"${category}" is a request an agent waits on or an answer to the Operator, so it is always sent and shown`);
+  if (!appearsOn(category, surface)) throw new HttpError(409, 'category_not_on_surface', `"${category}" never appears on ${surface}`);
   // Only an ordinary User reaches this route, so the store always has them.
-  const off = ctx.store.setNotification(user.id, category, body.on) ?? [];
-  ctx.logger.info('notification category changed', { user: user.username, category, on: body.on });
-  return sendJson(res, 200, notificationsView(off));
+  ctx.store.setNotification(user.id, category, body.on, surface);
+  ctx.logger.info('notification category changed', { user: user.username, category, surface, on: body.on });
+  ctx.notificationsChanged?.(user.id);
+  return sendJson(res, 200, notificationsView(storedNotifications(ctx.store, user.id)));
 }
 
 /** A User's own settings that HQ keeps, rather than their browser (ADR-0042). */

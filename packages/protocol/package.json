@@ -12,6 +12,10 @@
     "./file-reference": {
       "types": "./dist/file-reference.d.ts",
       "default": "./dist/file-reference.js"
+    },
+    "./notifications": {
+      "types": "./dist/notifications.d.ts",
+      "default": "./dist/notifications.js"
     }
   },
   "main": "./dist/index.js",

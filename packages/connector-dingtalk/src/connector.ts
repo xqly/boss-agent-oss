@@ -21,6 +21,7 @@ import {
   type NodeResultEvent,
   type KeyValueStore,
   type Logger,
+  type NotificationCategory,
   type NotificationFilter,
   type ProjectsResultEvent,
   type ProjectSummary,
@@ -48,6 +49,7 @@ import { english, localiseMarkup, raw, type BossTranslator, type Markup, type Tr
 import { DingTalkError, DingTalkRobotApi, type DingTalkApi } from './api.js';
 import type { DingTalkConfig } from './config.js';
 import { StreamGateway, type DingTalkGateway, type GatewayHandlers, type IncomingMessage } from './gateway.js';
+import { DingTalkOutbox } from './outbox.js';
 import {
   bold,
   blocksToMarkdown,
@@ -124,6 +126,8 @@ const PENDING_TTL_MS = 24 * 3_600_000;
 export class DingTalkConnector implements Connector {
   private readonly plans: PlanInbox;
   private readonly api: DingTalkApi;
+  /** Every message goes out through here, which labels it with its category (ADR-0044). */
+  private readonly outbox: DingTalkOutbox;
   private readonly queue: SendQueue;
   private readonly logger: Logger;
   private readonly handlers: GatewayHandlers = {
@@ -184,7 +188,8 @@ export class DingTalkConnector implements Connector {
     this.t = this.i18n.t;
     this.plans = new PlanInbox({ link: options.link, store: options.store, i18n: this.i18n,
       actor: () => `dingtalk:${this.operator}`, show: (value) => this.showPlan(value), close: (id, message) => this.closePlan(id, message),
-      say: (message) => this.say(escapeMd(message)),
+      // The Operator's own tap or command, answered: a plan gone, or the list of those waiting.
+      say: (message) => this.reply(escapeMd(message)),
     });
     this.h = this.i18n.markup(escapeMd);
     this.api =
@@ -196,14 +201,18 @@ export class DingTalkConnector implements Connector {
         apiBaseUrl: options.config.apiBaseUrl,
         logger: this.logger,
       });
+    this.outbox = new DingTalkOutbox(this.api, this.i18n);
     this.queue = new SendQueue({ logger: this.logger, minIntervalMs: options.config.minSendIntervalMs });
     this.operator = options.config.operatorStaffId ?? options.store.get(OPERATOR_KEY) ?? null;
     this.notifications = new NotificationGate(options.notifications);
     this.fileInbox = new FileInbox({ access: options.files, i18n: this.i18n, sessions: this.sessions, notifications: this.notifications,
-      say: (text, buttons) => this.card(this.t('files.title'), markdownToDingTalk(text), buttons.map((entry) => ({ title: entry.label, url: entry.url ?? dtmd(entry.command!) }))),
-      deliver: (file, data) => this.operator === null || !this.api.sendMedia ? Promise.resolve('unsupported') : this.queue.run(this.operator, () => this.api.sendMedia!(this.operator!, file, data)),
+      say: (text, buttons, category) => this.card(this.t('files.title'), markdownToDingTalk(text), buttons.map((entry) => ({ title: entry.label, url: entry.url ?? dtmd(entry.command!) })), category),
+      deliver: (file, data, category) => {
+        const operator = this.operator;
+        return operator === null ? Promise.resolve('unsupported') : this.queue.run(operator, () => this.outbox.sendMedia(operator, file, data, category));
+      },
     });
-    this.settingsInbox = new SettingsInbox({ link: options.link, store: options.store, i18n: this.i18n, say: (text) => this.say(escapeMd(text)) });
+    this.settingsInbox = new SettingsInbox({ link: options.link, store: options.store, i18n: this.i18n, say: (text) => this.reply(escapeMd(text)) });
     this.loadPending();
   }
 
@@ -230,7 +239,7 @@ export class DingTalkConnector implements Connector {
     await this.gateway.start();
 
     if (this.operator !== null) {
-      if (this.notifications.allows('online')) await this.say(this.h('bot.upOn', { product: b('Boss Agent'), node: this.options.config.nodeName }));
+      if (this.notifications.allows('online')) await this.say(this.h('bot.upOn', { product: b('Boss Agent'), node: this.options.config.nodeName }), 'online');
     } else {
       this.logger.info('waiting for the Operator to message the bot so the staff id can be learned');
     }
@@ -306,7 +315,7 @@ export class DingTalkConnector implements Connector {
     this.options.store.set(OPERATOR_KEY, staffId);
     this.options.link.send(command({ type: 'inventory.query', request_id: newRequestId() }));
     this.logger.warn('claimed an Operator on first message; pin this in the config file', { operator: staffId });
-    void this.say(
+    void this.reply(
       [
         this.h('bot.claimed', { product: b('Boss Agent'), node: this.options.config.nodeName }),
         this.h('dingtalk.claimedPin', { id: c(staffId), setting: c('connector.operatorStaffId') }),
@@ -333,9 +342,9 @@ export class DingTalkConnector implements Connector {
         return this.startFromText(body);
       case '/start':
         this.options.link.send(command({ type: 'inventory.query', request_id: newRequestId() }));
-        return this.say(this.h('bot.hello', { product: b('Boss Agent'), node: this.options.config.nodeName }));
+        return this.reply(this.h('bot.hello', { product: b('Boss Agent'), node: this.options.config.nodeName }));
       case '/help':
-        return this.say(help(this.i18n));
+        return this.reply(help(this.i18n));
       case '/projects':
         return this.showProjects();
       case '/new':
@@ -366,9 +375,9 @@ export class DingTalkConnector implements Connector {
       case '/stop':
         return this.stopTurn(argument);
       case '/whoami':
-        return this.say(this.h('dingtalk.whoami', { id: c(this.operator ?? this.t('bot.unset')) }));
+        return this.reply(this.h('dingtalk.whoami', { id: c(this.operator ?? this.t('bot.unset')) }));
       default:
-        return this.say(this.h('bot.unknownCommand', { command: verb }));
+        return this.reply(this.h('bot.unknownCommand', { command: verb }));
     }
   }
 
@@ -377,7 +386,7 @@ export class DingTalkConnector implements Connector {
   private async showPlan(value: IncomingPlan): Promise<void> {
     const { plan, session_id } = value;
     const key = `plan_card:${plan.plan_id}`;
-    if (!this.options.store.get(key) && value.text.length > 500) await this.sendLongText(value.text);
+    if (!this.options.store.get(key) && value.text.length > 500) await this.sendLongText(value.text, 'plan');
     this.options.store.set(key, 'sent');
     const title = this.t(plan.state === 'editing' ? 'plan.editing' : 'plan.ready');
     const body = [bold(title), escapeMd(this.labelFor(session_id)), markdownToDingTalk(plan.preview), codeSpan(plan.plan_id),
@@ -386,18 +395,19 @@ export class DingTalkConnector implements Connector {
     await this.pendingCard(title, body, plan.state === 'pending' && plan.capabilities.execute ? [
       { title: this.t('web.task.implement'), url: dtmd(`/approve ${plan.plan_id}`) },
       { title: this.t('web.task.keepPlanning'), url: dtmd(`/answer ${plan.plan_id}`) },
-    ] : []);
+    ] : [], 'plan');
   }
 
+  /** A robot cannot edit the plan's card, so its outcome follows it, as the plan's. */
   private async closePlan(id: string, message: string): Promise<void> {
     this.options.store.delete(`plan_card:${id}`);
-    await this.say(`${escapeMd(message)} · ${codeSpan(id)}`);
+    await this.say(`${escapeMd(message)} · ${codeSpan(id)}`, 'plan');
   }
 
   private async showProjects(): Promise<void> {
     const result = await this.query<ProjectsResultEvent>('projects.query', 'projects.result');
-    if (!result) return this.say(this.h('bot.daemonTimeout'));
-    if (result.projects.length === 0) return this.say(this.h('bot.noProjects'));
+    if (!result) return this.reply(this.h('bot.daemonTimeout'));
+    if (result.projects.length === 0) return this.reply(this.h('bot.noProjects'));
     const lines = result.projects.map(
       (project) =>
         `- ${bold(projectDisplayName(project.name, project.cwd))} — ${codeSpan(project.cwd)}` +
@@ -405,7 +415,7 @@ export class DingTalkConnector implements Connector {
         (project.description ? `\n  ${escapeMd(project.description)}` : ''),
     );
     const title = bold(this.t('bot.projectsOn', { node: this.options.config.nodeName }));
-    await this.say([title, ...lines, '', this.h('bot.startOne')].join('\n\n'));
+    await this.reply([title, ...lines, '', this.h('bot.startOne')].join('\n\n'));
   }
 
   /**
@@ -429,7 +439,7 @@ export class DingTalkConnector implements Connector {
 
   /** A flag that cannot be read stops the task: sending it on as prompt would hide the typo. */
   private async refuseFlags(problem: TaskFlagProblem): Promise<void> {
-    await this.say(escapeMd(this.t(problem.key, problem.params)));
+    await this.reply(escapeMd(this.t(problem.key, problem.params)));
   }
 
   private async startTask(body: string, options: TaskOptions = { agent: null, mode: null }): Promise<void> {
@@ -438,8 +448,8 @@ export class DingTalkConnector implements Connector {
     if (preferred) return void this.createTask(preferred, prompt, options);
 
     const result = await this.query<ProjectsResultEvent>('projects.query', 'projects.result');
-    if (!result) return this.say(this.h('bot.daemonTimeout'));
-    if (result.projects.length === 0) return this.say(this.h('bot.noProjectsAddOne'));
+    if (!result) return this.reply(this.h('bot.daemonTimeout'));
+    if (result.projects.length === 0) return this.reply(this.h('bot.noProjectsAddOne'));
     const only = result.projects[0];
     if (result.projects.length === 1 && only) return void this.createTask(only.name, prompt, options);
     await this.offerProjects(prompt, result.projects, options, result.modes ?? {}, result.mode_defaults ?? {});
@@ -491,22 +501,23 @@ export class DingTalkConnector implements Connector {
       which,
       `${bold(which)}\n\n${preview}\n\n${runsOn}${spilled.length > 0 ? `\n\n${spilled.join('\n')}` : ''}`,
       buttons,
+      'reply',
     );
   }
 
   private async projByText(argument: string): Promise<void> {
     const [key = '', indexText = ''] = argument.trim().split(/\s+/);
     // `Number('') === 0`: a truncated command must not silently pick Project 0.
-    if (!key || !indexText) return this.say(this.h('bot.pickerExpired'));
+    if (!key || !indexText) return this.reply(this.h('bot.pickerExpired'));
     const index = Number(indexText);
     const entry = this.pending.get(key);
     const project = entry?.projects[index];
     if (!entry || project === undefined || !Number.isInteger(index)) {
-      return this.say(this.h('bot.pickerExpired'));
+      return this.reply(this.h('bot.pickerExpired'));
     }
     this.pending.delete(key);
     this.savePending();
-    await this.say(`${this.h('bot.startingIn', { project: b(project) })}${entry.text ? `\n\n${italic(ellipsise(entry.text, 160))}` : ''}`);
+    await this.reply(`${this.h('bot.startingIn', { project: b(project) })}${entry.text ? `\n\n${italic(ellipsise(entry.text, 160))}` : ''}`);
     this.createTask(project, entry.text, { agent: entry.agent ?? null, mode: entry.mode ?? null });
   }
 
@@ -514,22 +525,22 @@ export class DingTalkConnector implements Connector {
     // This Node's report is asked alongside, and waited on only briefly.
     const report = this.query<NodeResultEvent>('node.query', 'node.result', STATUS_REPORT_WAIT_MS);
     const result = await this.query<InventoryResultEvent>('inventory.query', 'inventory.result', 8_000, { includeExited: true });
-    if (!result) return this.say(this.h('bot.daemonTimeout'));
+    if (!result) return this.reply(this.h('bot.daemonTimeout'));
     const lines = statusLines(
       { node: this.options.config.nodeName, sessions: result.sessions, approvals: result.approvals, report: (await report)?.report ?? null, nodes: result.nodes },
       { escape: escapeMd, bold, code: codeSpan },
       this.i18n,
     );
-    await this.say(lines.filter((line) => line !== '').join('\n\n'));
+    await this.reply(lines.filter((line) => line !== '').join('\n\n'));
   }
 
 
   private async showPending(): Promise<void> {
     const result = await this.query<InventoryResultEvent>('inventory.query', 'inventory.result');
-    if (!result) return this.say(this.h('bot.daemonTimeout'));
+    if (!result) return this.reply(this.h('bot.daemonTimeout'));
     const planCount = await this.plans.showPending();
     if (result.approvals.length === 0 && planCount > 0) return;
-    if (result.approvals.length === 0) return this.say(this.h('bot.nothingWaiting'));
+    if (result.approvals.length === 0) return this.reply(this.h('bot.nothingWaiting'));
     const now = Date.now();
     const lines = [bold(this.t('bot.pendingHeader', { count: result.approvals.length }))];
     for (const approval of result.approvals) {
@@ -545,20 +556,20 @@ export class DingTalkConnector implements Connector {
         verbs,
       );
     }
-    await this.say(lines.join('\n\n'));
+    await this.reply(lines.join('\n\n'));
   }
 
   private async decideByText(argument: string, decision: ApprovalDecision): Promise<void> {
     const [approvalId = '', ...reason] = argument.trim().split(/\s+/);
     if (!approvalId) {
       // Plain `t()`: markdown escaping would put backslashes before `[reason]`'s brackets.
-      return this.say(this.t('bot.usageDecide', { command: decision === 'deny' ? '/deny' : decision === 'allow_session' ? '/allow' : '/approve' }));
+      return this.reply(this.t('bot.usageDecide', { command: decision === 'deny' ? '/deny' : decision === 'allow_session' ? '/allow' : '/approve' }));
     }
     const approval = this.approvals.get(approvalId);
-    if (!approval) return this.say(this.h('bot.notPending', { id: c(approvalId) }));
+    if (!approval) return this.reply(this.h('bot.notPending', { id: c(approvalId) }));
     // Not quietly made into "once": the agent did not offer it, so it means nothing (ADR-0011).
     if (decision === 'allow_session' && approval.session_scope === false) {
-      return this.say(this.h('notice.decisionNotOffered', { id: c(approvalId) }));
+      return this.reply(this.h('notice.decisionNotOffered', { id: c(approvalId) }));
     }
     this.options.link.send(
       command({
@@ -576,7 +587,7 @@ export class DingTalkConnector implements Connector {
   private async cancelByText(argument: string): Promise<void> {
     const approvalId = argument.trim().split(/\s+/)[0] ?? '';
     const approval = approvalId ? this.approvals.get(approvalId) : undefined;
-    if (!approval) return this.say(this.h('bot.usageCancel'));
+    if (!approval) return this.reply(this.h('bot.usageCancel'));
     this.options.link.send(
       command({ type: 'approval.cancel', session_id: approval.session_id, approval_id: approvalId, decided_by: `dingtalk:${this.operator ?? 'unknown'}` }),
     );
@@ -586,9 +597,9 @@ export class DingTalkConnector implements Connector {
     const sessionId = argument.trim();
     if (sessionId) return void this.options.link.send(command({ type: 'session.kill', session_id: sessionId }));
     const result = await this.query<InventoryResultEvent>('inventory.query', 'inventory.result');
-    if (!result) return this.say(this.h('bot.daemonTimeout'));
+    if (!result) return this.reply(this.h('bot.daemonTimeout'));
     const killable = result.sessions.filter((session) => sessionActions(session).kill);
-    if (killable.length === 0) return this.say(this.h('bot.noControllableSession'));
+    if (killable.length === 0) return this.reply(this.h('bot.noControllableSession'));
     // Same six-button cap as everywhere else: the rest stay killable as /kill lines.
     const buttons = killable
       .slice(0, 6)
@@ -601,6 +612,7 @@ export class DingTalkConnector implements Connector {
       which,
       `${bold(which)}${spilled.length > 0 ? `\n\n${spilled.join('\n')}` : ''}`,
       buttons,
+      'reply',
     );
   }
 
@@ -618,9 +630,9 @@ export class DingTalkConnector implements Connector {
       return;
     }
     const result = await this.query<InventoryResultEvent>('inventory.query', 'inventory.result');
-    if (!result) return this.say(this.h('bot.daemonTimeout'));
+    if (!result) return this.reply(this.h('bot.daemonTimeout'));
     const running = result.sessions.filter((session) => sessionActions(session).stop);
-    if (running.length === 0) return this.say(this.h('bot.noControllableSession'));
+    if (running.length === 0) return this.reply(this.h('bot.noControllableSession'));
     const only = running[0];
     if (running.length === 1 && only) return this.stopTurn(only.session_id);
     const buttons = running
@@ -634,12 +646,13 @@ export class DingTalkConnector implements Connector {
       which,
       `${bold(which)}${spilled.length > 0 ? `\n\n${spilled.join('\n')}` : ''}`,
       buttons,
+      'reply',
     );
   }
 
   private async expand(approvalId: string): Promise<void> {
     const approval = this.approvals.get(approvalId);
-    if (!approval) return this.say(this.h('bot.approvalGone', { id: c(approvalId) }));
+    if (!approval) return this.reply(this.h('bot.approvalGone', { id: c(approvalId) }));
     const toolCard = summariseTool(approval.tool_name, approval.tool_input, this.i18n);
     // No file to attach on DingTalk, so the payload goes as a fenced block, cut to
     // fit if it must. The head is what an Operator scans; the exact bytes were on the
@@ -647,7 +660,7 @@ export class DingTalkConnector implements Connector {
     const full = toolCard.full.length > this.options.config.documentThresholdChars
       ? `${toolCard.full.slice(0, this.options.config.documentThresholdChars)}\n${this.t('dingtalk.payloadCut', { count: toolCard.full.length - this.options.config.documentThresholdChars })}`
       : toolCard.full;
-    await this.say(`${bold(this.t('dingtalk.fullPayloadFor', { id: approvalId }))}\n\n${fence(full, 'json')}`, `🔍 ${this.t('dingtalk.fullPayload')}`);
+    await this.reply(`${bold(this.t('dingtalk.fullPayloadFor', { id: approvalId }))}\n\n${fence(full, 'json')}`, `🔍 ${this.t('dingtalk.fullPayload')}`);
   }
 
   /* ── outbound: Control Protocol → DingTalk ─────────────────────────── */
@@ -709,7 +722,7 @@ export class DingTalkConnector implements Connector {
         const state = this.turns.get(controlEvent.session_id);
         if (state) state.sentOutput = true;
         const header = controlEvent.source ? bold(this.labelFor(controlEvent.session_id, controlEvent.source)) : undefined;
-        await this.sendLongText(controlEvent.text, header);
+        await this.sendLongText(controlEvent.text, this.categoryOf(controlEvent), header);
         break;
       }
 
@@ -732,8 +745,9 @@ export class DingTalkConnector implements Connector {
         // `turn.output` already carried the prose when there was any; repeating it
         // under a "Done" header would say everything twice.
         if (this.notifications.permits(controlEvent)) {
-          if (!state?.sentOutput && completed.result) await this.sendLongText(completed.result, header);
-          else await this.say(header);
+          const category = this.categoryOf(controlEvent);
+          if (!state?.sentOutput && completed.result) await this.sendLongText(completed.result, category, header);
+          else await this.say(header, category);
         }
         this.turns.delete(controlEvent.session_id);
         break;
@@ -753,7 +767,7 @@ export class DingTalkConnector implements Connector {
         // A robot cannot edit the original card, so the verdict is a follow-up. The
         // agent's own deadline gets the fuller message, because nobody decided it; with
         // reminders switched off it gets the plain verdict, which stands in for an edit.
-        if (controlEvent.reason === 'agent_park_cap' && this.notifications.permits(controlEvent)) await this.announceRanOutOfTime(controlEvent.approval_id, approval);
+        if (controlEvent.reason === 'agent_park_cap' && this.notifications.permits(controlEvent)) await this.announceRanOutOfTime(controlEvent.approval_id, approval, this.categoryOf(controlEvent));
         else await this.confirmOutcome(controlEvent.approval_id, approval, controlEvent.outcome, controlEvent.decided_by, controlEvent.reason);
         break;
       }
@@ -773,6 +787,7 @@ export class DingTalkConnector implements Connector {
             `${urgent ? '⚠️' : '⏳'} ${waiting}${headline ? ` · ${bold(headline)}` : ''} · ${old}${left}`,
             asking ? this.h('bot.answerCommand', { id: controlEvent.approval_id }) : decideVerbs(controlEvent.approval_id),
           ].join('\n\n'),
+          this.categoryOf(controlEvent),
         );
         break;
       }
@@ -796,6 +811,7 @@ export class DingTalkConnector implements Connector {
           : controlEvent.reason;
         await this.say(
           `🪦 ${bold(this.labelFor(controlEvent.session_id, controlEvent.source))} ${escapeMd(reason)}${controlEvent.detail ? ` (${escapeMd(controlEvent.detail)})` : ''}`,
+          this.categoryOf(controlEvent),
         );
         break;
       }
@@ -804,7 +820,7 @@ export class DingTalkConnector implements Connector {
         if (!this.notifications.permits(controlEvent)) break;
         const icon = controlEvent.level === 'error' ? '⛔' : controlEvent.level === 'warn' ? '⚠️' : 'ℹ️';
         const source = controlEvent.source ? `[${escapeMd(controlEvent.source)}] ` : '';
-        await this.say(`${icon} ${source}${localiseMarkup(this.i18n, escapeMd, controlEvent)}`);
+        await this.say(`${icon} ${source}${localiseMarkup(this.i18n, escapeMd, controlEvent)}`, this.categoryOf(controlEvent));
         break;
       }
 
@@ -839,7 +855,7 @@ export class DingTalkConnector implements Connector {
       .filter(Boolean)
       .join('\n\n');
 
-    await this.pendingCard(`⏸️ ${this.t('bot.approvalNeeded')}`, body, this.approvalButtons(approval.approval_id, approval.session_scope !== false));
+    await this.pendingCard(`⏸️ ${this.t('bot.approvalNeeded')}`, body, this.approvalButtons(approval.approval_id, approval.session_scope !== false), this.categoryOf(approval));
   }
 
   /**
@@ -868,7 +884,9 @@ export class DingTalkConnector implements Connector {
     const verdict = escapeMd(verdictFor(outcome, reason, this.i18n));
     const headline = approval ? this.headlineFor(approval) : null;
     const by = decidedBy ? ` (${escapeMd(decidedBy)})` : '';
-    await this.say(`${verdict}${headline ? ` · ${bold(headline)}` : ''} · ${codeSpan(approvalId)}${by}`);
+    // A robot cannot edit the card, so this stands in for that edit, and keeps the request's
+    // category rather than the decision's: an Approval it never saw counts as one, as in the gate.
+    await this.say(`${verdict}${headline ? ` · ${bold(headline)}` : ''} · ${codeSpan(approvalId)}${by}`, approval ? this.categoryOf(approval) : 'approval');
   }
 
   /* ── the clarification card ────────────────────────────────────────── */
@@ -961,16 +979,17 @@ export class DingTalkConnector implements Connector {
       buttons.push(...controls);
     }
     const title = form ? `📝 ${this.t('bot.formFrom', { server: this.formServer(approval) })}` : `❓ ${this.t('bot.askingYou')}`;
-    await this.pendingCard(title, lines.join('\n\n'), buttons);
+    // Each step is a fresh card standing in for an edit of the first, so all are the request's.
+    await this.pendingCard(title, lines.join('\n\n'), buttons, this.categoryOf(approval));
   }
 
   private async pickByText(argument: string): Promise<void> {
     const [approvalId = '', questionText = '', choiceText = ''] = argument.trim().split(/\s+/);
     // `Number('') === 0`: a mangled /pick with a missing index or choice must not
     // silently record option 0 of question 0 as the Operator's answer.
-    if (!approvalId || !questionText || !choiceText) return this.say(this.h('bot.questionGone'));
+    if (!approvalId || !questionText || !choiceText) return this.reply(this.h('bot.questionGone'));
     const questionIndex = Number(questionText);
-    if (!Number.isInteger(questionIndex)) return this.say(this.h('bot.questionGone'));
+    if (!Number.isInteger(questionIndex)) return this.reply(this.h('bot.questionGone'));
     const choice: number | 'done' | 'skip' | 'decline' =
       choiceText === 'done' || choiceText === 'skip' || choiceText === 'decline'
         ? choiceText
@@ -990,7 +1009,7 @@ export class DingTalkConnector implements Connector {
     const approval = this.approvals.get(approvalId);
     const questions = approval?.questions;
     const chosen = this.answers.get(approvalId);
-    if (!approval || !questions || !chosen) return this.say(this.h('bot.questionGone'));
+    if (!approval || !questions || !chosen) return this.reply(this.h('bot.questionGone'));
     const question = questions[questionIndex];
     if (!question) return;
     const committed = this.formCommitted.get(approvalId);
@@ -1128,12 +1147,12 @@ export class DingTalkConnector implements Connector {
     const [approvalId = '', ...words] = argument.trim().split(/\s+/);
     const approval = approvalId ? this.approvals.get(approvalId) : undefined;
     const questions = approval?.questions;
-    if (!approval || !questions) return this.say(this.h('bot.usageAnswer'));
+    if (!approval || !questions) return this.reply(this.h('bot.usageAnswer'));
     const said = words.join(' ').trim();
-    if (said === '') return this.say(this.h('bot.usageAnswerShort'));
+    if (said === '') return this.reply(this.h('bot.usageAnswerShort'));
     const chosen = this.answers.get(approvalId);
     // Answered already, and the Daemon has yet to say so.
-    if (!chosen) return this.say(this.h('bot.questionGone'));
+    if (!chosen) return this.reply(this.h('bot.questionGone'));
     const committed = this.formCommitted.get(approvalId);
     if (committed) {
       // A form is answered a field at a time: the words fill whichever field is up.
@@ -1153,7 +1172,7 @@ export class DingTalkConnector implements Connector {
     await this.advanceClarification(approval, questions, chosen, null);
   }
 
-  private async announceRanOutOfTime(approvalId: string, approval: ApprovalRequestedEvent | undefined): Promise<void> {
+  private async announceRanOutOfTime(approvalId: string, approval: ApprovalRequestedEvent | undefined, category: NotificationCategory): Promise<void> {
     const headline = approval ? this.headlineFor(approval) : null;
     const lines = [
       `⌛ ${bold(this.t('bot.ranOutOfTime'))} · ${codeSpan(approvalId)}${headline ? ` · ${bold(headline)}` : ''}`,
@@ -1166,47 +1185,53 @@ export class DingTalkConnector implements Connector {
       lines.push(approval.terminal_prompt === undefined ? this.h('bot.ranOutUnknown', who)
         : approval.kind !== 'approval' ? this.h('bot.ranOutGaveUp', who) : this.h('bot.ranOutRefused', who));
     }
-    await this.say(lines.join('\n\n'), `⌛ ${this.t('bot.ranOutOfTime')}`);
+    await this.say(lines.join('\n\n'), category, `⌛ ${this.t('bot.ranOutOfTime')}`);
   }
 
   /* ── sending ───────────────────────────────────────────────────────── */
 
-  private async sendLongText(body: string, header?: string): Promise<void> {
+  private async sendLongText(body: string, category: NotificationCategory, header?: string): Promise<void> {
     const prefix = header ? `${header}\n\n` : '';
     if (body.length > this.options.config.documentThresholdChars) {
       // No attachment to fall back to, so a huge body is cut rather than split across
       // many messages: the cut says how much was lost and where the whole thing lives.
       const head = body.slice(0, this.options.config.documentThresholdChars);
-      await this.say(`${prefix}${markdownToDingTalk(head)}\n\n${italic(this.t('dingtalk.outputCut', { count: body.length - head.length }))}`);
+      await this.say(`${prefix}${markdownToDingTalk(head)}\n\n${italic(this.t('dingtalk.outputCut', { count: body.length - head.length }))}`, category);
       return;
     }
-    await this.say(`${prefix}${markdownToDingTalk(body)}`);
+    await this.say(`${prefix}${markdownToDingTalk(body)}`, category);
   }
 
-  private async say(body: string, title = 'Boss Agent'): Promise<void> {
+  private async say(body: string, category: NotificationCategory, title = 'Boss Agent'): Promise<void> {
     const operator = this.operator;
     if (operator === null) {
       this.logger.debug('dropping a message: no Operator learned yet', { preview: ellipsise(body, 80) });
       return;
     }
-    await this.queue.run(operator, () => this.api.sendMarkdown(operator, title, body)).catch((error) => this.logger.warn('send failed', { error: String(error) }));
+    await this.queue.run(operator, () => this.outbox.sendMarkdown(operator, title, body, category)).catch((error) => this.logger.warn('send failed', { error: String(error) }));
   }
 
-  private async card(title: string, body: string, buttons: ActionButton[]): Promise<void> {
+  /** An answer to the Operator's own command or tap, which is always sent (ADR-0044). */
+  private reply(body: string, title?: string): Promise<void> {
+    return this.say(body, 'reply', title);
+  }
+
+  private async card(title: string, body: string, buttons: ActionButton[], category: NotificationCategory): Promise<void> {
     const operator = this.operator;
     if (operator === null) {
       this.logger.debug('dropping a card: no Operator learned yet', { title });
       return;
     }
-    if (buttons.length === 0) return this.say(body, title);
+    if (buttons.length === 0) return this.say(body, category, title);
     await this.queue
-      .run(operator, () => this.api.sendActionCard(operator, { title, text: body, buttons }))
+      .run(operator, () => this.outbox.sendActionCard(operator, { title, text: body, buttons }, category))
       .catch((error) => this.logger.warn('sendActionCard failed', { error: String(error) }));
   }
 
-  private async pendingCard(title: string, body: string, buttons: ActionButton[]): Promise<void> {
-    const limit = this.options.config.documentThresholdChars;
-    if (body.length <= limit) return this.card(title, body, buttons);
+  private async pendingCard(title: string, body: string, buttons: ActionButton[], category: NotificationCategory): Promise<void> {
+    // The budget is the whole card's, the label the outbox puts in front of it included.
+    const limit = this.options.config.documentThresholdChars - this.outbox.labelRoom(category);
+    if (body.length <= limit) return this.card(title, body, buttons, category);
     const notice = (count: number) => italic(this.t('dingtalk.outputCut', { count }));
     let room = Math.max(1, limit - notice(body.length).length - 16);
     // Parse the generated excerpt again so a cut inside a fence still closes it.
@@ -1215,10 +1240,15 @@ export class DingTalkConnector implements Connector {
       room = Math.max(1, room - (excerpt.length + 2 + notice(body.length - room).length - limit) - 16);
       excerpt = markdownToDingTalk(body.slice(0, room));
     }
-    await this.card(title, `${excerpt}\n\n${notice(body.length - room)}`, buttons);
+    await this.card(title, `${excerpt}\n\n${notice(body.length - room)}`, buttons, category);
   }
 
   /* ── plumbing ──────────────────────────────────────────────────────── */
+
+  /** The category of the message `event` makes; only events that make one are asked. */
+  private categoryOf(event: ControlEvent): NotificationCategory {
+    return this.notifications.category(event) ?? 'info';
+  }
 
   private async query<T extends ControlEvent>(
     commandType: 'inventory.query' | 'projects.query' | 'node.query',

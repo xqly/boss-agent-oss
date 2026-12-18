@@ -1379,6 +1379,8 @@ function draftKey(node, event) {
  *
  * `turn.delta` grows a live draft that `turn.output` replaces with the real text —
  * the draft is a preview, never the record — and `turn.completed` retires.
+ *
+ * Each line keeps its frame's `category` (ADR-0044), which Activity shows and filters by.
  */
 export function reduceFeed(feed, frame) {
   if (frame.t === 'resync') {
@@ -1390,6 +1392,7 @@ export function reduceFeed(feed, frame) {
     push(feed, {
       node: frame.node,
       at: frame.received_at,
+      category: frame.category ?? null,
       tone: frame.online ? 'ok' : 'warn',
       title: frame.online ? t('web.feed.nodeConnected') : t('web.feed.nodeDisconnected'),
       body: null,
@@ -1403,9 +1406,10 @@ export function reduceFeed(feed, frame) {
   switch (event.type) {
     case 'turn.delta': {
       const key = draftKey(node, event);
-      const draft = feed.drafts.get(key) ?? { node, session_id: event.session_id, turn_id: event.turn_id, text: '', at };
+      const draft = feed.drafts.get(key) ?? { node, session_id: event.session_id, turn_id: event.turn_id, text: '', at, category: null };
       draft.text += event.text;
       draft.at = at;
+      draft.category = frame.category ?? draft.category;
       feed.drafts.set(key, draft);
       return feed;
     }
@@ -1422,7 +1426,7 @@ export function reduceFeed(feed, frame) {
       break;
   }
   const line = describeEvent(event);
-  if (line) push(feed, { node, at, session: event.session_id ?? null, ...line });
+  if (line) push(feed, { node, at, session: event.session_id ?? null, category: frame.category ?? null, ...line });
   return feed;
 }
 
@@ -2016,7 +2020,7 @@ export const HELP_WORDS = {
   notifications: 'web.notifications.open',
   settings: 'web.settings.title',
   output: 'web.notifications.categories.output',
-  agentTurns: 'web.notifications.groups.agent',
+  agentTurns: 'web.notifications.categories.agent_turn',
   warnings: 'web.notifications.categories.warning',
   autoUpdate: 'web.settings.autoUpdate',
   autoUpdateFailed: 'web.notifications.categories.auto_update',
@@ -2067,7 +2071,7 @@ export const HELP_TOPICS = [
     id: 'notifications', heading: 'web.help.notifications.title',
     lines: [
       'web.help.notifications.choose', 'web.help.notifications.always', 'web.help.notifications.output',
-      'web.help.notifications.agent', 'web.help.notifications.notices', 'web.help.notifications.replies',
+      'web.help.notifications.agent', 'web.help.notifications.notices', 'web.help.notifications.labels',
     ],
   },
   {

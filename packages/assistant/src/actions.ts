@@ -72,6 +72,7 @@ export const ACTION_FIELDS: Record<string, FieldSpec> = {
   values: { kind: 'object', description: 'A channel\'s non-secret settings, by field name.' },
   enabled: { kind: 'boolean', description: 'Whether the channel runs.' },
   category: { kind: 'string', max: 100, description: 'A notification category\'s id, as read_account notifications gives it.' },
+  surface: { kind: 'string', max: 20, enum: ['push', 'activity'], description: 'push for what the Operator\'s channels send, the default; activity for what the page\'s Activity shows.' },
   on: { kind: 'boolean', description: 'On, or off.' },
   terminal_id: { kind: 'string', max: 200, description: 'A Terminal\'s id, as read_leader terminals gives it.' },
   skill: { kind: 'string', max: 8_192, description: 'A skill\'s id, as read_leader skills gives it, to run with the message.' },
@@ -154,7 +155,10 @@ export const ACTIONS: ActionSpec[] = [
     type: 'channel.scan', description: 'Set up a channel whose kind offers a scan by having the Operator scan a code on the page. The result arrives later.',
     required: ['kind'], pageOnly: always, later: true,
   },
-  { type: 'notifications.set', description: 'Switch one notification category on or off.', required: ['category', 'on'], direct: always },
+  {
+    type: 'notifications.set', description: 'Switch one category on or off, either for what the channels send or for what Activity shows.',
+    required: ['category', 'on'], optional: ['surface'], direct: always,
+  },
   {
     type: 'leaders.auto_update',
     description: 'Switch on or off updating the Operator\'s Leaders after HQ updates: each later HQ build then updates every Leader behind it once, and a failure reaches the Operator as a notification. Switching it on updates nothing by itself.',

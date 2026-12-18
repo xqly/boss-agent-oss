@@ -6,9 +6,10 @@ import tseslint from 'typescript-eslint';
 import catalog from './scripts/eslint-catalog.mjs';
 import tests from './scripts/eslint-tests.mjs';
 import page from './scripts/eslint-page.mjs';
+import messages from './scripts/eslint-messages.mjs';
 
 /** This repository's own rules, under one name. */
-const boss = { meta: { name: 'boss' }, rules: { ...catalog.rules, ...tests.rules, ...page.rules } };
+const boss = { meta: { name: 'boss' }, rules: { ...catalog.rules, ...tests.rules, ...page.rules, ...messages.rules } };
 
 export default defineConfig(
   globalIgnores([
@@ -70,6 +71,13 @@ export default defineConfig(
       '@typescript-eslint/no-misused-promises': 'error',
       '@typescript-eslint/switch-exhaustiveness-check': 'error',
     },
+  },
+  {
+    // Every message a channel sends names its category, through one outbox (ADR-0044).
+    files: ['packages/*/src/**/*.ts'],
+    ignores: ['packages/connector-*/src/outbox.ts', 'packages/hub/src/push.ts', 'packages/*/src/**/*.test.ts'],
+    plugins: { boss },
+    rules: { 'boss/message-sends': 'error' },
   },
   {
     files: ['packages/*/src/**/*.test.ts'],

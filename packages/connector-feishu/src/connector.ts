@@ -1,5 +1,5 @@
 import { FileInbox, SettingsInbox } from '@boss/connector-common';
-import type { AssistantAccess, AssistantCardSummary, AssistantUpdate, FileAccess } from '@boss/protocol';
+import type { AssistantAccess, AssistantCardSummary, AssistantUpdate, FileAccess, NotificationCategory } from '@boss/protocol';
 import { PlanInbox, type IncomingPlan } from '@boss/connector-common';
 import {
   abbreviateSessionId,
@@ -48,6 +48,7 @@ import {
 } from '@boss/connector-common';
 import { english, localiseMarkup, raw, type BossTranslator, type Markup, type TranslateMarkup } from '@boss/i18n';
 import { FeishuError, LarkApi, type FeishuApi, type SentMessage } from './api.js';
+import { FeishuOutbox } from './outbox.js';
 import type { FeishuConfig } from './config.js';
 import { LarkGateway, type CardAction, type FeishuGateway, type GatewayHandlers, type IncomingMessage } from './gateway.js';
 import { pendingCard, retirePendingCard, type PendingCard, type PendingElement, type CardHeader } from './pending-card.js';
@@ -111,12 +112,17 @@ export interface FeishuConnectorOptions {
 interface CardRecord {
   messageId: string;
   card: PendingCard;
+  /** Approval or question; absent from cards kept before categories, which were Approvals' or questions' alike. */
+  category?: NotificationCategory;
 }
 
 interface CompletionCard {
   messageId: string;
   openId: string;
+  /** As it went out, label and all. */
   card: PendingCard;
+  /** Absent from completions kept before categories. */
+  category?: NotificationCategory;
 }
 
 /**
@@ -187,6 +193,8 @@ const PENDING_TTL_MS = 24 * 3_600_000;
 export class FeishuConnector implements Connector {
   private readonly plans: PlanInbox;
   private readonly api: FeishuApi;
+  /** Every message goes out through here, with its category (ADR-0044). */
+  private readonly outbox: FeishuOutbox;
   private readonly queue: SendQueue;
   private readonly logger: Logger;
   private readonly handlers: GatewayHandlers = {
@@ -255,7 +263,7 @@ export class FeishuConnector implements Connector {
     this.t = this.i18n.t;
     this.plans = new PlanInbox({ link: options.link, store: options.store, i18n: this.i18n,
       actor: () => `feishu:${this.operator}`, show: (value) => this.showPlan(value), close: (id, message) => this.closePlan(id, message),
-      say: (message) => this.send(escapeLarkMd(message)),
+      say: (message) => this.reply(escapeLarkMd(message)),
     });
     this.h = this.i18n.markup(escapeLarkMd);
     this.api =
@@ -267,18 +275,19 @@ export class FeishuConnector implements Connector {
         apiBaseUrl: options.config.apiBaseUrl,
         logger: this.logger,
       });
+    this.outbox = new FeishuOutbox(this.api, this.i18n);
     this.queue = new SendQueue({ logger: this.logger, minIntervalMs: options.config.minSendIntervalMs });
     this.operator = options.config.operatorOpenId ?? options.store.get(OPERATOR_KEY) ?? null;
     this.completions = new CompletionMessages(options.store);
     this.loadCards();
     this.notifications = new NotificationGate(options.notifications);
     this.fileInbox = new FileInbox({ access: options.files, i18n: this.i18n, sessions: this.sessions, notifications: this.notifications,
-      say: (text, buttons) => this.sendCardTo(card([...markdownToCard(text).map(div), ...buttons.map((entry) => actionRow([
+      say: (text, buttons, category) => this.sendCardTo(card([...markdownToCard(text).map(div), ...buttons.map((entry) => actionRow([
         { ...button(entry.label, { kind: 'files', command: entry.command }), ...(entry.url ? { url: entry.url } : {}) },
-      ]))], { title: this.t('files.title') })),
-      deliver: (file, data) => this.operator === null || !this.api.sendMedia ? Promise.resolve('unsupported') : this.queue.run(this.operator, () => this.api.sendMedia!(this.operator!, file, data)),
+      ]))], { title: this.t('files.title') }), category),
+      deliver: (file, data, category) => this.operator === null || !this.outbox.canSendMedia ? Promise.resolve('unsupported') : this.queue.run(this.operator, () => this.outbox.sendMedia(this.operator!, file, data, category)),
     });
-    this.settingsInbox = new SettingsInbox({ link: options.link, store: options.store, i18n: this.i18n, say: (text) => this.send(escapeLarkMd(text)) });
+    this.settingsInbox = new SettingsInbox({ link: options.link, store: options.store, i18n: this.i18n, say: (text) => this.reply(escapeLarkMd(text)) });
     this.loadPending();
   }
 
@@ -315,7 +324,7 @@ export class FeishuConnector implements Connector {
     await this.gateway.start();
 
     if (this.operator !== null) {
-      if (this.notifications.allows('online')) await this.send(this.h('bot.upOn', { product: b('Boss Agent'), node: this.options.config.nodeName }));
+      if (this.notifications.allows('online')) await this.send(this.h('bot.upOn', { product: b('Boss Agent'), node: this.options.config.nodeName }), 'online');
     } else {
       this.logger.info('waiting for the Operator to send /start so the open_id can be learned');
     }
@@ -396,7 +405,7 @@ export class FeishuConnector implements Connector {
     this.options.store.set(OPERATOR_KEY, openId);
     this.options.link.send(command({ type: 'inventory.query', request_id: newRequestId() }));
     this.logger.warn('claimed an Operator on first /start; pin this in the config file', { operator: openId });
-    void this.send(
+    void this.reply(
       [
         this.h('bot.claimed', { product: b('Boss Agent'), node: this.options.config.nodeName }),
         // Plain `t()`: lark_md escaping would turn the words' own `open_id` into `open\_id`.
@@ -427,17 +436,17 @@ export class FeishuConnector implements Connector {
         return this.startFromText(body);
       case '/confirm':
         if (assistant) return this.confirmByText(assistant, argument);
-        return void (await this.send(this.h('bot.unknownCommand', { command: verb })));
+        return void (await this.reply(this.h('bot.unknownCommand', { command: verb })));
       case '/start':
         this.options.link.send(command({ type: 'inventory.query', request_id: newRequestId() }));
-        return void (await this.send(this.h('bot.hello', { product: b('Boss Agent'), node: this.options.config.nodeName })));
+        return void (await this.reply(this.h('bot.hello', { product: b('Boss Agent'), node: this.options.config.nodeName })));
       case '/help':
-        return void (await this.send(help(this.i18n, assistant !== null)));
+        return void (await this.reply(help(this.i18n, assistant !== null)));
       case '/projects':
         return this.showProjects();
       case '/new':
       case '/task':
-        if (assistant) return void (await this.send(this.h('bot.unknownCommand', { command: verb })));
+        if (assistant) return void (await this.reply(this.h('bot.unknownCommand', { command: verb })));
         return this.newSession(argument);
       case '/status':
         return this.showStatus();
@@ -456,9 +465,9 @@ export class FeishuConnector implements Connector {
       case '/stop':
         return this.stopTurn(argument);
       case '/whoami':
-        return void (await this.send(this.t('feishu.whoami', { id: codeSpan(this.operator ?? this.t('bot.unset')) })));
+        return void (await this.reply(this.t('feishu.whoami', { id: codeSpan(this.operator ?? this.t('bot.unset')) })));
       default:
-        return void (await this.send(this.h('bot.unknownCommand', { command: verb })));
+        return void (await this.reply(this.h('bot.unknownCommand', { command: verb })));
     }
   }
 
@@ -507,7 +516,7 @@ export class FeishuConnector implements Connector {
       case 'choose':
         // A picker sent before the Assistant took over starts nothing now.
         if (this.assistant()) {
-          void this.send(this.h('bot.assistantPicker'));
+          void this.reply(this.h('bot.assistantPicker'));
           return;
         }
         if (parsed.kind === 'start') void this.startFromPending(parsed.key, parsed.index);
@@ -525,7 +534,7 @@ export class FeishuConnector implements Connector {
       case 'decision': {
         const approval = this.approvals.get(parsed.approvalId);
         if (!approval) {
-          void this.send(this.h('bot.approvalGone', { id: c(parsed.approvalId) }));
+          void this.reply(this.h('bot.approvalGone', { id: c(parsed.approvalId) }));
           return;
         }
         this.options.link.send(
@@ -554,12 +563,12 @@ export class FeishuConnector implements Connector {
 
   private async onAssistantUpdate(update: AssistantUpdate): Promise<void> {
     if (update.type === 'reply') return this.sendAssistantReply(update.text);
-    if (update.type === 'failed') return void (await this.send(escapeLarkMd(this.t(update.key as Parameters<BossTranslator['t']>[0]))));
+    if (update.type === 'failed') return void (await this.send(escapeLarkMd(this.t(update.key as Parameters<BossTranslator['t']>[0])), 'secretary'));
     const key = `assistant_card:${update.card.id}`;
     if (update.created) {
       // A record of changes made at once is shown too: what was done here, and how each went.
       if (update.card.state !== 'open' && !update.card.direct) return;
-      const sent = await this.sendPendingCard(this.assistantCard(update.card), this.assistantHeader(update.card));
+      const sent = await this.sendPendingCard(this.assistantCard(update.card), this.assistantHeader(update.card), 'secretary');
       // One still under way is brought up to date when it finishes.
       if (sent && (update.card.state === 'open' || update.card.state === 'running')) this.options.store.set(key, JSON.stringify({ messageId: sent.messageId }));
       return;
@@ -572,7 +581,7 @@ export class FeishuConnector implements Connector {
     } catch {
       return;
     }
-    await this.editCard(messageId, this.preparePendingCard(this.assistantCard(update.card), this.assistantHeader(update.card)).card);
+    await this.editCard(messageId, this.preparePendingCard(this.assistantCard(update.card), this.assistantHeader(update.card)).card, 'secretary');
     if (update.card.state !== 'open' && update.card.state !== 'starting' && update.card.state !== 'running') this.options.store.delete(key);
   }
 
@@ -684,20 +693,21 @@ export class FeishuConnector implements Connector {
   private async sendAssistantReply(body: string): Promise<void> {
     const operator = this.operator;
     if (operator === null) return;
-    const header = bold(this.t('web.assistant.title'));
+    // The first line is the Secretary's label alone (ADR-0044), which says who is speaking.
+    const header = '';
     if (body.length > this.options.config.documentThresholdChars) {
       const head = body.slice(0, 900);
-      await this.sendProse(head, header, italic(this.t('bot.moreAttached', { count: body.length - head.length })));
-      await this.queue.run(operator, () => this.api.sendFile(operator, 'assistant-reply.md', body))
+      await this.sendProse(head, 'secretary', header, italic(this.t('bot.moreAttached', { count: body.length - head.length })));
+      await this.queue.run(operator, () => this.outbox.sendFile(operator, 'assistant-reply.md', body, 'secretary'))
         .catch((error) => this.logger.warn('could not send the whole reply', { error: String(error) }));
       return;
     }
-    await this.sendProse(body, header);
+    await this.sendProse(body, 'secretary', header);
   }
 
   private async cardAction(assistant: AssistantAccess, cardId: string, action: 'start' | 'confirm' | 'dismiss'): Promise<void> {
     const result = action === 'start' ? await assistant.start(cardId) : action === 'confirm' ? await assistant.confirm(cardId) : await assistant.dismiss(cardId);
-    if (!result.ok) await this.send(escapeLarkMd(this.cardFailure(result.code)));
+    if (!result.ok) await this.send(escapeLarkMd(this.cardFailure(result.code)), 'secretary');
   }
 
   private cardFailure(code: string): string {
@@ -709,8 +719,8 @@ export class FeishuConnector implements Connector {
   private async confirmByText(assistant: AssistantAccess, argument: string): Promise<void> {
     const number = Number(argument.replace(/^#/, '').trim());
     const card = Number.isSafeInteger(number) && number > 0 ? assistant.card(number) : null;
-    if (!card) return void (await this.send(this.h('bot.assistantNoCard', { number: argument.trim() || '?' })));
-    if (card.page_only) return void (await this.send(escapeLarkMd(this.cardFailure('page_only'))));
+    if (!card) return void (await this.send(this.h('bot.assistantNoCard', { number: argument.trim() || '?' }), 'secretary'));
+    if (card.page_only) return void (await this.send(escapeLarkMd(this.cardFailure('page_only')), 'secretary'));
     await this.cardAction(assistant, card.id, card.kind === 'steps' ? 'start' : 'confirm');
   }
 
@@ -720,7 +730,7 @@ export class FeishuConnector implements Connector {
     const { plan, session_id } = value;
     const key = `plan_card:${plan.plan_id}`;
     const previous = this.planMessage(key);
-    if (!previous && value.text.length > 500) await this.sendLongText(value.text, session_id);
+    if (!previous && value.text.length > 500) await this.sendLongText(value.text, session_id, 'plan');
     const elements: PendingElement[] = [div(escapeLarkMd(this.labelFor(session_id))), markdown(plan.preview), div(codeSpan(plan.plan_id))];
     if (plan.state === 'editing') elements.push(div(escapeLarkMd(this.t('plan.feedbackCommand', { id: plan.plan_id }))));
     if (plan.state === 'pending' && plan.capabilities.execute) elements.push(actionRow([
@@ -729,9 +739,9 @@ export class FeishuConnector implements Connector {
     ]));
     if (!plan.capabilities.feedback) elements.push(div(escapeLarkMd(this.t('notice.planUnavailable'))));
     const header = { title: this.t(plan.state === 'editing' ? 'plan.editing' : 'plan.ready'), template: TEMPLATE.approval };
-    if (previous) await this.editCard(previous.messageId, pendingCard(elements, header, previous.legacy));
+    if (previous) await this.editCard(previous.messageId, pendingCard(elements, header, previous.legacy), 'plan');
     else {
-      const sent = await this.sendPendingCard(elements, header);
+      const sent = await this.sendPendingCard(elements, header, 'plan');
       if (sent) {
         this.options.store.set(key, JSON.stringify({ messageId: sent.messageId, legacy: !('body' in sent.card) }));
         if (sent.overflow) await this.attachRequest(plan.plan_id, sent.overflow);
@@ -742,7 +752,7 @@ export class FeishuConnector implements Connector {
   private async closePlan(id: string, message: string): Promise<void> {
     const key = `plan_card:${id}`;
     const previous = this.planMessage(key);
-    if (previous) await this.editCard(previous.messageId, pendingCard([text(message), div(codeSpan(id))], undefined, previous.legacy));
+    if (previous) await this.editCard(previous.messageId, pendingCard([text(message), div(codeSpan(id))], undefined, previous.legacy), 'plan');
     this.options.store.delete(key);
   }
 
@@ -759,8 +769,8 @@ export class FeishuConnector implements Connector {
 
   private async showProjects(): Promise<void> {
     const result = await this.query<ProjectsResultEvent>('projects.query', 'projects.result');
-    if (!result) return void (await this.send(this.h('bot.daemonTimeout')));
-    if (result.projects.length === 0) return void (await this.send(this.h('bot.noProjects')));
+    if (!result) return void (await this.reply(this.h('bot.daemonTimeout')));
+    if (result.projects.length === 0) return void (await this.reply(this.h('bot.noProjects')));
     const lines = result.projects.map(
       (project) =>
         `• ${bold(projectDisplayName(project.name, project.cwd))} — ${codeSpan(project.cwd)}` +
@@ -768,7 +778,7 @@ export class FeishuConnector implements Connector {
         (project.description ? `\n  ${escapeLarkMd(project.description)}` : ''),
     );
     const title = bold(this.t('bot.projectsOn', { node: this.options.config.nodeName }));
-    await this.send([title, ...lines, ...(this.assistant() ? [] : ['', this.h('bot.startOne')])].join('\n'));
+    await this.reply([title, ...lines, ...(this.assistant() ? [] : ['', this.h('bot.startOne')])].join('\n'));
   }
 
   /**
@@ -793,7 +803,7 @@ export class FeishuConnector implements Connector {
 
   /** A flag that cannot be read stops the task: sending it on as prompt would hide the typo. */
   private async refuseFlags(problem: TaskFlagProblem): Promise<void> {
-    await this.send(escapeLarkMd(this.t(problem.key, problem.params)));
+    await this.reply(escapeLarkMd(this.t(problem.key, problem.params)));
   }
 
   /**
@@ -807,9 +817,9 @@ export class FeishuConnector implements Connector {
     if (preferred) return this.createTask(preferred, prompt, options);
 
     const result = await this.query<ProjectsResultEvent>('projects.query', 'projects.result');
-    if (!result) return void (await this.send(this.h('bot.daemonTimeout')));
+    if (!result) return void (await this.reply(this.h('bot.daemonTimeout')));
     if (result.projects.length === 0) {
-      return void (await this.send(this.h('bot.noProjectsAddOne')));
+      return void (await this.reply(this.h('bot.noProjectsAddOne')));
     }
     const only = result.projects[0];
     if (result.projects.length === 1 && only) return this.createTask(only.name, prompt, options);
@@ -854,7 +864,7 @@ export class FeishuConnector implements Connector {
       modeDefaults,
       projectAgents: projects.map((project) => project.agent ?? null),
     };
-    const message = await this.send(this.pickerText(entry), { buttons: this.pickerButtons(key, entry) });
+    const message = await this.reply(this.pickerText(entry), { buttons: this.pickerButtons(key, entry) });
     entry.messageId = message?.messageId ?? null;
     this.pending.set(key, entry);
     this.savePending();
@@ -910,7 +920,7 @@ export class FeishuConnector implements Connector {
    */
   private async chooseInPicker(key: string, choice: { agent: number } | { mode: string | null }): Promise<void> {
     const entry = this.pending.get(key);
-    if (!entry) return void (await this.send(this.h('bot.pickerExpired')));
+    if (!entry) return void (await this.reply(this.h('bot.pickerExpired')));
     if ('agent' in choice) {
       const agent = entry.agents?.[choice.agent];
       if (agent === undefined) return;
@@ -927,14 +937,14 @@ export class FeishuConnector implements Connector {
     if (entry.messageId === null) return;
     const elements: CardElement[] = bodyDivs(this.pickerText(entry));
     for (const row of this.pickerButtons(key, entry)) elements.push(actionRow(row));
-    await this.editCard(entry.messageId, card(elements));
+    await this.editCard(entry.messageId, card(elements), 'reply');
   }
 
   private async startFromPending(key: string, index: number): Promise<void> {
     const entry = this.pending.get(key);
     const project = entry?.projects[index];
     if (!entry || project === undefined) {
-      await this.send(this.h('bot.pickerExpired'));
+      await this.reply(this.h('bot.pickerExpired'));
       return;
     }
     this.pending.delete(key);
@@ -945,7 +955,7 @@ export class FeishuConnector implements Connector {
     if (entry.messageId !== null) {
       // Strip the buttons and record the choice, so the picker does not sit there
       // looking answerable next to the task it already started.
-      await this.editCard(entry.messageId, card([div(`${bold(this.t('bot.startingIn', { project }))}\n${italic(ellipsise(entry.text, 160))}`)]));
+      await this.editCard(entry.messageId, card([div(`${bold(this.t('bot.startingIn', { project }))}\n${italic(ellipsise(entry.text, 160))}`)]), 'reply');
     }
   }
 
@@ -953,22 +963,22 @@ export class FeishuConnector implements Connector {
     // This Node's report is asked alongside, and waited on only briefly.
     const report = this.query<NodeResultEvent>('node.query', 'node.result', STATUS_REPORT_WAIT_MS);
     const result = await this.query<InventoryResultEvent>('inventory.query', 'inventory.result', 8_000, { includeExited: true });
-    if (!result) return void (await this.send(this.h('bot.daemonTimeout')));
+    if (!result) return void (await this.reply(this.h('bot.daemonTimeout')));
     const lines = statusLines(
       { node: this.options.config.nodeName, sessions: result.sessions, approvals: result.approvals, report: (await report)?.report ?? null, nodes: result.nodes },
       { escape: escapeLarkMd, bold, code: codeSpan },
       this.i18n,
     );
-    await this.send(lines.join('\n'));
+    await this.reply(lines.join('\n'));
   }
 
 
   private async showPending(): Promise<void> {
     const result = await this.query<InventoryResultEvent>('inventory.query', 'inventory.result');
-    if (!result) return void (await this.send(this.h('bot.daemonTimeout')));
+    if (!result) return void (await this.reply(this.h('bot.daemonTimeout')));
     const planCount = await this.plans.showPending();
     if (result.approvals.length === 0 && planCount > 0) return;
-    if (result.approvals.length === 0) return void (await this.send(this.h('bot.nothingWaiting')));
+    if (result.approvals.length === 0) return void (await this.reply(this.h('bot.nothingWaiting')));
     const now = Date.now();
     const lines = [bold(this.t('bot.pendingHeader', { count: result.approvals.length }))];
     for (const approval of result.approvals) {
@@ -987,17 +997,17 @@ export class FeishuConnector implements Connector {
         verbs,
       );
     }
-    await this.send(lines.join('\n'));
+    await this.reply(lines.join('\n'));
   }
 
   private async decideByText(argument: string, decision: ApprovalDecision): Promise<void> {
     const [approvalId = '', ...reason] = argument.split(/\s+/);
     if (!approvalId) {
       // Plain `t()`: lark_md escaping would put backslashes before `[reason]`'s brackets.
-      return void (await this.send(this.t('bot.usageDecide', { command: decision === 'deny' ? '/deny' : '/approve' })));
+      return void (await this.reply(this.t('bot.usageDecide', { command: decision === 'deny' ? '/deny' : '/approve' })));
     }
     const approval = this.approvals.get(approvalId);
-    if (!approval) return void (await this.send(this.h('bot.notPending', { id: c(approvalId) })));
+    if (!approval) return void (await this.reply(this.h('bot.notPending', { id: c(approvalId) })));
     this.options.link.send(
       command({
         type: 'approval.decide',
@@ -1014,7 +1024,7 @@ export class FeishuConnector implements Connector {
   private async cancelByText(argument: string): Promise<void> {
     const approvalId = argument.trim().split(/\s+/)[0] ?? '';
     const approval = approvalId ? this.approvals.get(approvalId) : undefined;
-    if (!approval) return void (await this.send(this.h('bot.usageCancel')));
+    if (!approval) return void (await this.reply(this.h('bot.usageCancel')));
     this.options.link.send(
       command({
         type: 'approval.cancel',
@@ -1034,11 +1044,11 @@ export class FeishuConnector implements Connector {
     const sessionId = argument.trim();
     if (sessionId) return void this.options.link.send(command({ type: 'session.kill', session_id: sessionId }));
     const result = await this.query<InventoryResultEvent>('inventory.query', 'inventory.result');
-    if (!result) return void (await this.send(this.h('bot.daemonTimeout')));
+    if (!result) return void (await this.reply(this.h('bot.daemonTimeout')));
     const killable = result.sessions.filter((session) => sessionActions(session).kill);
-    if (killable.length === 0) return void (await this.send(this.h('bot.noControllableSession')));
+    if (killable.length === 0) return void (await this.reply(this.h('bot.noControllableSession')));
     const buttons = killable.map((session) => button(label(session.session_id, session.project, session.title, this.i18n, session.cwd), { t: 'k', s: session.session_id }, 'danger'));
-    await this.send(bold(this.t('bot.killWhich')), { buttons: pairs(buttons) });
+    await this.reply(bold(this.t('bot.killWhich')), { buttons: pairs(buttons) });
   }
 
   /**
@@ -1049,13 +1059,13 @@ export class FeishuConnector implements Connector {
     const sessionId = argument.trim();
     if (sessionId) return this.interrupt(sessionId);
     const result = await this.query<InventoryResultEvent>('inventory.query', 'inventory.result');
-    if (!result) return void (await this.send(this.h('bot.daemonTimeout')));
+    if (!result) return void (await this.reply(this.h('bot.daemonTimeout')));
     const running = result.sessions.filter((session) => sessionActions(session).stop);
-    if (running.length === 0) return void (await this.send(this.h('bot.noControllableSession')));
+    if (running.length === 0) return void (await this.reply(this.h('bot.noControllableSession')));
     const only = running[0];
     if (running.length === 1 && only) return this.interrupt(only.session_id);
     const buttons = running.map((session) => button(label(session.session_id, session.project, session.title, this.i18n, session.cwd), { t: 's', s: session.session_id }));
-    await this.send(bold(this.t('bot.stopWhich')), { buttons: pairs(buttons) });
+    await this.reply(bold(this.t('bot.stopWhich')), { buttons: pairs(buttons) });
   }
 
   private interrupt(sessionId: string): void {
@@ -1064,12 +1074,12 @@ export class FeishuConnector implements Connector {
 
   private async expand(approvalId: string): Promise<void> {
     const approval = this.approvals.get(approvalId);
-    if (!approval) return void (await this.send(this.h('bot.approvalGone', { id: c(approvalId) })));
+    if (!approval) return void (await this.reply(this.h('bot.approvalGone', { id: c(approvalId) })));
     const operator = this.operator;
     if (operator === null) return;
     const toolCard = summariseTool(approval.tool_name, approval.tool_input, this.i18n);
     await this.queue
-      .run(operator, () => this.api.sendFile(operator, `approval-${approvalId}-${toolCard.filename}`, toolCard.full))
+      .run(operator, () => this.outbox.sendFile(operator, `approval-${approvalId}-${toolCard.filename}`, toolCard.full, 'reply'))
       .catch((error) => this.logger.warn('could not send the full payload', { error: String(error) }));
   }
 
@@ -1134,7 +1144,7 @@ export class FeishuConnector implements Connector {
         const state = this.turns.get(controlEvent.session_id);
         if (state) state.sentOutput = true;
         const header = controlEvent.source ? bold(this.labelFor(controlEvent.session_id, controlEvent.source)) : undefined;
-        await this.sendLongText(controlEvent.text, controlEvent.session_id, header);
+        await this.sendLongText(controlEvent.text, controlEvent.session_id, this.notifications.category(controlEvent) ?? 'output', header);
         break;
       }
 
@@ -1158,10 +1168,11 @@ export class FeishuConnector implements Connector {
         // `turn.output` already carried the prose for this Turn when there was any;
         // repeating it under a "Done" header would say everything twice.
         if (this.notifications.permits(controlEvent)) {
+          const category = this.notifications.category(controlEvent) ?? 'done';
           if (!state?.sentOutput && completed.result) {
-            await this.sendLongText(completed.result, controlEvent.session_id, header);
+            await this.sendLongText(completed.result, controlEvent.session_id, category, header);
           } else {
-            await this.send(header, {}, controlEvent.session_id);
+            await this.send(header, category, {}, controlEvent.session_id);
           }
         }
         this.turns.delete(controlEvent.session_id);
@@ -1201,6 +1212,7 @@ export class FeishuConnector implements Connector {
             `${urgent ? '⚠️' : '⏳'} ${waiting}${headline ? ` · ${bold(headline)}` : ''} · ${old}${left}`,
             asking ? this.h('bot.answerCommand', { id: controlEvent.approval_id }) : decideVerbs(controlEvent.approval_id),
           ].join('\n'),
+          'reminder',
         );
         break;
       }
@@ -1225,6 +1237,7 @@ export class FeishuConnector implements Connector {
           : controlEvent.reason;
         await this.send(
           `🪦 ${bold(this.labelFor(controlEvent.session_id, controlEvent.source))} ${escapeLarkMd(reason)}${controlEvent.detail ? ` (${escapeLarkMd(controlEvent.detail)})` : ''}`,
+          'exit',
         );
         break;
       }
@@ -1233,7 +1246,7 @@ export class FeishuConnector implements Connector {
         if (!this.notifications.permits(controlEvent)) break;
         const icon = controlEvent.level === 'error' ? '⛔' : controlEvent.level === 'warn' ? '⚠️' : 'ℹ️';
         const source = controlEvent.source ? `[${escapeLarkMd(controlEvent.source)}] ` : '';
-        await this.send(`${icon} ${source}${localiseMarkup(this.i18n, escapeLarkMd, controlEvent)}`);
+        await this.send(`${icon} ${source}${localiseMarkup(this.i18n, escapeLarkMd, controlEvent)}`, this.notifications.category(controlEvent) ?? 'info');
         break;
       }
 
@@ -1266,7 +1279,7 @@ export class FeishuConnector implements Connector {
       div(`${italic(window)} ${italic(this.t('bot.restartLoss'))}\n${decideVerbs(approval.approval_id)}`),
       ...this.approvalActions(approval.approval_id, approval.session_scope !== false),
     ];
-    const message = await this.sendPendingCard(elements, { title: `⏸️ ${this.t('bot.approvalNeeded')}`, template: TEMPLATE.approval });
+    const message = await this.sendPendingCard(elements, { title: `⏸️ ${this.t('bot.approvalNeeded')}`, template: TEMPLATE.approval }, 'approval');
     if (message) {
       const { overflow, ...record } = message;
       this.cards.set(approval.approval_id, record);
@@ -1308,7 +1321,7 @@ export class FeishuConnector implements Connector {
     if (approval.kind === 'elicitation') this.formCommitted.set(approval.approval_id, questions.map(() => false));
     this.active.set(approval.approval_id, 0);
     const { elements, header } = this.clarificationCard(approval, questions, 0);
-    const message = await this.sendPendingCard(elements, header);
+    const message = await this.sendPendingCard(elements, header, 'question');
     if (message) {
       const { overflow, ...record } = message;
       this.cards.set(approval.approval_id, record);
@@ -1406,7 +1419,7 @@ export class FeishuConnector implements Connector {
     const approval = this.approvals.get(approvalId);
     const questions = approval?.questions;
     const chosen = this.answers.get(approvalId);
-    if (!approval || !questions || !chosen) return void (await this.send(this.h('bot.questionGone')));
+    if (!approval || !questions || !chosen) return void (await this.reply(this.h('bot.questionGone')));
     const question = questions[questionIndex];
     if (!question) return;
     const committed = this.formCommitted.get(approvalId);
@@ -1470,7 +1483,7 @@ export class FeishuConnector implements Connector {
     if (!record) return;
     const { elements, header } = this.clarificationCard(approval, questions, activeIndex);
     const prepared = this.preparePendingCard(elements, header, !('body' in record.card));
-    await this.editCard(record.messageId, prepared.card);
+    await this.editCard(record.messageId, prepared.card, record.category ?? 'question');
     record.card = prepared.card;
     this.saveCards();
     if (prepared.overflow) await this.attachRequest(approval.approval_id, prepared.overflow);
@@ -1563,12 +1576,12 @@ export class FeishuConnector implements Connector {
     const questions = approval?.questions;
     const chosen = this.answers.get(approvalId);
     if (!approval || !questions) {
-      return void (await this.send(this.h('bot.usageAnswer')));
+      return void (await this.reply(this.h('bot.usageAnswer')));
     }
     // Answered already, and the Daemon has yet to say so.
-    if (!chosen) return void (await this.send(this.h('bot.questionGone')));
+    if (!chosen) return void (await this.reply(this.h('bot.questionGone')));
     const said = words.join(' ').trim();
-    if (said === '') return void (await this.send(this.h('bot.usageAnswerShort')));
+    if (said === '') return void (await this.reply(this.h('bot.usageAnswerShort')));
     const committed = this.formCommitted.get(approvalId);
     if (committed) {
       // A form is answered a field at a time: the words fill whichever field is up.
@@ -1587,7 +1600,7 @@ export class FeishuConnector implements Connector {
     // The redraw is a PATCH, which notifies nobody, and the card may be well up the
     // chat from where the words were typed; so say what happened down here.
     const upNext = next === null ? undefined : questions[next];
-    if (upNext) await this.send(this.h('bot.answerNoted', { header: b(question.header), next: b(upNext.header) }));
+    if (upNext) await this.reply(this.h('bot.answerNoted', { header: b(question.header), next: b(upNext.header) }));
   }
 
   /**
@@ -1612,7 +1625,7 @@ export class FeishuConnector implements Connector {
       lines.push(approval.terminal_prompt === undefined ? this.h('bot.ranOutUnknown', who)
         : approval.kind !== 'approval' ? this.h('bot.ranOutGaveUp', who) : this.h('bot.ranOutRefused', who));
     }
-    await this.send(lines.join('\n'), { header: { title: `⌛ ${this.t('bot.ranOutOfTime')}`, template: TEMPLATE.warn } });
+    await this.send(lines.join('\n'), 'reminder', { header: { title: `⌛ ${this.t('bot.ranOutOfTime')}`, template: TEMPLATE.warn } });
   }
 
   private async retireCard(approvalId: string, outcome: string, decidedBy: string | null, reason: ApprovalAbandonReason | null = null): Promise<void> {
@@ -1628,7 +1641,7 @@ export class FeishuConnector implements Connector {
     // Dropping the action elements is what strips the buttons; the rest of the card
     // stays so it is still readable next to its verdict.
     const retired = retirePendingCard(record.card, `${verdict}${by}`);
-    await this.editCard(record.messageId, retired).catch((error) =>
+    await this.editCard(record.messageId, retired, record.category ?? 'approval').catch((error) =>
       this.logger.warn('could not update the Approval card', { approval_id: approvalId, error: String(error) }),
     );
   }
@@ -1641,20 +1654,20 @@ export class FeishuConnector implements Connector {
 
   /* ── sending ───────────────────────────────────────────────────────── */
 
-  private async sendLongText(body: string, sessionId: string, header?: string): Promise<void> {
+  private async sendLongText(body: string, sessionId: string, category: NotificationCategory, header?: string): Promise<void> {
     const operator = this.operator;
     if (operator === null) return;
     if (body.length > this.options.config.documentThresholdChars) {
       // Never spread something huge across ten cards: it exhausts the rate budget and
       // is unreadable anyway. A teaser, then the whole thing as a file.
       const head = body.slice(0, 900);
-      await this.sendProse(head, header, italic(this.t('bot.moreAttached', { count: body.length - head.length })), header === undefined ? undefined : sessionId);
+      await this.sendProse(head, category, header, italic(this.t('bot.moreAttached', { count: body.length - head.length })), header === undefined ? undefined : sessionId);
       await this.queue
-        .run(operator, () => this.api.sendFile(operator, `${abbreviateSessionId(sessionId)}-output.md`, body))
+        .run(operator, () => this.outbox.sendFile(operator, `${abbreviateSessionId(sessionId)}-output.md`, body, category))
         .catch((error) => this.logger.warn('could not send the full output', { error: String(error) }));
       return;
     }
-    await this.sendProse(body, header, undefined, header === undefined ? undefined : sessionId);
+    await this.sendProse(body, category, header, undefined, header === undefined ? undefined : sessionId);
   }
 
   /**
@@ -1663,26 +1676,31 @@ export class FeishuConnector implements Connector {
    * before, so a rendering mistake costs the Operator the formatting and never the
    * answer. `header` and `footer` are lark_md this Connector wrote.
    */
-  private async sendProse(body: string, header?: string, footer?: string, completionSessionId?: string): Promise<void> {
+  private async sendProse(body: string, category: NotificationCategory, header?: string, footer?: string, completionSessionId?: string): Promise<void> {
     const around = (value: string | undefined): string[] => (value === undefined ? [] : [larkMdForProse(value)]);
     const rich = proseCard([...around(header), ...markdownToCard(body), ...around(footer)]);
-    if (await this.sendCardTo(rich, completionSessionId)) return;
+    if (await this.sendCardTo(rich, category, completionSessionId)) return;
     this.logger.warn('the formatted card was refused; sending it as plain text');
     await this.sendCardTo(
       card([...(header === undefined ? [] : [div(header)]), ...blocksToElements([text(body)]), ...(footer === undefined ? [] : [div(footer)])]),
+      category,
       completionSessionId,
     );
   }
 
+  /** An answer to the Operator's own command or tap (ADR-0044). */
+  private reply(body: string, opts: { header?: { title: string; template?: string }; buttons?: CardButton[][] } = {}): Promise<SentMessage | null> {
+    return this.send(body, 'reply', opts);
+  }
 
-  private async send(body: string, opts: { header?: { title: string; template?: string }; buttons?: CardButton[][] } = {}, completionSessionId?: string): Promise<SentMessage | null> {
+  private async send(body: string, category: NotificationCategory, opts: { header?: { title: string; template?: string }; buttons?: CardButton[][] } = {}, completionSessionId?: string): Promise<SentMessage | null> {
     if (this.operator === null) {
       this.logger.debug('dropping a message: no Operator learned yet', { preview: ellipsise(body, 80) });
       return null;
     }
     const elements: CardElement[] = bodyDivs(body);
     for (const row of opts.buttons ?? []) elements.push(actionRow(row));
-    return this.sendCardTo(card(elements, opts.header), completionSessionId);
+    return this.sendCardTo(card(elements, opts.header), category, completionSessionId);
   }
 
   private preparePendingCard(elements: PendingElement[], header?: CardHeader, legacy = false): { card: PendingCard; overflow?: string } {
@@ -1708,13 +1726,13 @@ export class FeishuConnector implements Connector {
   }
 
   /** A refused format must not cost the Operator the request or its buttons. */
-  private async sendPendingCard(elements: PendingElement[], header: CardHeader): Promise<(CardRecord & { overflow?: string }) | null> {
+  private async sendPendingCard(elements: PendingElement[], header: CardHeader, category: NotificationCategory): Promise<(CardRecord & { overflow?: string }) | null> {
     const operator = this.operator;
     if (operator === null) return null;
     let prepared = this.preparePendingCard(elements, header);
     let sent: SentMessage | null;
     try {
-      sent = await this.queue.run(operator, () => this.api.sendCard(operator, prepared.card));
+      sent = await this.queue.run(operator, () => this.outbox.sendCard(operator, prepared.card, category));
     } catch (error) {
       if (!/200621|parse card|card json|invalid card/i.test(String(error))) {
         this.logger.warn('sendCard failed', { error: String(error) });
@@ -1722,10 +1740,10 @@ export class FeishuConnector implements Connector {
       }
       this.logger.warn('the formatted request was refused; sending its legacy card');
       prepared = this.preparePendingCard(elements, header, true);
-      sent = await this.sendCardTo(prepared.card);
+      sent = await this.sendCardTo(prepared.card, category);
     }
     if (!sent) return null;
-    return { messageId: sent.messageId, ...prepared };
+    return { messageId: sent.messageId, category, ...prepared };
   }
 
   private async attachRequest(id: string, overflow: string): Promise<void> {
@@ -1734,17 +1752,20 @@ export class FeishuConnector implements Connector {
     this.requestAttachments.add(id);
     const request = this.approvals.get(id);
     const content = request ? JSON.stringify({ tool_input: request.tool_input, questions: request.questions }, null, 2) : overflow;
-    await this.queue.run(operator, () => this.api.sendFile(operator, `${id}-request.${request ? 'json' : 'md'}`, content))
+    // A request's whole input, or else a plan's whole text.
+    const category: NotificationCategory = request ? request.kind === 'approval' ? 'approval' : 'question' : 'plan';
+    await this.queue.run(operator, () => this.outbox.sendFile(operator, `${id}-request.${request ? 'json' : 'md'}`, content, category))
       .catch((error) => { this.requestAttachments.delete(id); this.logger.warn('sendFile failed', { error: String(error) }); });
   }
 
-  private async sendCardTo(cardObj: PendingCard, completionSessionId?: string): Promise<SentMessage | null> {
+  private async sendCardTo(cardObj: PendingCard, category: NotificationCategory, completionSessionId?: string): Promise<SentMessage | null> {
     const operator = this.operator;
     if (operator === null) return null;
     try {
-      const sent = await this.queue.run(operator, () => this.api.sendCard(operator, cardObj));
+      const labelled = this.outbox.label(cardObj, category);
+      const sent = await this.queue.run(operator, () => this.outbox.sendCard(operator, labelled, category));
       if (sent && completionSessionId) this.completions.remember(completionSessionId, this.labelFor(completionSessionId), {
-        messageId: sent.messageId, openId: operator, card: cardObj,
+        messageId: sent.messageId, openId: operator, card: labelled, category,
       });
       return sent;
     } catch (error) {
@@ -1767,18 +1788,19 @@ export class FeishuConnector implements Connector {
     else if (first.tag === 'div') first.text.content = first.text.content.replace(old, () => replacement);
     else return;
     try {
-      await this.queue.run(this.operator!, () => this.api.updateCard(record.message.messageId, updated));
+      await this.queue.run(this.operator!, () => this.outbox.updateCard(record.message.messageId, updated, record.message.category ?? 'done'));
       this.completions.remember(sessionId, label, { ...record.message, card: updated }, record.at);
     } catch (error) {
       this.logger.warn('could not update a completed Session\'s name', { session_id: sessionId, error: String(error) });
     }
   }
 
-  private async editCard(messageId: string, cardObj: PendingCard): Promise<void> {
+  /** An edit keeps the category of the message it changes (ADR-0044). */
+  private async editCard(messageId: string, cardObj: PendingCard, category: NotificationCategory): Promise<void> {
     const operator = this.operator;
     if (operator === null) return;
     try {
-      await this.queue.run(operator, () => this.api.updateCard(messageId, cardObj));
+      await this.queue.run(operator, () => this.outbox.updateCard(messageId, cardObj, category));
     } catch (error) {
       // Callers reach here fire-and-forget from card taps; a rate limit or a
       // stale message must degrade to a stale-looking card, not become an

@@ -294,6 +294,14 @@ it: `boss/thread-scroll` fails a statement that reads `scrollHeight` and sets
 conversation, a side chat and both Secretaries go through `createThread`, so each
 opens at its newest end and follows, keeps its place and jumps back alike.
 
+Every message a channel sends names its category, in `scripts/eslint-messages.mjs`
+([ADR-0044](./docs/adr/0044-every-message-names-its-category.md)). Only a Connector's
+`src/outbox.ts` may call a platform's sending methods, such as Feishu's `sendCard` or
+`updateCard`, DingTalk's `sendMarkdown` or Telegram's `sendMessage`. Only HQ's `push.ts`
+may call a Device push sender. `boss/message-sends` fails such a call anywhere else in
+`packages/*/src`, tests aside. Each outbox method requires the message's category and
+labels the message with it, so a new kind of message cannot be sent without one.
+
 Tests have one rule of their own, in `scripts/eslint-tests.mjs`: no
 `assert.equal`, `deepEqual` or their kin is handed a DOM element or a list of
 them. When such an assert fails, it prints and diffs both values, and an element
@@ -2836,6 +2844,13 @@ run `systemctl --user cat boss-leader` and `systemctl --user cat boss-hq`: the
   update or restart, configuration, credential or hook change is needed, and no
   agent is started. A Leader built before 2026-11-18 does not mark the instructions its
   agent starts itself, so their messages follow the **Instructions you gave** switches.
+- **When adopting a category on every message**, update HQ from its page, then
+  refresh the page. HQ adds `users.activity_off` to its existing `hub.db`
+  (schema v21) automatically, preserving everything else. Every User keeps
+  their channel choices and starts with Activity showing everything. HQ labels
+  what its hosted channels send; a Leader's own channel labels its messages
+  once that Leader is updated. Leaders need nothing else, and no configuration,
+  credential or hook changes ([ADR-0044](./docs/adr/0044-every-message-names-its-category.md)).
 - **When adopting Leaders that follow HQ's updates**, update HQ from its page.
   HQ adds `users.auto_update_since` and `nodes.auto_update_build` to its existing
   `hub.db` (schema v20) automatically, preserving everything else, and every

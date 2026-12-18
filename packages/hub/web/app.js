@@ -9,6 +9,7 @@ import { createThread } from './threads.js';
 import { attachmentCards, createAttachmentTray, createThumbnails } from './attachments.js';
 import { createFileViewer } from './files.js';
 import { fileHash, fileReference, inlineFileReference } from '/file-reference.js';
+import { NODE_STATUS_CATEGORY, notificationCategory } from '/categories.js';
 /**
  * The Hub's page. A User sees their own Nodes' Approvals, Sessions and activity, in
  * one place, and adds and removes those Nodes; the Admin sees the accounts.
@@ -468,10 +469,11 @@ const adminAssistant = createAssistant({
   openChannel: () => {},
 });
 
-/** What the User's channels and phones send unasked (ADR-0029), one switch per category. */
+/** What Activity shows and what the User's channels and phones send (ADR-0029, ADR-0044), one switch per category and surface. */
 const notifications = createNotifications({
   elements: { groups: $('notification-groups'), result: $('notifications-result') },
   api, t, errorText, announce,
+  changed: () => scheduleFeed(),
 });
 
 const statusReader = createStatusReader(
@@ -675,6 +677,8 @@ function start() {
   renderNodes();
   void refreshAll();
   void loadChannels();
+  // What Activity leaves out, before the first frames are drawn.
+  void notifications.load({ quiet: true });
   connect();
   setInterval(tick, 1_000);
   document.addEventListener('visibilitychange', () => {
@@ -816,6 +820,7 @@ function onFrame(frame) {
         scheduleRefresh();
         todos.schedule();
         if (assistant.state.loaded) assistant.schedule();
+        void notifications.load({ quiet: true });
       }
       return;
     }
@@ -837,6 +842,9 @@ function onFrame(frame) {
       return;
     case 'todo.changed':
       todos.schedule();
+      return;
+    case 'notifications.changed':
+      void notifications.load({ quiet: true });
       return;
     case 'knowledge.changed':
       if (state.overview) scheduleOverview(true);
@@ -890,6 +898,8 @@ function startSound() {
   state.sound = createSoundNotifier({
     account: state.me.id,
     sessionOrigin: (node, id) => state.sessions.find((session) => session.node === node && session.session_id === id)?.origin,
+    // A category hidden from Activity makes no sound either (ADR-0044).
+    hidden: (category) => notifications.hiddenInActivity().has(category),
     onChange: renderSound,
   });
   if (state.resume) state.sound.handleFrame({ t: 'hello', hub_epoch: state.resume.epoch, seq: state.resume.seq });
@@ -3913,11 +3923,28 @@ function keepUnsent(task, text, skillDraft, taken, error) {
 
 /** Folds a frame into the feed, and keeps it on the line it made, to say again in another language. */
 function addToFeed(frame) {
+  const categorised = withCategory(frame);
   const last = state.feed.items.at(-1);
-  reduceFeed(state.feed, frame);
+  reduceFeed(state.feed, categorised);
   const added = state.feed.items.at(-1);
-  if (added && added !== last) added.frame = frame;
+  if (added && added !== last) added.frame = categorised;
   scheduleFeed();
+}
+
+/**
+ * HQ names each frame's category (ADR-0044); a line this page makes itself, or a frame an
+ * older HQ kept, is named here by the same rule.
+ */
+function withCategory(frame) {
+  if (frame.t === 'event' && frame.category === undefined) return { ...frame, category: notificationCategory(frame.event) };
+  if (frame.t === 'node.status' && frame.category === undefined) return { ...frame, category: NODE_STATUS_CATEGORY };
+  return frame;
+}
+
+/** Opens the switches of one category, from its label in Activity. */
+function openCategory(category) {
+  openPanel('notifications');
+  notifications.focus(category);
 }
 
 function scheduleFeed() {
@@ -3941,17 +3968,21 @@ function renderFeed() {
     const session = knownSession(node, sessionId);
     return `${node} · ${session ? sessionLabel(session) : t('common.unnamedSession', { id: shortSession(sessionId) })}`;
   };
-  for (const draft of [...state.feed.drafts.values()].filter(visibleActivity).reverse()) {
+  // What the User hid stays out, and so does anything with no category to show it by.
+  const hidden = notifications.hiddenInActivity();
+  const shown = (item) => !!item.category && !hidden.has(item.category) && visibleActivity(item);
+  const kind = (category) => el('button', { type: 'button', class: 'chip kind', on: { click: () => openCategory(category) } }, t(`web.notifications.categories.${category}`));
+  for (const draft of [...state.feed.drafts.values()].filter(shown).reverse()) {
     list.append(
       el(
         'li',
         { class: 'draft' },
-        el('div', { class: 'line' }, el('span', { class: 'where' }, where(draft.node, draft.session_id)), el('span', { class: 'title' }, t('web.feed.writing'))),
+        el('div', { class: 'line' }, kind(draft.category), el('span', { class: 'where' }, where(draft.node, draft.session_id)), el('span', { class: 'title' }, t('web.feed.writing'))),
         agentBody(tail(draft.text, 4000), 'body', draft.text.length > 4000 ? draft.text : undefined),
       ),
     );
   }
-  const items = state.feed.items.filter(visibleActivity);
+  const items = state.feed.items.filter(shown);
   for (const item of items.slice(-150).reverse()) {
     const text = item.body?.length > 4000 ? `${item.body.slice(0, 4000)}…` : item.body;
     const title = item.body?.length > 4000 ? item.body : undefined;
@@ -3964,6 +3995,7 @@ function renderFeed() {
           'div',
           { class: 'line' },
           el('span', { class: 'at' }, new Date(item.at).toLocaleTimeString(document.documentElement.lang)),
+          kind(item.category),
           el('span', { class: 'where' }, where(item.node, item.session)),
           el('span', { class: 'title', title: item.title }, ellipsise(item.title, 300)),
         ),
@@ -4005,6 +4037,7 @@ function openPanel(name) {
     renderChannels();
     void loadChannels();
   } else if (name === 'notifications') {
+    notifications.state.focus = null;
     notifications.render();
     void notifications.load();
   } else if (name === 'system') {

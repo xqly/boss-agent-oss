@@ -1,6 +1,6 @@
 import { finishesLater, ToolError } from '@boss/assistant';
 import type { AnswerProposal, Json, ProposedAction, SecretaryRole } from '@boss/assistant';
-import { isNotificationCategory, isSideChat, isUnattendedMode, LOCKED_NOTIFICATIONS, validShellId } from '@boss/protocol';
+import { appearsOn, isNotificationCategory, isSideChat, isUnattendedMode, LOCKED_NOTIFICATIONS, validShellId } from '@boss/protocol';
 import type { PermissionSuggestion } from '@boss/protocol';
 import type { InternalAnswer } from './api-internal.js';
 import { canUpdateHub } from './accounts.js';
@@ -214,7 +214,9 @@ async function checkOne(deps: ProposalDeps, userId: string, action: ProposedActi
     case 'notifications.set': {
       const category = text('category');
       if (!isNotificationCategory(category)) throw new ToolError(`there is no notification category ${category}; read_account notifications lists them`);
-      if (LOCKED_NOTIFICATIONS.has(category)) throw new ToolError(`${category} is always sent and cannot be switched off`);
+      if (LOCKED_NOTIFICATIONS.has(category)) throw new ToolError(`${category} is always sent and shown, and cannot be switched off`);
+      const surface = action.surface === 'activity' ? 'activity' : 'push';
+      if (!appearsOn(category, surface)) throw new ToolError(`${category} never appears in ${surface === 'activity' ? 'Activity' : 'the channels'}; read_account notifications says where each appears`);
       return action;
     }
     case 'leaders.auto_update':
@@ -267,7 +269,7 @@ export function actionLabel(action: CardAction): { type: string; label_key: stri
   let suffix = '';
   if (action.type === 'task.recover') suffix = action.choice === 'cancel' ? 'Cancel' : 'Continue';
   if (action.type === 'todo.step') suffix = action.done ? 'Done' : 'Undone';
-  if (action.type === 'notifications.set' || action.type === 'leaders.auto_update') suffix = action.on ? 'On' : 'Off';
+  if (action.type === 'notifications.set' || action.type === 'leaders.auto_update') suffix = `${action.surface === 'activity' ? 'Activity' : ''}${action.on ? 'On' : 'Off'}`;
   if (action.type === 'todo.update' && action.title === undefined && action.notes === undefined) suffix = action.done ? 'Done' : 'Reopen';
   if (action.type === 'hq.update' && typeof action.commit === 'string') {
     suffix = 'To';

@@ -48,6 +48,8 @@ const FILES: Record<string, { file: string; type: string; headers?: Readonly<Rec
 /** Installed modules served locally; the page never loads a CDN script. */
 const SCRIPTS: Record<string, string> = {
   '/file-reference.js': fileURLToPath(import.meta.resolve('@boss/protocol/file-reference')),
+  // Every message's category, by the same rule HQ and the channels use (ADR-0044).
+  '/categories.js': fileURLToPath(import.meta.resolve('@boss/protocol/notifications')),
   '/i18n.js': fileURLToPath(import.meta.resolve('@boss/i18n/core')),
   '/marked.js': fileURLToPath(import.meta.resolve('marked')),
   '/marked-cjk.js': fileURLToPath(import.meta.resolve('marked-cjk-friendly')),
