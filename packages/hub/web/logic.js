@@ -1948,7 +1948,33 @@ export function reportSummary(node, now) {
   };
 }
 
-/** One Node's Project in a Repository's card, as its row says it. */
+/**
+ * Project management's rows: one per Repository or lone Project, then one per Leader for
+ * its interns in neither, in the sidebar's Leader order and then by name. A Repository on
+ * several Leaders is one row, placed with the first of them; one nobody configured as a
+ * Project sits with the first Leader its interns are on.
+ */
+export function projectTableRows(overview, leaders) {
+  const order = new Map(leaders.map((name, index) => [name, index]));
+  const byLeader = (a, b) => (order.get(a) ?? leaders.length) - (order.get(b) ?? leaders.length) || (a < b ? -1 : a > b ? 1 : 0);
+  const rows = (overview?.groups ?? []).map((group) => {
+    const members = [...group.projects].sort((a, b) => byLeader(a.node, b.node));
+    const nodes = members.length > 0 ? [...new Set(members.map((member) => member.node))] : [...(group.nodes ?? [])].sort(byLeader);
+    const lone = members[0];
+    // The Hub's grouping keys: a Repository, or one Leader's Project id.
+    const key = group.repository ? `repo:${group.repository}` : `project:${lone?.node}/${lone?.name}`;
+    return { kind: 'group', key, group, members, nodes, name: group.name };
+  });
+  for (const entry of overview?.unfiled ?? []) {
+    rows.push({ kind: 'elsewhere', key: `elsewhere:${entry.node}`, entry, members: [], nodes: [entry.node], name: '' });
+  }
+  return rows.sort((a, b) => byLeader(a.nodes[0] ?? '', b.nodes[0] ?? '')
+    || Number(a.kind === 'elsewhere') - Number(b.kind === 'elsewhere')
+    || a.name.localeCompare(b.name)
+    || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+}
+
+/** One Leader's Project in its row: its name, branch, folder and how old its list is. */
 export function projectRow(member, now) {
   return {
     node: member.node,

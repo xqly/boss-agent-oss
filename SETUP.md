@@ -1533,9 +1533,10 @@ them. Full task history remains on the Leader.
    section, restart the Leader, and run `boss doctor` there.
 
    **Projects on the page.** Sign in as that User and open **Project management →
-   Add project**. Choose an online Leader and browse its folders. Browsing starts at the
-   home directory of the account running that Leader; use **Parent folder**
-   or enter an absolute path (`~` and `~/…` also work). Only folders are listed,
+   Add project**. Choose an online Leader: its folders are listed at once, under
+   the path box. Browsing starts at the home directory of the account running
+   that Leader; use **Parent folder** or enter an absolute path (`~` and `~/…`
+   also work) and **Open** it. Only folders are listed,
    including hidden folders and links to folders. **Refresh** rereads the folder.
    A missing or inaccessible folder shows an error and can be retried.
 
@@ -1548,7 +1549,8 @@ them. Full task history remains on the Leader.
    Project. Both HQ and the Leader need the update; an older Leader keeps browsing
    and explains that creating folders needs an update.
 
-   Click **Use this folder**, then **Add project**. The folder must exist, either
+   **Add project** adds the folder the path box names, once it is open: a path
+   typed but not yet opened greys the button out. The folder must exist, either
    already or through **New folder**.
    The Leader saves its resolved path in its active config file's `projects` list
    atomically, at mode `0600`, and makes it available immediately without restarting.
@@ -1564,8 +1566,10 @@ them. Full task history remains on the Leader.
    made writable before saving. A timed-out add may have saved: refresh the list or
    retry the same folder to recover it without duplication.
 
-   **Delete a Project.** In Project management, use **Delete project** on the
-   specific Leader's Project row, then confirm its Leader, name and full folder path.
+   **Delete a Project.** In Project management, use **Delete project** in the
+   Project's row (behind its ⋯ when the table scrolls sideways; a Repository on
+   several Leaders offers **Delete from** each Leader), then confirm its Leader,
+   name and full folder path.
    **Keep** cancels. Only that registration is removed from the Leader's active
    configuration; the folder, running interns, pending requests and history
    remain. The save is atomic and available immediately, without restarting.
@@ -1575,8 +1579,8 @@ them. Full task history remains on the Leader.
    interns can still be opened and continued using their recorded directory.
    The sidebar and New conversation selector refresh, a deleted Project scope
    returns to its Leader, and typed prompts are retained. A Repository with interns
-   can remain as a card after its last Project row is removed; interns without a
-   Repository appear under Elsewhere on their Leader.
+   keeps its row, marked **Not a Project**, after its last Project is removed;
+   interns in no Project or Repository appear in their Leader's **Elsewhere** row.
 
    Both HQ and the Leader need the update. Older Leaders show an upgrade hint;
    offline Leaders must reconnect before deleting, and no deletion is queued.
