@@ -2,13 +2,15 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { describe, it } from 'node:test';
+import vm from 'node:vm';
 import { parseHTML } from 'linkedom';
 import { Marked } from 'marked';
 import { english } from '@boss/i18n';
 import { fileHash, fileReference, inlineFileReference } from '@boss/protocol';
 const { createFileViewer } = await import(new URL('../web/files.js', import.meta.url).href);
 const { createMarkdownRenderer } = await import(new URL('../web/markdown.js', import.meta.url).href);
-const prism = createRequire(import.meta.url)('prismjs');
+const require = createRequire(import.meta.url);
+const prism = require('prismjs');
 
 describe('file preview DOM', () => {
   function fixture(t: any, respond: (address: string, options: RequestInit) => Promise<Response>, failHighlight = false, budget?: number) {
@@ -87,6 +89,26 @@ describe('file preview DOM', () => {
     assert.ok(tight.root.querySelector('[data-file="warning"]').textContent.includes(english.t('files.renderLimit')));
   });
 
+});
+
+describe('highlight worker', () => {
+  it('answers a request that arrives before Prism has loaded', async () => {
+    // A browser hands the page's message to a module worker as soon as its top-level code first awaits.
+    const answers: { tokens: unknown[] | null }[] = [];
+    const context = vm.createContext({ postMessage: (data: { tokens: unknown[] | null }) => answers.push(data) });
+    context.self = vm.runInContext('globalThis', context);
+    context.load = async (path: string) => {
+      const name = /^\/prism\/([a-z]+)\.js$/.exec(path)![1];
+      vm.runInContext(readFileSync(require.resolve(`prismjs/components/prism-${name}.js`), 'utf8'), context);
+    };
+    const source = readFileSync(new URL('../web/file-highlight-worker.js', import.meta.url), 'utf8').replaceAll('import(', 'load(');
+    const started = vm.runInContext(`(async () => {\n${source}\n})()`, context);
+    context.onmessage?.({ data: { text: 'int main() { return 0; }', language: 'cpp' } });
+    await started;
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(answers.length, 1);
+    assert.ok(answers[0]!.tokens?.some((token) => (token as { type?: string }).type === 'keyword'));
+  });
 });
 
 describe('Markdown files', () => {
