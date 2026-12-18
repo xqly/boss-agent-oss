@@ -2,7 +2,7 @@
 
 [English](./README.md) · **简体中文**
 
-<img src="./packages/hub/web/favicon-lit.svg" alt="Boss Agent" width="128" height="128" />
+<img src="./packages/hub/web/favicon.svg" alt="Boss Agent" width="128" height="128" />
 
 # Boss Agent
 

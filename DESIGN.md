@@ -226,7 +226,7 @@ The mood is **quiet, exact, operational**. Density comes from information, never
 Everything is served under a strict CSP. The page uses system fonts, same-origin stylesheets and scripts, inline SVG icons built node by node, and no inline style. The system is designed to look finished within those limits. The one exception is a Terminal's frame, a separate document in which xterm.js draws the terminal and fills its own `<style>` elements; it renders nothing but the terminal, and the page around it keeps the strict policy ([ADR-0024](./docs/adr/0024-shells-on-the-hub-page.md)).
 
 **Key Characteristics:**
-- A white or near-black ground, a grey sidebar, and black or light-grey primary buttons. No brand hue.
+- A white or near-black ground, a grey sidebar, and black or light-grey primary buttons. No brand hue outside the mark.
 - Hue means a state. Individual intern badges distinguish work in progress, work waiting for a reply and results ready to read.
 - Flat by default. A shadow is earned by waiting on the Boss, by a popover, or by the box being written in.
 - Monospace for every machine fact: ids, times, paths, versions, rules. Sentences stay in the sans.
@@ -260,7 +260,7 @@ Each hue has a text-safe colour and a full-strength token (`hue-*`, the same in 
 **The chip recipe.** A state chip (link status, an intern's state, a count of interns by state) is one rule: set `--sc` to the state's hue and `--sc-ink` to its text-safe colour. The fill is the hue at 12% on the panel, the ring the hue at 40%, the words the text-safe colour mixed 85% with the ink. Paperclip mixes its text from the raw hue; that fails 4.5:1 for green and amber on day, which is why the ink comes from the text-safe token.
 
 ### Named Rules
-**The Hue Means State Rule.** A hue says something real is in a state. Never use a hue for headings, decoration, illustration or branding. The primary button is not a hue: it is the ink.
+**The Hue Means State Rule.** A hue says something real is in a state. Never use a hue for headings, decoration, illustration or branding; the mark's own colours stay in the mark. The primary button is not a hue: it is the ink.
 
 **The Lamps-Are-States Rule.** Green, amber and red are only ever a state of something real. They are never decoration or category coding.
 
@@ -338,6 +338,13 @@ Night values use darker alphas of the same shapes.
 ## Shapes
 
 Paperclip's scale on an 8px base: **sm** 4.8px (code, menu items), **md** 6.4px (buttons, fields, option rows), **lg** 8px (cards, tables, nav items, the setup tip), **xl** 11.2px (the sign-in box), **2xl** 14.4px (the Boss's message bubble), and **full** for chips, counts, dots and round icon-only buttons. A button with a word is never a pill. The recurring mark is the small filled circle: 6–8px dots for Leader presence, intern state, feed tone and the link pill. A waiting card carries a 3px violet edge flush with its left side.
+
+## Mark
+
+Boss Agent's mark is the Boss's striped necktie, white on a black tile with rounded corners. A cyan copy sits a little up and to the left of the tie and a red copy down and to the right: Douyin's split, chosen by the Operator ([docs/references.md](./docs/references.md)). These are the page's only colours that are not a state.
+
+- **Where:** `packages/hub/web/favicon.svg` is the tab's icon, the image beside "Boss Agent" in the sidebar head and at sign-in, and the README's. The Android app's launcher icon draws the same tie and copies on black; its themed (monochrome) layer is the tie alone.
+- **Waiting:** while anything waits on the Boss, the tab shows `favicon-lit.svg`, the same mark with a violet dot at its top right, set off from the tie by a black ring.
 
 ## Icons
 
@@ -478,7 +485,7 @@ The User's own list, a management view with no panel: the back arrow and the tit
 - **Do** route every visible string through a `data-i18n` key and check the layout with CJK text.
 
 ### Don't:
-- **Don't** add a brand hue, colour a heading, or use a state hue as decoration.
+- **Don't** add a brand hue, use the mark's cyan or red outside it, colour a heading, or use a state hue as decoration.
 - **Don't** put a shadow on a resting panel (a table, the New conversation form, an empty state, the right panel).
 - **Don't** load web fonts, icon fonts or anything cross-origin, use a `data:` image, or use inline `style`/`<script>`. The CSP forbids all of them.
 - **Don't** pill-shape a button that has a word on it, or invent a radius outside the scale.
