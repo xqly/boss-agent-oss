@@ -255,6 +255,9 @@ const state = {
   archiving: new Set(),
   archiveOutcome: null,
   archiveRevision: 0,
+  /** Archive markers not yet applied to the tabs: the last one for each Intern, by `[node, id]`. */
+  tabArchives: new Map(),
+  tabArchivesTimer: 0,
   feed: emptyFeed(),
   sessionProjects: new Map(),
   /** A create is in flight; another click must not start a second conversation. */
@@ -863,6 +866,7 @@ function onFrame(frame) {
       noteActivity(state.sessions, frame.node, event);
       if (event.type === 'session.archived' || event.type === 'session.unarchived') {
         applyArchiveMarker(frame.node, event.session_id, event.session.archived_at, event.session);
+        noteArchiveForTabs(frame.node, event.session_id, event.session.archived_at != null);
         state.historyRequest++;
       }
       if (event.type.startsWith('plan.')) applyPlanEvent(frame.node, event);
@@ -2782,6 +2786,19 @@ function applyArchiveMarker(node, sessionId, at, summary = null) {
   }
 }
 
+/**
+ * An archived Intern's tab closes, whoever archived it. A connecting page is replayed recent
+ * markers in one burst, which may archive an Intern and restore it again: only the last counts.
+ */
+function noteArchiveForTabs(node, sessionId, archived) {
+  state.tabArchives.set(JSON.stringify([node, sessionId]), { kind: 'task', node, id: sessionId, archived });
+  clearTimeout(state.tabArchivesTimer);
+  state.tabArchivesTimer = setTimeout(() => {
+    for (const tab of state.tabArchives.values()) if (tab.archived) workspaceTabs?.drop(tab);
+    state.tabArchives.clear();
+  }, 300);
+}
+
 async function changeArchive(session, archived) {
   const key = keyOf(session);
   if (state.archiving.has(key)) return;
@@ -2935,13 +2952,20 @@ function showView(name) {
   syncWorkspaceTab(name);
 }
 
-/** Only an Intern opens a tab; a Leader, a Project or any other page leaves the tabs unselected. */
+/**
+ * Only an Intern opens a tab, and an archived one has none, even while it is open. A Leader,
+ * a Project or any other page leaves the tabs unselected.
+ */
 function syncWorkspaceTab(view) {
   if (!workspaceTabs) return;
-  if (view === 'task' && state.task) {
-    const session = taskSession();
-    workspaceTabs.visit({ kind: 'task', node: state.task.node, id: state.task.session_id, label: session && sessionTitle(session) });
-  } else workspaceTabs.visit(null);
+  const task = view === 'task' ? state.task : null;
+  // Before its history loads, an Intern opened from the archived list is known by its row.
+  const session = task && (taskSession() ?? state.history.find((row) => row.node === task.node && row.session_id === task.session_id));
+  const tab = task && { kind: 'task', node: task.node, id: task.session_id, label: session && sessionTitle(session) };
+  if (tab && session && isArchived(session)) {
+    workspaceTabs.drop(tab);
+    workspaceTabs.visit(null);
+  } else workspaceTabs.visit(tab);
 }
 
 function trackOverviewReading(view) {
