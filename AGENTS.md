@@ -85,6 +85,15 @@ borrowed from or measured itself against, with what it took or avoided.
   list is the index.
 - Libraries Boss Agent only depends on stay in `package.json`, not in the list.
 
+## The README
+
+`README.md` is the project's front page: what Boss Agent is, a quick start and
+where each document is. Detail goes in those documents, chiefly
+`docs/guide.md` and `SETUP.md`, not in the README.
+
+- `README.zh-CN.md` translates `README.md`. A change to one changes the other
+  in the same commit.
+
 ## What gets a test
 
 Write a test only for a failure that is likely, or costly when it happens. Name
