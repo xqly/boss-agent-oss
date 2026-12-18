@@ -2,6 +2,14 @@
 status: accepted
 ---
 
+> **Amended 2026-12-18.** The new-conversation form and side chats take files too, as a
+> task's box does, on a Leader that announces `session.attachments`. Their first message
+> carries them through `session.create.attachments`. A Leader starts a first message only
+> for words, so HQ sends files that come with none as the new intern's first message once
+> the Leader confirms the create; a side chat still starts with a question. A file chosen
+> before the form's Leader changes goes to the new Leader again, and `/btw` with a
+> question takes the files in the task's box to the side chat.
+
 > **Amended 2026-12-03** by [ADR-0038](./0038-the-secretary-runs-commands-and-hands-on-files.md).
 > Files sent to the Secretary on the page are kept on HQ for seven days, until a Proposal
 > hands them to the Leader of the intern they are for; a new task's first message can

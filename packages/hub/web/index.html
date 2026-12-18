@@ -489,7 +489,12 @@
               <button id="new-options-refresh" type="button" class="ghost" data-i18n="web.newTask.refreshOptions">Refresh options</button>
             </div>
             <label class="wide"><span><span data-i18n="web.newTask.prompt">Prompt</span> <span class="optional" data-i18n="web.newTask.optional">optional</span></span> <textarea id="new-prompt" rows="3" data-enter="send" placeholder="What should the intern do?" data-i18n-placeholder="web.newTask.promptPlaceholder"></textarea></label>
-            <button id="new-start" type="submit" class="primary" data-i18n="web.newTask.start" disabled>Create conversation</button>
+            <ul id="new-attachments" class="composer-attachments wide" hidden data-i18n-aria-label="attachments.list" aria-label="Attachments"></ul>
+            <div class="wide new-task-actions">
+              <button id="new-attach" type="button" class="ghost icon-button composer-attach" hidden><span class="icon" data-icon="paperclip"></span><span class="visually-hidden" data-i18n="attachments.attach">Attach files</span></button>
+              <input id="new-attach-input" type="file" multiple hidden tabindex="-1" />
+              <button id="new-start" type="submit" class="primary" data-i18n="web.newTask.start" disabled>Create conversation</button>
+            </div>
             <p id="new-nowhere" class="aside" hidden></p>
             <p id="new-result" class="result" role="status"></p>
           </form>
@@ -579,8 +584,11 @@
         </div>
         <div id="task-side-requests" class="cards side-requests"></div>
         <form id="task-side-form" class="composer side-form">
+          <ul id="task-side-attachments" class="composer-attachments" hidden data-i18n-aria-label="attachments.list" aria-label="Attachments"></ul>
           <textarea id="task-side-text" rows="2" data-enter="send" data-i18n-placeholder="web.side.placeholder" data-i18n-aria-label="web.side.message" placeholder="Question about this task" aria-label="Question"></textarea>
           <div class="composer-toolbar">
+            <button id="task-side-attach" type="button" class="ghost icon-button composer-attach" hidden><span class="icon" data-icon="paperclip"></span><span class="visually-hidden" data-i18n="attachments.attach">Attach files</span></button>
+            <input id="task-side-attach-input" type="file" multiple hidden tabindex="-1" />
             <button id="task-side-send" type="submit" class="send"><span class="icon" data-icon="arrow-up"></span><span class="visually-hidden" data-i18n="web.task.send">Send</span></button>
           </div>
           <p id="task-side-result" class="result" role="status"></p>

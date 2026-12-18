@@ -729,6 +729,10 @@ fieldset > p { margin-bottom: 4px; }
 .new-task .wide, .new-task .result, .new-task .aside { grid-column: 1 / -1; }
 .new-task .result { margin-top: -4px; }
 .new-task button { justify-self: start; min-width: 96px; }
+.new-task .icon-button { min-width: var(--control-size); }
+.new-task.dropping { border-color: var(--ring); }
+/* The paperclip beside Create, as beside every box's Send. */
+.new-task-actions { display: flex; align-items: center; gap: 8px; }
 .new-task .hint { margin-top: -8px; }
 .new-task .options-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .new-task .options-status p { flex: 1 1 240px; margin: 0; }

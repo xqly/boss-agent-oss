@@ -6,7 +6,7 @@ import {
 import { createSettingsEditor } from './session-settings.js';
 import { createSideChats } from './side-chats.js';
 import { createThread } from './threads.js';
-import { attachmentCards, createAttachmentTray, createThumbnails } from './attachments.js';
+import { attachmentCards, createAttachmentTray, createThumbnails, wireDrop, wirePaste } from './attachments.js';
 import { createFileViewer } from './files.js';
 import { fileHash, fileReference, inlineFileReference } from '/file-reference.js';
 /**
@@ -647,6 +647,7 @@ async function signOut(reason) {
   if (scanRoot) clear(scanRoot);
   state.sideChats?.forget();
   state.attachments?.reset();
+  state.newAttachments?.reset();
   forgetToken();
   try {
     for (const key of Object.keys(sessionStorage)) {
@@ -2176,6 +2177,8 @@ async function uploadAttachment(file, node) {
   }
 }
 state.attachments = createAttachmentTray({ list: $('task-attachments'), t, icon, upload: uploadAttachment, changed: () => renderSendButton() });
+/** A new conversation's files, on the Leader chosen in its form; they go again to another one chosen (ADR-0035). */
+state.newAttachments = createAttachmentTray({ list: $('new-attachments'), t, icon, upload: uploadAttachment, changed: () => updateNewTaskStart() });
 state.thumbnails = createThumbnails({
   load: async (node, path) => {
     const response = await fetch(`/api/v1/nodes/${enc(node)}/files/content?path=${enc(path)}`, { cache: 'no-store', headers: { Authorization: `Bearer ${state.token}` } });
@@ -2192,6 +2195,23 @@ function addAttachments(files) {
   if (!files.length || !state.task || !attachmentsAvailable()) return;
   const refused = state.attachments.add(files, state.task.node);
   setResult($('task-result'), refused ? 'error' : '', refused ?? '');
+}
+/** The new conversation's form takes files once its Leader is known to start a conversation with them. */
+function newAttachmentsAvailable() {
+  const info = newProjects.state;
+  return !!info.node && !info.loading && info.session_attachments && nodeOnline(info.node) && !state.creating;
+}
+function addNewAttachments(files) {
+  if (!files.length || !newAttachmentsAvailable()) return;
+  const refused = state.newAttachments.add(files, newProjects.state.node);
+  setResult($('new-result'), refused ? 'error' : '', refused ?? '');
+}
+/** The paperclip where the form's Leader takes files, and the files already chosen sent on to it. */
+function renderNewAttachments() {
+  const available = newAttachmentsAvailable();
+  $('new-attach').hidden = !available;
+  $('new-attach').title = t('attachments.attach');
+  if (available) state.newAttachments?.retarget(newProjects.state.node);
 }
 
 let newOptionsContext = null;
@@ -2267,6 +2287,7 @@ function renderNewProjects() {
   $('new-project-path').hidden = scoped || !selected;
   $('new-project-path').textContent = selected?.cwd ?? '';
   $('new-prompt').disabled = state.creating;
+  renderNewAttachments();
   const result = $('new-project-result');
   if (info.error) setResult(result, 'error', errorText(info.error.status, info.error.body));
   else if (info.node && !info.loading && info.projects.length === 0) setResult(result, 'info', t('web.projects.addFirst'));
@@ -2277,7 +2298,9 @@ function renderNewProjects() {
 
 function updateNewTaskStart() {
   const selected = newTaskSelection();
-  $('new-start').disabled = state.creating || newProjects.state.loading || agentOptions.state.loading || !selected || !nodeOnline(selected.node);
+  // Create waits for every file chosen to reach the Leader.
+  $('new-start').disabled = state.creating || newProjects.state.loading || agentOptions.state.loading || !selected || !nodeOnline(selected.node)
+    || !!state.newAttachments?.blocking();
 }
 
 function openAddProject() {
@@ -2688,13 +2711,17 @@ function renderModeHint() {
 
 async function startTask(event) {
   event.preventDefault();
-  // The send key submits with no button, and needs words to send; Create can start an empty conversation.
-  if (event.submitter === null && !$('new-prompt').value.trim()) return;
+  const files = state.newAttachments?.items ?? [];
+  // The send key submits with no button, and needs words or files to send; Create can start an empty conversation.
+  if (event.submitter === null && !$('new-prompt').value.trim() && !files.length) return;
   if (state.creating || agentOptions.state.loading) return;
   const node = $('new-node').value;
   const selected = newTaskSelection();
   const result = $('new-result');
   if (!node || !selected || selected.node !== node) return setResult(result, 'error', t('web.newTask.chooseBoth'));
+  // Files chosen for another Leader stay until this one takes them.
+  if (files.length && !newAttachmentsAvailable()) return setResult(result, 'error', t(missingFeatureKey(state.nodes, node, 'attachments.unsupported')));
+  if (files.length && (state.newAttachments.blocking() || files.some((file) => file.node !== node))) return;
   const prompt = $('new-prompt').value.trim();
   const skill = state.newSkills?.selection();
   const agent = newTaskAgent();
@@ -2709,14 +2736,21 @@ async function startTask(event) {
   $('new-node').disabled = true;
   renderNewProjects();
   setResult(result, 'info', t('web.newTask.starting'));
-  const payload = { project: selected.name, prompt: prompt || null, agent, mode, ...overrides, ...(skill ? { skill } : {}) };
+  const attachments = files.map((file) => file.info.id);
+  const payload = { project: selected.name, prompt: prompt || null, agent, mode, ...overrides, ...(skill ? { skill } : {}), ...(attachments.length ? { attachments } : {}) };
   const identity = JSON.stringify([node, payload]);
   if (state.createIdentity !== identity || !state.createKey) state.createKey = newSubmissionId();
   state.createIdentity = identity;
+  // The files go with the request; a refused one gives them back, ahead of any added since.
+  const taken = files.length ? state.newAttachments.take() : [];
   const { status, body } = await api('POST', `/api/v1/nodes/${enc(node)}/sessions`, payload, state.createKey);
   state.creating = false;
   if (status >= 400 && status < 500) { state.createKey = null; state.createIdentity = null; }
   $('new-node').disabled = false;
+  if (taken.length) {
+    if (status === 201 || status === 202) state.newAttachments.release(taken);
+    else state.newAttachments.restore(taken);
+  }
   renderNewProjects();
   if (status === 201) {
     setResult(result, '', '');
@@ -3300,6 +3334,8 @@ function setSideModal(open) {
 }
 state.sideChats = createSideChats({
   root: $('task-side'), toggle: $('task-side-open'), count: $('task-side-count'), api, t, errorText, announce, icon,
+  // Each side chat's files, and a new one's, go to its task's Leader as they are chosen (ADR-0035).
+  tray: createAttachmentTray({ list: $('task-side-attachments'), t, icon, upload: uploadAttachment, changed: () => state.sideChats?.schedule() }),
   messageRow: (line, agent, context) => messageRow(line, agent, context),
   renderState: renderSessionState,
   agentName: agentLabel,
@@ -3343,6 +3379,8 @@ async function loadTask() {
     task.sideChats = body.side_chats === true;
     // An older Node keeps no files for a message, and the box offers none (ADR-0035).
     task.attachmentsSupported = body.attachments === true;
+    // Nor starts a side chat with them (ADR-0038).
+    task.sessionAttachments = body.session_attachments === true;
     // An older Node names no pull requests, and the task shows no GitHub row (ADR-0030).
     task.pullRequestsSupported = body.pull_requests === true;
     if (!task.pullRequestsSupported) task.pullRequests = null;
@@ -3797,7 +3835,17 @@ async function sendPrompt(event, implement = false) {
   const side = implement ? null : parseSideChatCommand($('task-text').value);
   if (side && state.sideChats?.available()) {
     const text = $('task-text').value;
-    if (await state.sideChats.start(side.question) && $('task-text').value === text) {
+    // The box's files go with the question, where a new side chat takes them; else they stay.
+    const files = side.question.trim() && attachmentsAvailable() && state.sideChats.startsWithFiles() ? state.attachments.items : [];
+    if (files.length && state.attachments.blocking()) return;
+    const key = draftKey(task);
+    const taken = files.length ? state.attachments.take() : [];
+    const started = await state.sideChats.start(side.question, taken);
+    if (taken.length) {
+      if (started) state.attachments.release(taken);
+      else state.attachments.restore(taken, key);
+    }
+    if (started && $('task-text').value === text) {
       $('task-text').value = '';
       composerChanged();
     }
@@ -6143,43 +6191,18 @@ $('task-text').addEventListener('input', () => {
   composerChanged();
   renderSendButton();
 });
-/** Files come from the paperclip, a paste or a drop onto the box, wherever the task takes them. */
-function wireAttachments() {
-  const composer = $('task-composer');
-  const input = $('task-attach-input');
-  $('task-attach').addEventListener('click', () => input.click());
+/** Files come from the paperclip, a paste or a drop onto the box, wherever it takes them. */
+function wireAttachments(form, button, input, box, can, add) {
+  button.addEventListener('click', () => input.click());
   input.addEventListener('change', () => {
-    addAttachments([...input.files]);
+    add([...input.files]);
     input.value = '';
   });
-  // A pasted picture or file is attached; pasted words stay words.
-  $('task-text').addEventListener('paste', (event) => {
-    const files = [...(event.clipboardData?.files ?? [])];
-    if (!files.length || !attachmentsAvailable()) return;
-    event.preventDefault();
-    addAttachments(files);
-  });
-  wireDrop(composer, attachmentsAvailable, addAttachments);
+  wirePaste(box, can, add);
+  wireDrop(form, can, add);
 }
-
-/** Files dropped onto a box's form are attached to its next message, where `can()` says it takes files. */
-function wireDrop(form, can, add) {
-  const dragging = (event) => {
-    if (!can() || !event.dataTransfer?.types.includes('Files')) return;
-    event.preventDefault();
-    form.classList.add('dropping');
-  };
-  form.addEventListener('dragenter', dragging);
-  form.addEventListener('dragover', dragging);
-  form.addEventListener('dragleave', (event) => { if (!form.contains(event.relatedTarget)) form.classList.remove('dropping'); });
-  form.addEventListener('drop', (event) => {
-    form.classList.remove('dropping');
-    if (!can() || !event.dataTransfer?.files.length) return;
-    event.preventDefault();
-    add([...event.dataTransfer.files]);
-  });
-}
-wireAttachments();
+wireAttachments($('task-composer'), $('task-attach'), $('task-attach-input'), $('task-text'), attachmentsAvailable, addAttachments);
+wireAttachments($('new-task'), $('new-attach'), $('new-attach-input'), $('new-prompt'), newAttachmentsAvailable, addNewAttachments);
 $('task-send').addEventListener('click', (event) => {
   if ($('task-send').dataset.action !== 'stop') return;
   // Stop goes to the agent, not into the form.
