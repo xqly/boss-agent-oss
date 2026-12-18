@@ -973,8 +973,9 @@ td.origin .origin-note { display: block; margin-top: 1px; }
 .side-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px 0 16px; }
 .side-head .session-state { margin-right: auto; }
 .thread-wrap.side-thread { min-height: 0; }
+/* Positioned, as .thread is, so a copy button's visually hidden label scrolls inside it. */
 .side-lines {
-  flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; padding: 16px;
+  position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; padding: 16px;
   scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent;
 }
 .side-lines > li.agent > .text { padding-left: 0; }
@@ -1040,8 +1041,10 @@ td.origin .origin-note { display: block; margin-top: 1px; }
 .thread-column > .task-summary .result { margin-top: 8px; }
 
 .thread-wrap { position: relative; flex: 1; min-height: min(10rem, 25dvh); display: flex; flex-direction: column; }
+/* Positioned, so the visually hidden labels in its rows scroll inside it. Unpositioned, they
+   escaped to .thread-wrap and stretched the view below the box by the conversation's height. */
 .thread {
-  flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none;
+  position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none;
   padding: 20px 24px 16px; scrollbar-gutter: stable;
 }
 /* The conversation fills the work beside the Properties panel; its prose keeps a measure. */
