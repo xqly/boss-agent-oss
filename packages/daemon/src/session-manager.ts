@@ -2218,6 +2218,10 @@ export class SessionManager {
     for (const session of [...this.sessions.values()]) {
       if (!session.adapter || session.parked.size > 0 || session.stopping || session.titleRelease || retainsBackground(session.adapter.background)) continue;
       if (session.row.state === 'working') continue;
+      // An agent starting for a message reads settled until its Turn begins, and its last
+      // activity is the previous Turn's, so these say it is not idle.
+      const id = session.row.id;
+      if (session.submitting > 0 || this.durablePumps.has(id) || this.recoveryTasks.has(id) || this.settingsChanging.has(id) || this.promptSettingsChanging.has(id)) continue;
       if (now - session.lastActivity < idleLimit) continue;
       await this.evict(session, 'idle');
     }

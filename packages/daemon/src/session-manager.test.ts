@@ -1420,6 +1420,39 @@ describe('warm pool', () => {
     assert.equal(exited.at(-1)?.reason, 'evicted');
   });
 
+  // A message to a task idle past the timeout resumed its
+  // agent, and the sweep stopped it mid-start, before the Turn had made the Session working.
+  for (const durable of [false, true]) it(`leaves an agent starting for a message alone in the idle sweep${durable ? ' (durable)' : ''}`, async (t) => {
+    let release!: () => void;
+    const gate = new Promise<void>((done) => { release = done; });
+    let hold = false;
+    const { manager } = setup({}, {
+      durable,
+      createAdapter: (spec) => {
+        const adapter = new FakeAdapter(spec);
+        if (hold) adapter.start = async () => { await gate; adapter.running = true; };
+        return adapter;
+      },
+    });
+    t.after(() => manager.shutdown());
+    manager.create({ sessionId: ids.app, projectName: 'app' });
+    await manager.submit(ids.app, 'go');
+    FakeAdapter.made[0]!.completeTurn('agent-app');
+    await manager.sweep(Date.now() + 10_000);
+    assert.equal(FakeAdapter.made[0]!.stopped, true);
+
+    hold = true;
+    const submitting = manager.submit(ids.app, 'follow-up');
+    while (FakeAdapter.made.length < 2) await new Promise((done) => setImmediate(done));
+    await manager.sweep(Date.now() + 3_600_000);
+    release();
+    await submitting;
+    while (FakeAdapter.made[1]!.submitted.length === 0 && !FakeAdapter.made[1]!.stopped) await new Promise((done) => setImmediate(done));
+    assert.equal(FakeAdapter.made[1]!.stopped, false, 'the sweep stopped an agent that was starting for a message');
+    assert.deepEqual(FakeAdapter.made[1]!.submitted, ['follow-up']);
+    assert.equal(manager.get(ids.app)?.state, 'working');
+  });
+
   it('goes over the cap rather than refusing the Operator work', async () => {
     const { manager } = setup();
     for (const [sessionId, project] of [[ids.app, 'app'], [ids.web, 'web'], [ids.api, 'api']] as const) {
