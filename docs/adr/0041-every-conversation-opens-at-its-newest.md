@@ -58,6 +58,13 @@ from the navigation without a tab, and the tabs an earlier page saved for them a
 dropped. Closing the last tab goes back to the list, as a conversation's Back does,
 rather than to All Leaders.
 
+On 2026-12-18 the Operator asked that archived Interns leave the tabs too. Whoever
+archives an Intern, its tab closes as if closed by hand, except that the page on
+screen stays. An archived Intern opens no tab, even while it is shown; restored,
+it has one again once it is shown. A connecting page is replayed recent archive
+markers in one burst, so the tabs wait for the burst to end and take each Intern's
+last marker: one archived and restored since keeps its tab.
+
 ## How it holds
 
 `packages/hub/web/threads.js` holds the rule. `createThread({ scroller, list, jump })` gives

@@ -65,7 +65,8 @@ export function createWorkspaceTabs({ root, icon, t, navigate, onClose, storage 
     else if (tab.right > bounds.right) root.scrollLeft += tab.right - bounds.right;
   }
 
-  function close(key) {
+  /** Closing the selected tab opens the one visited before it; without `follow`, the page on screen stays and no tab is selected. */
+  function close(key, follow = true) {
     if (!tabs.has(key)) return;
     const tab = tabs.get(key);
     const focused = rows.get(key).row.contains(root.ownerDocument.activeElement);
@@ -74,10 +75,10 @@ export function createWorkspaceTabs({ root, icon, t, navigate, onClose, storage 
     rows.get(key).row.remove();
     rows.delete(key);
     const closingActive = key === active;
-    if (closingActive) active = recent[0] ?? null;
+    if (closingActive) active = follow ? recent[0] ?? null : null;
     persist();
     render();
-    if (closingActive) {
+    if (closingActive && follow) {
       if (active) reveal(active);
       navigate(tabs.get(active) ?? null);
     }
@@ -123,6 +124,8 @@ export function createWorkspaceTabs({ root, icon, t, navigate, onClose, storage 
 
   return {
     setUser, visit, refresh: render,
+    /** The Intern was archived: its tab closes, and whatever page is on screen stays. */
+    drop(tab) { close(keyOf(tab), false); },
     signOut() {
       if (user != null) {
         try { storage().removeItem(storageKey()); } catch { /* Storage unavailable. */ }

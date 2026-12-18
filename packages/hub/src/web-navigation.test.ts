@@ -369,6 +369,31 @@ describe('workspace tab destinations', () => {
     assert.ok(!$('settings').hidden);
     assert.equal(location.hash, '#settings');
   });
+
+  it('closes an archived Intern\'s tab without leaving the page, and keeps one a replay archives and restores', () => {
+    const { view, location, $, timers } = page(['noteArchiveForTabs']);
+    const strip = $('workspace-tabs');
+    const names = () => [...strip.querySelectorAll('.workspace-tab-open')].map((button: any) => button.textContent);
+    const open = (id: string) => { location.hash = `#task=node-2/${id}`; view.followHash(); };
+    const settle = () => timers.get(view.state.tabArchivesTimer)!();
+    open('s_1');
+    open('s_2');
+    view.noteArchiveForTabs('node-2', 's_1', true);
+    settle();
+    assert.deepEqual(names(), ['s_2']);
+    // A connecting page is replayed both markers of an Intern reopened since.
+    open('s_1');
+    view.noteArchiveForTabs('node-2', 's_1', true);
+    view.noteArchiveForTabs('node-2', 's_1', false);
+    settle();
+    assert.deepEqual(names(), ['s_2', 's_1']);
+    view.state.task.session = { node: 'node-2', session_id: 's_1', state: 'settled', archived_at: 2 };
+    view.syncWorkspaceTab('task');
+    assert.deepEqual(names(), ['s_2']);
+    assert.equal($('task').hidden, false);
+    assert.equal(location.hash, '#task=node-2/s_1');
+    assert.ok(!strip.querySelector('[aria-current]'));
+  });
 });
 
 describe('focused views and phone navigation', () => {
