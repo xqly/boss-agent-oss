@@ -63,7 +63,7 @@ describe('web project selection state', () => {
 
 /** Exercise the real forms and handlers, using only fake API responses. */
 function page(realOverview = false) {
-  const { document } = parseHTML(readFileSync(new URL('../web/index.html', import.meta.url), 'utf8'));
+  const { document, Event } = parseHTML(readFileSync(new URL('../web/index.html', import.meta.url), 'utf8'));
   let focused: any = null;
   Object.defineProperty(document, 'activeElement', { get: () => focused });
   const focusable = (element: any) => { element.focus = () => { focused = element; }; return element; };
@@ -76,24 +76,28 @@ function page(realOverview = false) {
     set(value) { for (const option of select.querySelectorAll('option')) option.toggleAttribute('selected', option.getAttribute('value') === value); },
   });
   const $ = (id: string): any => document.getElementById(id);
+  // linkedom's tables have no tBodies.
+  Object.defineProperty($('projects-table'), 'tBodies', { get: () => $('projects-table').querySelectorAll('tbody') });
   const storage = new Map();
   const requests: any[] = [];
   const names = [
     'newSubmissionId', 'el', 'clear', 'setResult', 'renderNewTaskNodes', 'loadNewTaskNode', 'newTaskSelection', 'renderNewProjects', 'updateNewTaskStart',
-    'openAddProject', 'renderProjectNodes', 'loadProjectNode', 'renderProjectDirectories', 'chooseDirectory', 'cancelAddProject', 'saveProject',
+    'openAddProject', 'renderProjectNodes', 'loadProjectNode', 'renderProjectDirectories', 'projectFolder', 'renderProjectSave', 'cancelAddProject', 'saveProject',
     'renderDirectoryCreate', 'openDirectoryCreate', 'cancelDirectoryCreate', 'resetDirectoryCreate', 'directoryNameKey', 'createProjectDirectory',
     'renderAgents', 'newTaskAgent', 'renderModes', 'renderPermissionModes', 'syncNewOptions', 'saveNewOptions', 'renderNewOptions',
     'renderNewModels', 'renderNewModelHint', 'renderNewEfforts', 'renderModeHint', 'startTask', 'newDraftKey', 'newPromptChanged', 'clearNewPrompt',
-    'renderProjects', 'projectCard', 'projectKey', 'canRemoveProject', 'askRemoveProject', 'settleProject', 'removeProject', 'projectRemovalText',
-    'knowledgeKey', 'knowledgeParts', 'askInitialize', 'initializeKnowledge', 'editKnowledge', 'saveKnowledge',
-    'confirmation', 'chips', 'selectNode', 'overviewState', 'overviewHash', 'overviewAddress', ...(realOverview ? ['loadOverview'] : []),
+    'renderProjects', 'projectTableRow', 'projectOpener', 'showRepository', 'removeProjectReason', 'removeProjectButton', 'projectKey', 'canRemoveProject',
+    'askRemoveProject', 'settleProject', 'removeProject', 'projectRemovalText',
+    'knowledgeKey', 'knowledgeState', 'knowledgeRow', 'askInitialize', 'initializeKnowledge', 'editKnowledge', 'saveKnowledge',
+    'confirmation', 'chips', 'moreButton', 'actionsRow', 'actionsOpen', 'rowControl', 'columnCount', 'inPlace',
+    'selectNode', 'overviewState', 'overviewHash', 'overviewAddress', ...(realOverview ? ['loadOverview'] : []),
   ];
   const functions = source.statements.filter((statement) => ts.isFunctionDeclaration(statement) && names.includes(statement.name!.text));
   assert.equal(functions.length, names.length);
   const bindings = source.statements.filter((statement) => ts.isExpressionStatement(statement)
     && /^\$\('new-(work-mode|model|model-id|agent|effort)'\)\.addEventListener/.test(statement.getText(source)));
   assert.equal(bindings.length, 7);
-  const variables = ['OPTIONS_KEY', 'DRAFT_KEY', 'state', 'newProjects', 'addProjectInfo', 'directories', 'agentOptions', 'newOptionsContext', 'newOptionsDraft', 'newModelOther', 'newAgentFolder', 'projectNodeRequest', 'renderedProjectListing', 'directoryCreateRequest', 'knowledgePath'];
+  const variables = ['OPTIONS_KEY', 'DRAFT_KEY', 'state', 'newProjects', 'addProjectInfo', 'directories', 'agentOptions', 'newOptionsContext', 'newOptionsDraft', 'newModelOther', 'newAgentFolder', 'projectNodeRequest', 'renderedProjectListing', 'directoryCreateRequest', 'knowledgePath', 'timeOf'];
   const declarations = source.statements.flatMap((statement) => ts.isVariableStatement(statement) ? [...statement.declarationList.declarations] : [])
     .filter((declaration) => variables.includes(declaration.name.getText(source)));
   assert.equal(declarations.length, variables.length);
@@ -112,7 +116,9 @@ function page(realOverview = false) {
     setTimeout: (callback: () => void) => { context.timers.push(callback); return context.timers.length; },
     timers: [],
     renderNodes: () => { context.sidebar = logic.projectsOnNode(context.view.state.overview, 'alpha'); },
-    renderScope() {}, renderApprovals() {}, renderSessions() {}, scheduleFeed() {},
+    renderScope() {}, renderApprovals() {}, renderSessions() {}, scheduleFeed() {}, renderAll() {}, scheduleProjectLayout() {},
+    icon: () => document.createElement('span'),
+    openProject: (...args: any[]) => { context.openedProject = args; },
     nodeOnline: (node: string) => context.view.state.nodes.some((entry: any) => entry.name === node && entry.online),
     openPanel: () => { $('projects').hidden = false; $('overview').hidden = true; },
     showOverview: () => { $('projects').hidden = true; $('overview').hidden = false; },
@@ -137,7 +143,7 @@ function page(realOverview = false) {
   view.state.me = { id: 'user-1' };
   view.state.nodes = [{ name: 'alpha', online: true }, { name: 'beta', online: true }];
   $('projects').hidden = true;
-  return { view, context, $, document, requests, storage, drafts };
+  return { view, context, $, document, requests, storage, drafts, Event };
 }
 
 const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
@@ -500,10 +506,15 @@ describe('web project forms', () => {
     view.openAddProject();
     await flush();
     assert.equal($('project-node').value, 'alpha');
+    assert.equal($('project-save').disabled, false, 'the listed folder is the one to add');
     $('project-directory-path').value = '/a/path/being/typed';
     view.renderProjectDirectories();
     assert.equal($('project-directory-path').value, '/a/path/being/typed', 'background renders preserve a path being typed');
-    view.chooseDirectory();
+    assert.equal($('project-save').disabled, true, 'a typed path is added only once opened');
+    await view.saveProject({ preventDefault() {} });
+    assert.equal(requests.filter((request) => request[0] === 'POST').length, 0);
+    $('project-directory-path').value = '/work/new';
+    view.renderProjectSave();
     assert.equal($('project-save').disabled, false);
     const saving = view.saveProject({ preventDefault() {} });
     await view.saveProject({ preventDefault() {} });
@@ -549,7 +560,6 @@ describe('web project forms', () => {
         : info('alpha', []);
     await view.loadProjectNode();
     await flush();
-    view.chooseDirectory();
     await view.saveProject({ preventDefault() {} });
     assert.equal(view.directories.state.selected.path, '/work/new');
     assert.equal($('project-save').disabled, false);
@@ -572,7 +582,7 @@ const key = (name: string) => {
 };
 
 describe('web new folder in Project management', () => {
-  it('creates a folder in the browsed one, opens it and leaves adding it to Use this folder', async () => {
+  it('creates a folder in the browsed one and opens it, leaving adding it to Add project', async () => {
     const { view, context, $, document, requests } = page();
     let finish: (value: any) => void = () => assert.fail('no pending create');
     context.answer = (method: string, path: string) => {
@@ -614,12 +624,9 @@ describe('web new folder in Project management', () => {
     assert.equal($('project-directory-create').hidden, true);
     assert.equal($('project-directory-name').value, '');
     assert.equal($('project-directory-create-result').textContent, 'Created folder: /work/新 project');
-    assert.ok(document.activeElement === $('project-directory-use'));
-    assert.equal(view.directories.state.selected, null, 'the new folder is opened, not chosen');
-    assert.equal($('project-save').disabled, true);
+    assert.ok(document.activeElement === $('project-save'));
+    assert.equal($('project-save').disabled, false);
     assert.ok(!requests.some((request) => request[0] === 'POST' && request[1].endsWith('/projects')), 'nothing is registered');
-    view.chooseDirectory();
-    assert.equal($('project-cwd').value, '/work/新 project');
   });
 
   it('explains older Nodes, keeps a refused name, opens an existing folder and closes with Escape', async () => {
@@ -722,23 +729,23 @@ describe('web project removal', () => {
     const current = member();
     view.state.overview = overview(current, { ...member('beta', current.name, '/beta/demo'), project_remove: false });
     view.renderProjects();
-    const remove = $('project-groups').querySelector('button[data-role="remove-project"]');
+    const remove = $('projects-table').querySelector('button[data-role="remove-project"]');
     assert.match(remove.getAttribute('aria-label'), /alpha.*\/alpha\/demo/);
     remove.click();
-    const question = $('project-groups').querySelector('.confirm-row');
+    const question = $('projects-table').querySelector('.confirm-row');
     assert.match(question.textContent, /alpha/);
     assert.match(question.textContent, /\/alpha\/demo/);
     assert.ok(document.activeElement === question.querySelector('.keep'));
     question.querySelector('.keep').click();
     assert.equal(view.state.confirmProject, null);
-    assert.ok($('project-groups').querySelector('.confirm-row') === null);
+    assert.ok($('projects-table').querySelector('.confirm-row') === null);
     assert.equal(requests.length, 0);
     assert.equal(document.activeElement.dataset.role, 'remove-project');
-    assert.match($('project-groups').textContent, /Update Boss Agent/);
+    assert.match($('projects-table').textContent, /Update Boss Agent/);
     view.state.nodes[0].online = false;
     view.renderProjects();
-    assert.equal($('project-groups').querySelector('button[data-role="remove-project"]').disabled, true);
-    assert.match($('project-groups').textContent, /Reconnect this Leader/);
+    assert.equal($('projects-table').querySelector('button[data-role="remove-project"]').disabled, true);
+    assert.match($('projects-table').textContent, /Reconnect this Leader/);
     view.askRemoveProject(current);
     assert.equal(view.state.confirmProject, null);
     view.state.nodes[0].online = true;
@@ -769,12 +776,12 @@ describe('web project removal', () => {
     view.state.history = [...sessions];
     view.renderProjects();
     view.askRemoveProject(current);
-    $('project-groups').querySelector('.confirm-row [data-role="confirm"]').click();
+    $('projects-table').querySelector('.confirm-row [data-role="confirm"]').click();
     await view.removeProject(current);
     assert.equal(requests.filter((r) => r[0] === 'DELETE').length, 1);
     assert.equal(requests.find((r) => r[0] === 'DELETE')[1], `/api/v1/nodes/alpha/projects/${encodeURIComponent(current.name)}`);
     assert.equal(view.state.overview.groups[0].projects.length, 2, 'the row stays until confirmed');
-    assert.equal($('project-groups').querySelector('button[data-role="remove-project"]').disabled, true);
+    assert.equal($('projects-table').querySelector('button[data-role="remove-project"]').disabled, true);
     projects = [];
     groups = overview(other);
     finish({ status: 204, body: null });
@@ -807,10 +814,30 @@ describe('web project removal', () => {
       await view.removeProject(current);
       assert.equal(view.state.overview.groups[0].projects.length, 1);
       assert.equal(view.state.project, current.name);
-      assert.equal($('project-groups').querySelector('button').disabled, false);
+      assert.equal($('projects-table').querySelector('button[data-role="remove-project"]').disabled, false);
       assert.match($('project-remove-result').textContent, /Could not save changes/);
       if (status === 504) assert.match($('project-remove-result').textContent, /Refresh the project list before retrying/);
     }
+  });
+
+  it('deletes only the chosen Leader’s registration from a Repository’s one row', async () => {
+    const { view, $, context, requests } = page();
+    view.state.overview = overview(member(), member('beta', 'beta-id', '/beta/demo'));
+    context.answer = async () => ({ status: 204, body: null });
+    view.renderProjects();
+    const rows = $('projects-table').tBodies[0].querySelectorAll('tr');
+    assert.equal(rows.length, 1, 'one row for the Repository');
+    const deletes = [...rows[0].querySelectorAll('button[data-role="remove-project"]')];
+    assert.deepEqual(deletes.map((button: any) => button.textContent), ['Delete from alpha', 'Delete from beta']);
+    deletes[1].click();
+    const question = $('projects-table').querySelector('.confirm-row').textContent;
+    assert.match(question, /beta/);
+    assert.match(question, /\/beta\/demo/);
+    $('projects-table').querySelector('.confirm-row [data-role="confirm"]').click();
+    await flush();
+    const sent = requests.filter((request) => request[0] === 'DELETE');
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0][1], '/api/v1/nodes/beta/projects/beta-id');
   });
 
   it('ignores project and overview replies started before a confirmed deletion', async () => {
@@ -835,7 +862,7 @@ describe('web project removal', () => {
     assert.equal(view.state.overview.groups.length, 0);
     assert.equal(view.newProjects.state.projects.length, 0);
     assert.equal(view.newProjects.state.selected, null);
-    assert.ok($('project-groups').querySelector('button') === null);
+    assert.ok($('projects-table').tBodies[0].querySelector('button') === null);
   });
 });
 
@@ -857,7 +884,53 @@ it('keeps a selected skill and the creation identity when a response is lost', a
   assert.equal($('new-prompt').value, '');
 });
 
+describe('web Project management table', () => {
+  it('opens the interns a row counts: a Repository’s across Leaders, a lone Project’s own view', () => {
+    const { view, $, context } = page();
+    const none = { total: 0, states: {}, details: {}, stale: 0 };
+    view.state.overview = { groups: [
+      { name: 'demo', repository: 'example/demo', projects: [member()], sessions: none },
+      { name: 'solo', repository: null, projects: [member('beta', 'solo-id', '/beta/solo')], sessions: none },
+    ], errors: [], unfiled: [] };
+    view.state.selected = 'alpha';
+    view.renderProjects();
+    $('sessions-title').scrollIntoView = () => {};
+    const [repository, project] = [...$('projects-table').querySelectorAll('[data-role="open"]')];
+    repository.click();
+    assert.equal(view.state.repository, 'example/demo');
+    assert.equal(view.state.selected, null, 'no one Leader hides the rest of the Repository');
+    project.click();
+    assert.deepEqual([...context.openedProject], ['beta', 'solo-id']);
+  });
+});
+
 describe('web Project knowledge', () => {
+  it('saves an edited profile to the Project it was opened on, through a redraw of the list', async () => {
+    const { view, $, requests, context, Event } = page();
+    context.answer = async () => ({ status: 200, body: { knowledge: { state: 'ready' } } });
+    const none = { total: 0, states: {}, details: {}, stale: 0 };
+    const groups = () => ({ groups: [
+      { name: 'first', repository: null, projects: [member('alpha', 'first-id', '/alpha/first')], sessions: none, knowledge: null },
+      { name: 'second', repository: null, projects: [member('beta', 'second-id', '/beta/second')], sessions: none,
+        knowledge: { scope: 'beta/second-id', text: 'Old words.', state: 'ready', error: null, edited_at: null, updated_at: 1 } },
+    ], errors: [], unfiled: [] });
+    view.state.overview = groups();
+    view.renderProjects();
+    $('projects-table').querySelectorAll('button[data-role="knowledge-edit"]')[1].click();
+    const box = $('projects-table').querySelector('[data-role="knowledge-text"]');
+    assert.equal(box.value, 'Old words.');
+    box.value = 'New words.';
+    box.dispatchEvent(new Event('input'));
+    view.state.overview = groups();
+    view.renderProjects();
+    assert.equal($('projects-table').querySelector('[data-role="knowledge-text"]').value, 'New words.', 'a reload keeps the words being written');
+    await view.saveKnowledge({ preventDefault() {} });
+    const saved = requests.filter((request) => request[0] === 'PUT');
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0][1], '/api/v1/nodes/beta/projects/second-id/knowledge');
+    assert.equal(saved[0][2].text, 'New words.');
+  });
+
   it('asks before an initialization replaces edited knowledge, and sends nothing until it is confirmed', async () => {
     const { view, $, requests, context } = page();
     context.answer = () => Promise.resolve({ status: 202, body: { knowledge: { state: 'running' } } });
@@ -866,15 +939,15 @@ describe('web Project knowledge', () => {
     (shown.groups[0] as any).knowledge = { scope: 'example/demo', text: 'Written by me.', state: 'ready', error: null, edited_at: 5, updated_at: 5 };
     view.state.overview = shown;
     view.renderProjects();
-    const init = $('project-groups').querySelector('button[data-role="knowledge-init"]');
+    const init = $('projects-table').querySelector('button[data-role="knowledge-init"]');
     init.click();
     assert.equal(requests.length, 0, 'no request before the question is answered');
-    const question = $('project-groups').querySelector('.confirm-row');
+    const question = $('projects-table').querySelector('.confirm-row');
     assert.ok(question, 'a question before replacing the edited words');
     question.querySelector('.keep').click();
     assert.equal(requests.length, 0);
-    $('project-groups').querySelector('button[data-role="knowledge-init"]').click();
-    $('project-groups').querySelector('.confirm-row [data-role="confirm"]').click();
+    $('projects-table').querySelector('button[data-role="knowledge-init"]').click();
+    $('projects-table').querySelector('.confirm-row [data-role="confirm"]').click();
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(requests.length, 1);
     assert.equal(requests[0][0], 'POST');

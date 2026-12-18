@@ -91,6 +91,7 @@ import {
   requestLabel,
   parseSideChatCommand,
   projectRow,
+  projectTableRows,
   projectDisplayName,
   projectsOnNode,
   projectHash,
@@ -272,6 +273,8 @@ const state = {
   knowledgeBusy: new Set(),
   /** The group whose Re-initialize waits to be confirmed, and what the last request said, by key. */
   knowledgeConfirm: null,
+  /** The group whose profile is open under its row in Project management. */
+  knowledgeOpen: null,
   knowledgeResult: null,
   knowledgeComposing: false,
   knowledgePending: false,
@@ -1842,6 +1845,7 @@ function watchTableFit(table) {
 const scheduleSessionLayout = watchTableFit($('sessions'));
 const scheduleNodeLayout = watchTableFit($('manage-nodes'));
 const scheduleUserLayout = watchTableFit($('users'));
+const scheduleProjectLayout = watchTableFit($('projects-table'));
 
 /** The columns a row spanning the whole table needs, without those the table hides. */
 function columnCount(table) {
@@ -2040,13 +2044,16 @@ function refreshAges() {
     }
   }
   let widened = false;
+  let projectsWidened = false;
   for (const cell of document.querySelectorAll('.sessions td.active[data-at], .session-age[data-at], .todo-age[data-at]')) {
     const text = formatAgo(now - Number(cell.dataset.at));
     if (cell.textContent === text) continue;
     cell.textContent = text;
     widened ||= $('sessions').contains(cell);
+    projectsWidened ||= $('projects-table').contains(cell);
   }
   if (widened) scheduleSessionLayout();
+  if (projectsWidened) scheduleProjectLayout();
 }
 
 /** Kill asks once more, in the row itself: what ends, and a way back. */
@@ -2309,13 +2316,10 @@ function renderProjectDirectories() {
   const info = addProjectInfo.state;
   const listing = browse.loading ? null : browse.listing;
   const allowed = info.node === browse.node && info.project_add;
-  $('project-cwd').value = browse.selected?.path ?? '';
-  $('project-cwd').disabled = !browse.node;
   $('project-node').disabled = state.projectSaving;
   $('project-cancel').disabled = state.projectSaving;
-  const picker = $('project-directory-picker');
-  picker.hidden = !browse.node || !allowed;
-  if (!browse.selected) picker.open = true;
+  // A Leader's folders show as soon as it is chosen; the path box names the one to add.
+  $('project-directory-controls').hidden = !browse.node || !allowed;
   $('project-directory-controls').disabled = !allowed || state.projectSaving;
   const path = $('project-directory-path');
   if (listing && listing !== renderedProjectListing) path.value = listing.path;
@@ -2325,7 +2329,6 @@ function renderProjectDirectories() {
   path.disabled = browse.loading;
   for (const id of ['project-directory-go', 'project-directory-home', 'project-directory-refresh']) $(id).disabled = browse.loading;
   $('project-directory-up').disabled = browse.loading || !listing?.parent;
-  $('project-directory-use').disabled = !listing || state.projectSaving;
   clear($('project-directory-list'));
   for (const entry of listing?.directories ?? []) {
     const button = el('button', { type: 'button', title: entry.path }, el('span', {}, entry.name));
@@ -2341,8 +2344,25 @@ function renderProjectDirectories() {
     setResult(result, 'error', errorText(error.status, error.body));
   } else if (browse.node && !allowed) setResult(result, 'error', t(missingFeatureKey(state.nodes, browse.node, 'web.projects.addUnsupported')));
   else setResult(result, '', '');
-  $('project-save').disabled = state.projectSaving || !allowed || browse.loading || !browse.selected || picker.open || !nodeOnline(browse.node);
+  renderProjectSave();
   renderDirectoryCreate();
+}
+
+/**
+ * The folder to add is the one listed, and only while the path box still names it: a
+ * path typed but not yet opened is not added.
+ */
+function projectFolder() {
+  const browse = directories.state;
+  const listing = browse.loading ? null : browse.listing;
+  const info = addProjectInfo.state;
+  const ready = !!listing && listing.node === browse.node && info.node === browse.node && info.project_add
+    && $('project-directory-path').value === listing.path && nodeOnline(browse.node);
+  return ready ? listing : null;
+}
+
+function renderProjectSave() {
+  $('project-save').disabled = state.projectSaving || !projectFolder();
 }
 
 /** The New folder controls alone, so typing a name does not rebuild the folder list. */
@@ -2428,15 +2448,7 @@ async function createProjectDirectory() {
   $('project-directory-name').value = '';
   setResult($('project-directory-create-result'), 'info', t(status === 201 ? 'web.directory.created' : 'web.directory.exists', { path: body.path }));
   await directories.browse(body.path);
-  if (request === directoryCreateRequest && directories.state.listing?.path === body.path) $('project-directory-use').focus();
-}
-
-function chooseDirectory() {
-  if (directories.choose()) {
-    $('project-directory-picker').open = false;
-    renderProjectDirectories();
-    $('project-save').focus();
-  }
+  if (request === directoryCreateRequest && directories.state.listing?.path === body.path) $('project-save').focus();
 }
 
 function cancelAddProject() {
@@ -2451,8 +2463,9 @@ function cancelAddProject() {
 
 async function saveProject(event) {
   event.preventDefault();
+  if (state.projectSaving || !projectFolder() || !directories.choose()) return;
   const selected = directories.state.selected;
-  if (state.projectSaving || !selected || selected.node !== $('project-node').value || $('project-directory-picker').open || !nodeOnline(selected.node)) return;
+  if (selected.node !== $('project-node').value) return;
   state.projectSaving = true;
   renderProjectDirectories();
   setResult($('project-add-result'), 'info', t('web.projects.adding'));
@@ -4483,143 +4496,168 @@ function renderProjects() {
     state.knowledgePending = true;
     return;
   }
-  const root = $('project-groups');
-  const editorFocus = root.contains(document.activeElement) && document.activeElement.dataset.role === 'knowledge-text'
-    ? { start: document.activeElement.selectionStart, end: document.activeElement.selectionEnd } : null;
+  const table = $('projects-table');
+  const body = table.tBodies[0];
   const active = document.activeElement;
-  const focused = root.contains(active) ? { key: active.closest('tr[data-key]')?.dataset.key, role: active.dataset.role } : null;
-  clear(root);
+  const editorFocus = body.contains(active) && active.dataset.role === 'knowledge-text'
+    ? { start: active.selectionStart, end: active.selectionEnd } : null;
+  const focused = body.contains(active) ? { key: active.closest('tr[data-key]')?.dataset.key, role: active.dataset.role, node: active.dataset.node } : null;
+  clear(body);
   const overview = state.overview;
-  const groups = overview?.groups ?? [];
-  if (state.confirmProject && !groups.some((group) => group.projects.some((member) =>
+  const rows = projectTableRows(overview, state.nodes.map((node) => node.name));
+  if (state.confirmProject && !rows.some((row) => row.members.some((member) =>
     projectKey(member) === projectKey(state.confirmProject) && canRemoveProject(member)))) state.confirmProject = null;
-  $('projects-empty').hidden = overview === null || groups.length > 0 || (overview.unfiled ?? []).length > 0;
-  const now = Date.now() + state.skew;
+  $('projects-empty').hidden = overview === null || rows.length > 0;
+  table.hidden = rows.length === 0;
+  // A column that says the same on every row earns no room.
+  table.classList.toggle('one-node', state.nodes.length <= 1 && new Set(rows.flatMap((row) => row.nodes)).size <= 1);
+  const notes = $('project-notes');
+  clear(notes);
   for (const failure of overview?.errors ?? []) {
-    root.append(
-      el(
-        'p',
-        { class: 'note warn' },
-        failure.error === 'offline' ? t('web.projects.offline', { node: failure.node }) : t('web.projects.notCurrent', { node: failure.node, error: failure.error }),
-      ),
-    );
+    notes.append(el('p', { class: 'note warn' }, failure.error === 'offline'
+      ? t('web.projects.offline', { node: failure.node })
+      : t('web.projects.notCurrent', { node: failure.node, error: failure.error })));
   }
-  for (const group of groups) root.append(projectCard(group, now));
-  for (const entry of overview?.unfiled ?? []) {
-    root.append(
-      el(
-        'article',
-        { class: 'group unfiled' },
-        el('div', { class: 'group-head' }, el('h3', {}, t('web.projects.elsewhere', { node: entry.node })), chips(entry.sessions)),
-      ),
-    );
-  }
+  const now = Date.now() + state.skew;
+  const columns = columnCount(table);
+  for (const row of rows) body.append(...projectTableRow(table, row, now, columns));
   const outcome = state.projectRemoval;
   setResult($('project-remove-result'), !outcome || outcome.status === null ? 'info' : outcome.status === 204 ? 'ok' : 'error', outcome ? projectRemovalText(outcome) : '');
   if (editorFocus) {
-    const field = root.querySelector('[data-role="knowledge-text"]');
+    const field = body.querySelector('[data-role="knowledge-text"]');
     field?.focus();
     field?.setSelectionRange?.(editorFocus.start, editorFocus.end);
   } else if (focused?.key) {
-    const rows = [...root.querySelectorAll('tr[data-key]')].filter((row) => row.dataset.key === focused.key);
-    const controls = rows.flatMap((row) => [...row.querySelectorAll('button:not(:disabled)')]);
-    (controls.find((button) => button.dataset.role === focused.role) ?? controls[0] ?? $('projects-refresh')).focus();
+    // A Leader's name is letters, digits, dots, dashes and underscores; it needs no escaping.
+    const exact = focused.node ? `[data-role="${focused.role}"][data-node="${focused.node}"]` : `[data-role="${focused.role}"]`;
+    (rowControl(table, focused.key, exact) ?? $('projects-refresh')).focus();
   }
+  scheduleProjectLayout();
 }
 
-function projectCard(group, now) {
-  const rows = group.projects.map((member) => {
-    const row = projectRow(member, now);
-    const key = projectKey(member);
-    const busy = state.removingProjects.has(key);
-    const reason = !nodeOnline(member.node) ? t('web.projects.removeOffline')
-      : member.project_remove !== true ? t(missingFeatureKey(state.nodes, member.node, 'web.projects.removeUnsupported')) : '';
-    const asking = state.confirmProject && projectKey(state.confirmProject) === key;
-    const tr = el(
-      'tr',
-      { class: [row.online ? '' : 'stale', asking ? 'confirming' : ''].filter(Boolean).join(' '), 'data-key': key },
-      el('td', { class: 'session' }, el('span', { class: 'label', title: `${row.name}\n${row.cwd}` }, row.name), row.note ? el('span', { class: 'last', title: row.note }, row.note) : null,
-        // Why it cannot be deleted, beside its name rather than widening the pinned actions.
-        reason ? el('span', { class: 'last' }, reason) : null),
-      el('td', { class: 'node' }, el('span', { class: `dot inline ${row.online ? 'online' : ''}` }), row.node),
-      el('td', { class: 'branch' }, row.branch),
-      el('td', { class: 'cwd', title: row.cwd }, el('span', {}, row.cwd)),
-      el('td', { class: 'row-actions' },
-        el('button', {
-          type: 'button', class: 'danger', 'data-role': 'remove-project', disabled: busy || !canRemoveProject(member),
-          'aria-label': t('web.projects.removeLabel', { node: member.node, project: row.name, path: member.cwd }),
-          title: reason || undefined, on: { click: () => askRemoveProject(member) },
-        }, t(busy ? 'web.projects.removing' : 'web.projects.remove')),
-      ),
-    );
-    if (!asking) return [tr];
-    const confirm = confirmation(5,
-      t('web.projects.confirmRemove', { node: member.node, project: row.name, path: member.cwd }),
-      t('web.projects.remove'), () => settleProject(member), () => settleProject(null));
-    confirm.dataset.key = key;
-    return [tr, confirm];
+/**
+ * One row of Project management, then what it has opened under it: a question, its
+ * folded actions, or its profile. A Repository on several Leaders lists each Leader's
+ * line in the Leader, Branch and Directory cells, and offers a Delete for each.
+ */
+function projectTableRow(table, row, now, columns) {
+  const live = row.nodes.some((node) => nodeOnline(node));
+  const leaders = el('td', { class: 'node' }, row.nodes.map((node) => el('span', { class: 'line' }, el('span', { class: `dot inline ${nodeOnline(node) ? 'online' : ''}` }), node)));
+  if (row.kind === 'elsewhere') {
+    return [el('tr', { class: live ? '' : 'stale', 'data-key': row.key },
+      el('td', { class: 'project-name' }, el('span', { class: 'label' }, t('web.projects.elsewhere'))),
+      leaders, el('td', { class: 'interns' }, chips(row.entry.sessions)),
+      ...['active', 'knowledge', 'repository', 'branch', 'cwd', 'row-actions'].map((name) => el('td', { class: name })))];
+  }
+  const { group, members } = row;
+  const key = knowledgeKey(group);
+  const entry = group.knowledge;
+  const lines = members.map((member) => projectRow(member, now));
+  const online = members.find((member) => nodeOnline(member.node)) ?? null;
+  const busy = state.knowledgeBusy.has(key) || entry?.state === 'running';
+  const removing = state.confirmProject ? members.find((member) => projectKey(member) === projectKey(state.confirmProject)) ?? null : null;
+  const reinitializing = !removing && state.knowledgeConfirm === key && online !== null;
+  // Each place that shows the actions gets its own buttons: the row, and the ⋯ row under it.
+  const buttons = () => members.length === 0 ? [] : [
+    el('button', {
+      type: 'button', 'data-role': 'knowledge-init', disabled: busy || !online,
+      title: online ? undefined : t('web.projects.knowledgeOffline'), on: { click: () => askInitialize(group, online) },
+    }, t(entry?.text ? 'web.projects.reinitialize' : 'web.projects.initialize')),
+    el('button', {
+      type: 'button', 'data-role': 'knowledge-edit', disabled: state.knowledgeEdit?.key === key, on: { click: () => editKnowledge(group, members[0]) },
+    }, t('web.projects.editKnowledge')),
+    ...members.map((member) => removeProjectButton(member, members.length > 1)),
+  ];
+  const inline = buttons();
+  const asking = removing !== null || reinitializing;
+  const unfolded = inline.length > 1 && actionsOpen(table, row.key) && !asking;
+  const opened = state.knowledgeEdit?.key === key || (state.knowledgeOpen === key && (!!entry?.text || entry?.state === 'failed'));
+  // Why a registration cannot be deleted, beside the name rather than widening the pinned actions.
+  const reasons = members.flatMap((member) => {
+    const reason = removeProjectReason(member);
+    return reason ? [members.length > 1 ? `${member.node} · ${reason}` : reason] : [];
   });
-  const show = group.repository
-    ? el(
-        'button',
-        {
-          type: 'button',
-          class: 'ghost',
-          on: {
-            click: () => {
-              // A Repository spans Nodes; one Node picked in the sidebar would hide the rest.
-              selectNode(null);
-              state.repository = group.repository;
-              showOverview();
-              renderAll();
-              $('sessions-title').scrollIntoView({ block: 'start' });
-            },
-          },
-        },
-        t('web.projects.showSessions'),
-      )
-    : null;
-  const knowledge = knowledgeParts(group);
-  return el(
-    'article',
-    { class: 'group' },
-    // One line over its table: the name, where it comes from, its Sessions, and the way to them.
-    el(
-      'div',
-      { class: 'group-head' },
-      el('h3', {}, group.name),
-      el('code', { class: group.repository ? 'repository' : 'repository none' }, group.repository ?? t('web.projects.noRepository')),
-      chips(group.sessions),
-      el('span', { class: 'spacer' }),
-      ...knowledge.head,
-      show,
-    ),
-    ...knowledge.body,
-    rows.length === 0
-      ? el('p', { class: 'aside' }, t('web.projects.onlySessions'))
-      : el('div', { class: 'table-wrap' }, el(
-          'table',
-          { class: 'sessions members' },
-          el(
-            'thead',
-            {},
-            el(
-              'tr',
-              {},
-              el('th', {}, t('web.newTask.project')),
-              el('th', { class: 'node' }, t('web.sessions.node')),
-              el('th', {}, t('web.projects.branch')),
-              el('th', {}, t('web.sessions.directory')),
-              el('th', { class: 'row-actions' }, t('web.sessions.actions')),
-            ),
-          ),
-          el(
-            'tbody',
-            {},
-            rows.flat(),
-          ),
-        )),
+  const tr = el(
+    'tr',
+    { class: [live ? '' : 'stale', asking ? 'confirming' : unfolded ? 'unfolded' : opened ? 'opened' : ''].filter(Boolean).join(' '), 'data-key': row.key },
+    el('td', { class: 'project-name' },
+      projectOpener(row),
+      lines.filter((line) => line.note).map((line) => el('span', { class: 'last', title: line.note }, members.length > 1 ? `${line.node} · ${line.note}` : line.note)),
+      members.length === 0 ? el('span', { class: 'last' }, t('web.projects.notProject')) : null,
+      reasons.map((reason) => el('span', { class: 'last' }, reason)),
+      state.knowledgeResult?.key === key ? el('span', { class: 'last error', role: 'status' }, state.knowledgeResult.text) : null),
+    leaders,
+    el('td', { class: 'interns' }, chips(group.sessions)),
+    el('td', { class: 'active' }, Number.isFinite(group.last_activity_at) ? el('time', {
+      class: 'session-age', 'data-at': String(group.last_activity_at), datetime: new Date(group.last_activity_at).toISOString(), title: timeOf(group.last_activity_at),
+    }, formatAgo(now - group.last_activity_at)) : null),
+    el('td', { class: 'knowledge' }, members.length > 0 ? knowledgeState(key, entry) : null),
+    el('td', { class: 'repository' }, group.repository ?? ''),
+    el('td', { class: 'branch' }, lines.map((line) => el('span', { class: 'line' }, line.branch))),
+    el('td', { class: 'cwd' }, lines.map((line) => el('span', { class: 'line', title: line.cwd }, line.cwd))),
+    el('td', { class: 'row-actions' }, inline, inline.length > 1 ? moreButton(table, row.key, renderProjects) : null),
   );
+  const out = [tr];
+  if (removing) {
+    const question = confirmation(columns,
+      t('web.projects.confirmRemove', { node: removing.node, project: projectDisplayName(removing.name, removing.cwd), path: removing.cwd }),
+      t('web.projects.remove'), () => settleProject(removing), () => settleProject(null));
+    question.dataset.key = row.key;
+    out.push(question);
+  } else if (reinitializing) {
+    const question = confirmation(columns, t('web.projects.confirmReinitialize'), t('web.projects.reinitialize'),
+      () => { state.knowledgeConfirm = null; void initializeKnowledge(group, online); },
+      () => { state.knowledgeConfirm = null; renderProjects(); rowControl(table, row.key, '[data-role="knowledge-init"]')?.focus(); });
+    question.dataset.key = row.key;
+    out.push(question);
+  } else if (unfolded) out.push(actionsRow(table, row.key, columns, buttons(), renderProjects));
+  if (opened) out.push(knowledgeRow(row.key, key, entry, columns));
+  return out;
+}
+
+/**
+ * A row's name is the way to the interns it counts: a Project's own view, or, for a
+ * Repository, which spans Leaders and has no address of its own, the interns filtered by it.
+ */
+function projectOpener(row) {
+  // Long names wrap after `_`, `-` or `.`, not inside a word.
+  const name = row.name.split(/(?<=[_.-])/).flatMap((part, index) => index === 0 ? [part] : [el('wbr'), part]);
+  const lone = row.members[0];
+  if (!row.group.repository && lone) {
+    return el('a', {
+      class: 'label', href: projectHash(lone.node, lone.name), title: lone.cwd, 'data-role': 'open',
+      on: { click: inPlace(() => openProject(lone.node, lone.name)) },
+    }, name);
+  }
+  return el('button', {
+    type: 'button', class: 'label', title: row.group.repository, 'data-role': 'open',
+    on: { click: () => showRepository(row.group.repository) },
+  }, name);
+}
+
+function showRepository(repository) {
+  // One Leader picked in the sidebar would hide the rest of a Repository's interns.
+  selectNode(null);
+  state.repository = repository;
+  showOverview();
+  renderAll();
+  $('sessions-title').scrollIntoView({ block: 'start' });
+}
+
+function removeProjectReason(member) {
+  return !nodeOnline(member.node) ? t('web.projects.removeOffline')
+    : member.project_remove !== true ? t(missingFeatureKey(state.nodes, member.node, 'web.projects.removeUnsupported')) : '';
+}
+
+/** Delete for one Leader's registration; on a Repository's row, it names that Leader. */
+function removeProjectButton(member, several) {
+  const busy = state.removingProjects.has(projectKey(member));
+  const reason = removeProjectReason(member);
+  return el('button', {
+    type: 'button', class: 'danger', 'data-role': 'remove-project', 'data-node': member.node, 'data-project': member.name, disabled: busy || !canRemoveProject(member),
+    'aria-label': t('web.projects.removeLabel', { node: member.node, project: projectDisplayName(member.name, member.cwd), path: member.cwd }),
+    title: reason || undefined, on: { click: () => askRemoveProject(member) },
+  }, t(busy ? 'web.projects.removing' : several ? 'web.projects.removeFrom' : 'web.projects.remove', { node: member.node }));
 }
 
 function projectKey(member) {
@@ -4636,53 +4674,42 @@ function knowledgeKey(group) {
 
 const knowledgePath = (member) => `/api/v1/nodes/${enc(member.node)}/projects/${enc(member.name)}/knowledge`;
 
-function knowledgeParts(group) {
-  const key = knowledgeKey(group);
-  const entry = group.knowledge;
-  const anyone = group.projects[0];
-  if (!anyone) return { head: [], body: [] };
-  const online = group.projects.find((member) => nodeOnline(member.node)) ?? null;
-  const running = entry?.state === 'running';
-  const busy = state.knowledgeBusy.has(key) || running;
-  const label = running ? 'web.projects.knowledgeRunning' : entry?.state === 'failed' ? 'web.projects.knowledgeFailed'
-    : entry?.text ? (entry.edited_at ? 'web.projects.knowledgeEdited' : 'web.projects.knowledgeReady') : 'web.projects.knowledgeNone';
-  const head = [
-    el('span', { class: `chip ${entry?.state === 'failed' ? 'error' : running ? 'busy' : ''}` }, t(label)),
-    el('button', {
-      type: 'button', class: 'ghost', 'data-role': 'knowledge-init', disabled: busy || !online,
-      title: online ? undefined : t('web.projects.knowledgeOffline'), on: { click: () => askInitialize(group, online) },
-    }, t(entry?.text ? 'web.projects.reinitialize' : 'web.projects.initialize')),
-    el('button', { type: 'button', class: 'ghost', 'data-role': 'knowledge-edit', disabled: state.knowledgeEdit?.key === key, on: { click: () => editKnowledge(group, anyone) } }, t('web.projects.editKnowledge')),
-  ];
-  const body = [];
-  if (state.knowledgeEdit?.key === key) {
-    const draft = state.knowledgeEdit;
-    body.push(el('form', { class: 'knowledge-edit', on: { submit: (event) => void saveKnowledge(event) } },
-      el('textarea', {
-        'data-role': 'knowledge-text', 'data-enter': 'newline', rows: 12, maxLength: 20000, value: draft.text, 'aria-label': t('web.projects.knowledge'),
-        on: {
-          input: (event) => { draft.text = event.target.value; },
-          compositionstart: () => { state.knowledgeComposing = true; },
-          compositionend: () => {
-            state.knowledgeComposing = false;
-            if (state.knowledgePending) { state.knowledgePending = false; renderProjects(); }
-          },
+/** The profile's state in its cell, blank when there is none; words or a failure open under the row. */
+function knowledgeState(key, entry) {
+  if (!entry || (entry.state !== 'running' && entry.state !== 'failed' && !entry.text)) return null;
+  const label = entry.state === 'running' ? 'web.projects.knowledgeRunning' : entry.state === 'failed' ? 'web.projects.knowledgeFailed'
+    : entry.edited_at ? 'web.projects.knowledgeEdited' : 'web.projects.knowledgeReady';
+  const tone = entry.state === 'failed' ? 'error' : entry.state === 'running' ? 'busy' : '';
+  if (entry.state === 'running' && !entry.text) return el('span', { class: `knowledge-state ${tone}` }, t(label));
+  const open = state.knowledgeOpen === key;
+  return el('button', {
+    type: 'button', class: `ghost knowledge-state ${tone}`, 'data-role': 'knowledge-open', 'aria-expanded': String(open),
+    on: { click: () => { state.knowledgeOpen = open ? null : key; renderProjects(); } },
+  }, t(label));
+}
+
+/** Under its row: the profile, or the box to edit it, and why an initialization failed. */
+function knowledgeRow(rowKey, key, entry, columns) {
+  const draft = state.knowledgeEdit?.key === key ? state.knowledgeEdit : null;
+  const failure = entry?.state === 'failed' && entry.error
+    ? el('p', { class: 'result error' }, t('web.projects.knowledgeFailedError', { error: entry.error })) : null;
+  const words = draft ? el('form', { class: 'knowledge-edit', on: { submit: (event) => void saveKnowledge(event) } },
+    el('textarea', {
+      'data-role': 'knowledge-text', 'data-enter': 'newline', rows: 12, maxLength: 20000, value: draft.text, 'aria-label': t('web.projects.knowledge'),
+      on: {
+        input: (event) => { draft.text = event.target.value; },
+        compositionstart: () => { state.knowledgeComposing = true; },
+        compositionend: () => {
+          state.knowledgeComposing = false;
+          if (state.knowledgePending) { state.knowledgePending = false; renderProjects(); }
         },
-      }),
-      el('div', { class: 'actions' },
-        el('button', { type: 'submit', class: 'primary', disabled: state.knowledgeBusy.has(key) }, t('web.projects.saveKnowledge')),
-        el('button', { type: 'button', class: 'ghost', on: { click: () => { state.knowledgeEdit = null; renderProjects(); } } }, t('web.projects.cancelAdd')))));
-  } else if (entry?.text) {
-    body.push(el('details', { class: 'knowledge' }, el('summary', {}, t('web.projects.knowledge')), el('pre', { class: 'knowledge-text' }, entry.text)));
-  }
-  if (entry?.state === 'failed' && entry.error) body.push(el('p', { class: 'result error' }, t('web.projects.knowledgeFailedError', { error: entry.error })));
-  if (state.knowledgeConfirm === key && online) {
-    body.push(confirmation(null, t('web.projects.confirmReinitialize'), t('web.projects.reinitialize'),
-      () => { state.knowledgeConfirm = null; void initializeKnowledge(group, online); },
-      () => { state.knowledgeConfirm = null; renderProjects(); }));
-  }
-  if (state.knowledgeResult?.key === key) body.push(el('p', { class: 'result error', role: 'status' }, state.knowledgeResult.text));
-  return { head, body };
+      },
+    }),
+    el('div', { class: 'actions' },
+      el('button', { type: 'submit', class: 'primary', 'data-role': 'knowledge-save', disabled: state.knowledgeBusy.has(key) }, t('web.projects.saveKnowledge')),
+      el('button', { type: 'button', class: 'ghost', 'data-role': 'knowledge-cancel', on: { click: () => { state.knowledgeEdit = null; renderProjects(); } } }, t('web.projects.cancelAdd'))))
+    : entry?.text ? el('pre', { class: 'knowledge-text' }, entry.text) : null;
+  return el('tr', { class: 'detail-row', 'data-key': rowKey }, el('td', { colSpan: columns }, el('div', { class: 'row-detail knowledge' }, failure, words)));
 }
 
 function askInitialize(group, member) {
@@ -4708,10 +4735,14 @@ async function initializeKnowledge(group, member) {
 }
 
 function editKnowledge(group, member) {
-  state.knowledgeEdit = { key: knowledgeKey(group), node: member.node, project: member.name, text: group.knowledge?.text ?? '' };
+  const key = knowledgeKey(group);
+  state.knowledgeEdit = { key, node: member.node, project: member.name, text: group.knowledge?.text ?? '' };
   state.knowledgeResult = null;
+  // The editor opens under its row in place of the folded actions; once saved, the words stay open there.
+  state.knowledgeOpen = key;
+  state.openActions = null;
   renderProjects();
-  $('project-groups').querySelector('[data-role="knowledge-text"]')?.focus();
+  $('projects-table').querySelector('[data-role="knowledge-text"]')?.focus();
 }
 
 async function saveKnowledge(event) {
@@ -4738,7 +4769,7 @@ function askRemoveProject(member) {
   if (!canRemoveProject(member)) return;
   state.confirmProject = member;
   renderProjects();
-  $('project-groups').querySelector('.confirm-row .keep')?.focus();
+  $('projects-table').querySelector('.confirm-row .keep')?.focus();
   setTimeout(() => {
     if (state.confirmProject === member) settleProject(null);
   }, 15_000);
@@ -4747,8 +4778,19 @@ function askRemoveProject(member) {
 function settleProject(member) {
   const asked = state.confirmProject;
   state.confirmProject = null;
-  if (member && asked && projectKey(member) === projectKey(asked)) void removeProject(member);
-  else renderProjects();
+  if (member && asked && projectKey(member) === projectKey(asked)) {
+    void removeProject(member);
+    return;
+  }
+  const table = $('projects-table');
+  // Focus returns only from the question itself; a question that lapses leaves it where it is.
+  const answered = table.contains(document.activeElement);
+  renderProjects();
+  if (!asked || !answered) return;
+  // Kept: back to its Delete, which on a Repository's row is one of several.
+  const row = [...table.querySelectorAll('[data-role="remove-project"]')]
+    .find((button) => button.dataset.node === asked.node && button.dataset.project === asked.name)?.closest('tr[data-key]');
+  if (row) rowControl(table, row.dataset.key, `[data-role="remove-project"][data-node="${asked.node}"]`)?.focus();
 }
 
 async function removeProject(member) {
@@ -5995,7 +6037,6 @@ $('projects-add').addEventListener('click', () => openAddProject());
 $('project-node').addEventListener('change', loadProjectNode);
 $('add-project').addEventListener('submit', (event) => void saveProject(event));
 $('project-cancel').addEventListener('click', cancelAddProject);
-$('project-directory-picker').addEventListener('toggle', renderProjectDirectories);
 $('project-directory-go').addEventListener('click', () => void directories.browse($('project-directory-path').value));
 $('project-directory-path').addEventListener('keydown', (event) => {
   if (enterPressed(event)) {
@@ -6009,7 +6050,7 @@ $('project-directory-up').addEventListener('click', () => {
   if (parent) void directories.browse(parent);
 });
 $('project-directory-refresh').addEventListener('click', () => void directories.browse($('project-directory-path').value || null));
-$('project-directory-use').addEventListener('click', chooseDirectory);
+$('project-directory-path').addEventListener('input', renderProjectSave);
 $('project-directory-new').addEventListener('click', openDirectoryCreate);
 $('project-directory-name').addEventListener('input', renderDirectoryCreate);
 $('project-directory-name').addEventListener('keydown', directoryNameKey);

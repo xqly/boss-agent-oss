@@ -735,10 +735,8 @@ fieldset > p { margin-bottom: 4px; }
 .project-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .project-path { margin: 0; overflow-wrap: anywhere; font: 13px var(--mono); }
 
-.directory-field { display: grid; gap: 6px; min-width: 0; }
-.directory-field > input { font-family: var(--mono); font-size: var(--field-font-size); }
-.directory-field summary { width: fit-content; cursor: pointer; color: var(--live); font-size: 13px; padding: 6px 0; }
-.directory-browser { display: grid; gap: 10px; margin: 6px 0 0; padding: 12px; min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--sunken); }
+.directory-browser { display: grid; gap: 10px; margin: 0; padding: 12px; min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--sunken); }
+.directory-browser > label { font-size: 13px; font-weight: 500; }
 .directory-path { display: flex; gap: 8px; min-width: 0; }
 .directory-path input { min-width: 0; font: var(--field-font-size) var(--mono); }
 .directory-path button { flex: none; }
@@ -801,10 +799,10 @@ fieldset > p { margin-bottom: 4px; }
 .sessions { width: 100%; border-collapse: separate; border-spacing: 0; }
 .sessions th, .sessions td { text-align: left; padding: 10px 16px; border-bottom: 1px solid var(--line); vertical-align: middle; white-space: nowrap; background: var(--panel); }
 .sessions tbody tr:last-child td { border-bottom: 0; }
-.sessions tbody tr:not(.confirm-row, .actions-row):hover td { background: color-mix(in srgb, var(--sunken) 60%, var(--panel)); }
+.sessions tbody tr:not(.confirm-row, .actions-row, .detail-row):hover td { background: color-mix(in srgb, var(--sunken) 60%, var(--panel)); }
 .sessions th { padding-block: 8px; font-size: 12px; font-weight: 500; color: var(--muted); }
 /* Pinned: opaque, with a hairline where the scrolled columns pass under them. */
-.sessions tr:not(.confirm-row, .actions-row) > :first-child { position: sticky; left: 0; z-index: 1; box-shadow: inset -1px 0 0 var(--line); }
+.sessions tr:not(.confirm-row, .actions-row, .detail-row) > :first-child { position: sticky; left: 0; z-index: 1; box-shadow: inset -1px 0 0 var(--line); }
 .sessions :is(th, td).row-actions { position: sticky; right: 0; z-index: 1; box-shadow: inset 1px 0 0 var(--line); text-align: right; }
 .sessions td:is(.session, .project, .cwd, .active) { font: 12.5px var(--mono); font-variant-numeric: tabular-nums; }
 .sessions td:is(.active, .origin, .agent) { color: var(--muted); }
@@ -844,8 +842,8 @@ td.origin .origin-note { display: block; margin-top: 1px; }
 .sessions.compact-actions td.row-actions > .row-more { display: inline-flex; }
 .sessions:not(.compact-actions) tr.actions-row { display: none; }
 .sessions:not(.compact-actions) tr.unfolded td { border-bottom: 1px solid var(--line); }
-.sessions tr:is(.confirming, .unfolded) td { border-bottom: 0; }
-.sessions tr:is(.confirm-row, .actions-row) td { white-space: normal; background: var(--sunken); }
+.sessions tr:is(.confirming, .unfolded, .opened) td { border-bottom: 0; }
+.sessions tr:is(.confirm-row, .actions-row, .detail-row) td { white-space: normal; background: var(--sunken); }
 /* What a row opened stays in the visible part of the table as it scrolls. */
 .row-detail { position: sticky; left: 16px; width: max-content; max-width: calc(100cqw - 32px); }
 .row-detail > p { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -1441,7 +1439,10 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
 @media (min-width: 761px) {
   :is(#add-node, #add-user) { width: fit-content; max-width: 100%; grid-template-columns: minmax(12rem, 20rem) auto; }
 }
-#add-project { max-width: 64rem; }
+/* Add project is one column: the Leader, then its folders under the path to add. */
+#add-project { max-width: 48rem; grid-template-columns: minmax(0, 1fr); }
+#add-project > label:first-child { max-width: 24rem; }
+.new-task label.checkbox-field { display: flex; font-weight: 400; }
 .view > .aside { margin-bottom: 16px; }
 .view .table-wrap, .admin .table-wrap { margin-top: 16px; }
 .view h3 { font-size: 15px; font-weight: 600; }
@@ -1471,21 +1472,40 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
 .chip.busy { --sc: var(--hue-blue); --sc-ink: var(--live); }
 .chip.error { --sc: var(--hue-red); --sc-ink: var(--error); }
 
-/* A Repository across Nodes: one line, its Nodes' Projects in a table under it. */
+/* Headed groups of a view, each over its own table (Notifications). */
 .groups { display: grid; gap: 20px; margin-top: 16px; }
 .group { display: grid; min-width: 0; gap: 8px; }
 .group h3 { margin: 0; font-size: 15px; font-weight: 600; }
 .group-head { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; row-gap: 4px; min-height: var(--control-size); }
-.group-head .spacer { flex: 1; }
-.group .repository { font: 12.5px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
-.group .repository.none { font-family: var(--sans); font-style: italic; }
-.group.unfiled .group-head { padding: 4px 12px; border: 1px dashed var(--line-strong); border-radius: var(--radius-lg); }
-.members { margin: 0; }
-.group > .table-wrap { margin-top: 0; }
-.members th, .members td { padding: 6px 10px; }
-.members tr.stale td { color: var(--muted); }
-.members td.branch { font: 12.5px var(--mono); }
-.members .confirm-row p { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Project management: one row per Repository or Project. A Repository on several
+   Leaders lists each Leader's line, one under another, in its Leader, Branch and
+   Directory cells. */
+#project-notes:not(:empty) { margin-top: 16px; }
+#project-notes .note { margin: 0 0 4px; }
+.projects td.project-name { white-space: normal; min-width: min(10rem, 36cqw); }
+.projects td.project-name .label {
+  font: 500 14px/1.45 var(--sans); color: inherit; text-decoration: none; text-align: left; overflow-wrap: break-word;
+}
+.projects td.project-name button.label { min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; cursor: pointer; }
+.projects td.project-name button.label:hover { text-decoration: underline; text-underline-offset: 2px; }
+.projects td.project-name .last { display: block; margin-top: 1px; font: 12.5px/1.45 var(--sans); color: var(--muted); }
+.projects td.project-name .last.error { color: var(--error); }
+.projects td .line { display: block; }
+.projects td .line + .line { margin-top: 2px; }
+.projects td:is(.repository, .branch) { font: 12.5px var(--mono); }
+/* The folder takes the width the other columns leave, down to 14ch; the whole path is on hover. */
+.projects td.cwd { width: 100%; max-width: 0; min-width: 14ch; }
+.projects td.cwd .line { max-width: none; }
+.projects td.repository { color: var(--muted); }
+.projects td.interns { white-space: normal; min-width: 12ch; }
+.projects tr.stale td { color: var(--muted); }
+.projects td.knowledge .knowledge-state { font-size: 13px; }
+.projects td.knowledge button.knowledge-state { min-height: var(--control-size); padding: 6px 10px; }
+.knowledge-state.busy { color: var(--live); }
+.knowledge-state.error { color: var(--error); }
+.row-detail.knowledge { width: calc(100cqw - 32px); display: grid; gap: 8px; }
+.row-detail.knowledge > .result { margin: 0; }
 /* Notifications: a category's name takes the row, its one switch keeps to the end. */
 .notification-categories td.category { width: 100%; }
 
@@ -1677,11 +1697,9 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
   .todo-step .todo-actions { grid-column: 2; }
 }
 
-/* A Project group's knowledge (ADR-0033): folded under its head, edited in place. */
-.group .knowledge { font-size: 13px; }
-.group .knowledge > summary { width: fit-content; cursor: pointer; color: var(--muted); font-weight: 500; }
-.knowledge-text { margin: 8px 0 0; padding: 10px 12px; max-height: 24rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 var(--sans); background: var(--sunken); border-radius: var(--radius-md); }
+/* A Project's profile (ADR-0033): read and edited in a row under its own. */
+.knowledge-text { margin: 0; padding: 10px 12px; max-height: 24rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 var(--sans); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-md); }
 .knowledge-edit { display: grid; gap: 8px; }
 .knowledge-edit textarea { width: 100%; resize: vertical; font-size: var(--field-font-size); }
-.knowledge-edit .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.knowledge-edit .actions { margin: 0; padding-top: 0; border-top: 0; }
 .checkbox-field { display: flex; align-items: center; gap: 8px; font-size: 13px; }

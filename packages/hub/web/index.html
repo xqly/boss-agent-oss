@@ -225,44 +225,37 @@
             <h3 data-i18n="web.projects.add">Add project</h3>
             <form id="add-project" class="new-task">
               <label><span data-i18n="web.newTask.node">Leader</span> <select id="project-node" required></select></label>
-              <div class="directory-field">
-                <label for="project-cwd" data-i18n="web.directory.folder">Working folder</label>
-                <input id="project-cwd" type="text" readonly required placeholder="Choose a folder on this Leader" data-i18n-placeholder="web.directory.choose" />
-                <p id="project-directory-result" class="result" role="status"></p>
-                <details id="project-directory-picker">
-                  <summary data-i18n="web.directory.browse">Browse folders</summary>
-                  <fieldset id="project-directory-controls" class="directory-browser" disabled>
-                    <legend class="visually-hidden" data-i18n="web.directory.browse">Browse folders</legend>
-                    <label for="project-directory-path" data-i18n="web.directory.path">Folder path</label>
-                    <div class="directory-path">
-                      <input id="project-directory-path" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" data-i18n-aria-label="web.directory.path" aria-label="Folder path" />
-                      <button id="project-directory-go" type="button" data-i18n="web.directory.open">Open</button>
-                    </div>
-                    <div class="directory-toolbar">
-                      <button id="project-directory-home" type="button" class="ghost" data-i18n="web.directory.home">Home folder</button>
-                      <button id="project-directory-up" type="button" class="ghost" data-i18n="web.directory.up">Parent folder</button>
-                      <button id="project-directory-refresh" type="button" class="ghost" data-i18n="web.history.refresh">Refresh</button>
-                      <button id="project-directory-new" type="button" class="ghost" aria-controls="project-directory-create" aria-expanded="false" data-i18n="web.directory.new">New folder</button>
-                    </div>
-                    <div id="project-directory-create" class="directory-create" hidden>
-                      <label for="project-directory-name" data-i18n="web.directory.name">New folder name</label>
-                      <div class="directory-path">
-                        <input id="project-directory-name" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" />
-                        <button id="project-directory-create-go" type="button" data-i18n="web.directory.create">Create folder</button>
-                        <button id="project-directory-create-cancel" type="button" class="ghost" data-i18n="web.projects.cancelAdd">Cancel</button>
-                      </div>
-                    </div>
-                    <p id="project-directory-create-unsupported" class="aside" data-i18n="web.directory.createUnsupported" hidden>Update Boss Agent on this Leader to create folders.</p>
-                    <p id="project-directory-create-result" class="result" role="status"></p>
-                    <ul id="project-directory-list" class="directory-list" data-i18n-aria-label="web.directory.children" aria-label="Subfolders"></ul>
-                    <p id="project-directory-empty" class="aside" data-i18n="web.directory.empty" hidden>No subfolders. You can use this folder.</p>
-                    <p id="project-directory-truncated" class="aside" data-i18n="web.directory.truncated" hidden>More folders exist. Enter a path to open one that is not listed.</p>
-                    <button id="project-directory-use" type="button" data-i18n="web.directory.use">Use this folder</button>
-                  </fieldset>
-                </details>
-              </div>
-              <label class="wide checkbox-field"><input id="project-initialize" type="checkbox" /> <span data-i18n="web.projects.initializeOnAdd">Initialize its profile</span></label>
-              <div class="wide project-actions">
+              <p id="project-directory-result" class="result" role="status"></p>
+              <!-- The folder in the path box is the one added; it is the one listed below it. -->
+              <fieldset id="project-directory-controls" class="directory-browser" disabled hidden>
+                <legend class="visually-hidden" data-i18n="web.directory.browse">Browse folders</legend>
+                <label for="project-directory-path" data-i18n="web.directory.folder">Working folder</label>
+                <div class="directory-path">
+                  <input id="project-directory-path" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" />
+                  <button id="project-directory-go" type="button" data-i18n="web.directory.open">Open</button>
+                </div>
+                <div class="directory-toolbar">
+                  <button id="project-directory-home" type="button" class="ghost" data-i18n="web.directory.home">Home folder</button>
+                  <button id="project-directory-up" type="button" class="ghost" data-i18n="web.directory.up">Parent folder</button>
+                  <button id="project-directory-refresh" type="button" class="ghost" data-i18n="web.history.refresh">Refresh</button>
+                  <button id="project-directory-new" type="button" class="ghost" aria-controls="project-directory-create" aria-expanded="false" data-i18n="web.directory.new">New folder</button>
+                </div>
+                <div id="project-directory-create" class="directory-create" hidden>
+                  <label for="project-directory-name" data-i18n="web.directory.name">New folder name</label>
+                  <div class="directory-path">
+                    <input id="project-directory-name" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" />
+                    <button id="project-directory-create-go" type="button" data-i18n="web.directory.create">Create folder</button>
+                    <button id="project-directory-create-cancel" type="button" class="ghost" data-i18n="web.projects.cancelAdd">Cancel</button>
+                  </div>
+                </div>
+                <p id="project-directory-create-unsupported" class="aside" data-i18n="web.directory.createUnsupported" hidden>Update Boss Agent on this Leader to create folders.</p>
+                <p id="project-directory-create-result" class="result" role="status"></p>
+                <ul id="project-directory-list" class="directory-list" data-i18n-aria-label="web.directory.children" aria-label="Subfolders"></ul>
+                <p id="project-directory-empty" class="aside" data-i18n="web.directory.empty" hidden>No subfolders.</p>
+                <p id="project-directory-truncated" class="aside" data-i18n="web.directory.truncated" hidden>More folders exist. Enter a path to open one that is not listed.</p>
+              </fieldset>
+              <label class="checkbox-field"><input id="project-initialize" type="checkbox" /> <span data-i18n="web.projects.initializeOnAdd">Initialize its profile</span></label>
+              <div class="project-actions">
                 <button id="project-save" type="submit" class="primary" data-i18n="web.projects.add" disabled>Add project</button>
                 <button id="project-cancel" type="button" class="ghost" data-i18n="web.projects.cancelAdd">Cancel</button>
               </div>
@@ -272,8 +265,27 @@
           </div>
           <p id="projects-result" class="result" role="status"></p>
           <p id="project-remove-result" class="result" role="status"></p>
+          <div id="project-notes"></div>
           <p id="projects-empty" class="empty" data-i18n="web.projects.empty" hidden>No Projects yet.</p>
-          <div id="project-groups" class="groups"></div>
+          <!-- One row per Repository or Project, and a Leader's interns in neither; drawn by renderProjects. -->
+          <div class="table-wrap">
+            <table id="projects-table" class="sessions projects" hidden>
+              <thead>
+                <tr>
+                  <th data-i18n="web.newTask.project">Project</th>
+                  <th class="node" data-i18n="web.sessions.node">Leader</th>
+                  <th data-i18n="web.sessions.title">Interns</th>
+                  <th data-i18n="web.sessions.lastActivity">Last activity</th>
+                  <th data-i18n="web.projects.knowledge">Profile</th>
+                  <th data-i18n="web.sessions.repository">Repository</th>
+                  <th data-i18n="web.projects.branch">Branch</th>
+                  <th data-i18n="web.sessions.directory">Directory</th>
+                  <th class="row-actions"><span class="visually-hidden" data-i18n="web.sessions.actions">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
         </section>
 
         <!-- The User's own Todos, which belong to no Node or Project (ADR-0026). Its rows are drawn by todos.js. -->
