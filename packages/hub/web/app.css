@@ -235,6 +235,9 @@ input[type=checkbox], input[type=radio] { accent-color: var(--primary); margin: 
   /* Keep room for a 320px side chat and 240px of conversation before widening the workspace. */
   --workspace-open-width: clamp(240px, var(--sidebar-w), min(400px, calc(100vw - 560px)));
   --workspace-track: var(--workspace-open-width);
+  /* Workspace's button, pinned at the top left, its icon over the column of the sidebar's icons. */
+  --workspace-toggle-x: calc(28px - var(--control-size) / 2);
+  --workspace-toggle-end: calc(var(--workspace-toggle-x) + var(--control-size));
   --panel-room: calc((100vw - var(--workspace-track)) / 2);
   --rail: clamp(260px, var(--rail-w), var(--panel-room));
   --side: clamp(320px, var(--side-w), var(--panel-room));
@@ -390,10 +393,27 @@ body.panel-dragging { cursor: col-resize; user-select: none; }
   }
 }
 @media (min-width: 761px) {
-  .app:not(.admin) .workspace-toggle { display: inline-flex; flex: none; }
+  /*
+   * Workspace's button stays put, as grok.com's does: pinned at the window's top left, over the
+   * sidebar's head while Workspace is open and at the start of the bar once it is folded. The
+   * head leaves it room; the bar only what it reaches past the sidebar.
+   */
+  .app:not(.admin) .workspace-toggle {
+    display: inline-flex; position: fixed; z-index: 1;
+    top: calc((var(--bar-h) - var(--control-size)) / 2); left: var(--workspace-toggle-x);
+  }
+  .app:not(.workspace-folded) .workspace-toggle:hover:not(:disabled) { background: var(--sidebar-accent); }
+  .app:not(.admin) .topbar { padding-left: max(24px, calc(var(--workspace-toggle-end) + 12px - var(--workspace-track))); }
   .app.workspace-folded { --workspace-track: var(--panel-edge); }
-  .sidebar { width: var(--workspace-open-width); border-right: 1px solid var(--line); }
-  .app.workspace-folded .sidebar { visibility: hidden; transform: translateX(-100%); }
+  /* The sidebar's edge passes over what it holds, which stays where it is; only the navigation scrolls. */
+  .sidebar { min-width: 0; overflow: clip; border-right: 1px solid var(--line); }
+  .sidebar > * { width: calc(var(--workspace-open-width) - 1px); }
+  .sidebar-head { padding-left: calc(var(--workspace-toggle-end) + 8px); }
+  .sidebar nav {
+    flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+    scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent;
+  }
+  .app.workspace-folded .sidebar { visibility: hidden; }
   .app:not(.admin) .workspace-handle {
     display: block; position: fixed; z-index: 11; top: 0; bottom: 0; left: calc(var(--workspace-track) - 1px); width: 7px;
   }
@@ -1291,8 +1311,9 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
   .login-box { animation: arrive .5s var(--ease) both; }
   /* The panel the Boss just folded away or brought back slides with the work; a drag only follows the pointer. */
   .app.panel-moving, .app.workspace-moving { transition: grid-template-columns .2s var(--ease); }
-  .app.workspace-moving .sidebar { transition: transform .2s var(--ease), visibility .2s; }
+  .app.workspace-moving .sidebar { transition: visibility .2s; }
   .app.workspace-moving .workspace-handle { transition: left .2s var(--ease); }
+  .app.workspace-moving .topbar { transition: padding-left .2s var(--ease); }
   .app:is(.workspace-moving, .panel-moving) :is(#activity, .task-summary, .side-panel) {
     transition: width .2s var(--ease), transform .2s var(--ease), visibility .2s;
   }

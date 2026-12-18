@@ -2,7 +2,8 @@
 
 How grok.com's web app folds and sizes its side panels, read on 2026-12-08 from its
 public release notes (`grok.com/release-notes`, entries from 2025-09 to 2026-10) and
-from the JavaScript and CSS bundles its home page loads. Nothing was signed in to.
+from the JavaScript and CSS bundles its home page loads; where the sidebar's button sits
+was read from the same bundles on 2026-12-18. Nothing was signed in to.
 The bundles are the desktop shell's code, so what a flag or a sign-in changes may
 differ. It informed the HQ page's Workspace sidebar and the panel beside its work ([DESIGN.md](../../DESIGN.md),
 Layout).
@@ -14,6 +15,16 @@ Layout).
   in the header (release notes, 2026-08-22), and a click on the divider brings the
   sidebar back (2026-08-29). The 2025 sidebar folded to an icon rail instead (Tech Dev
   Notes on X, May 2025: it "does not hide completely"); the current shell does not.
+- **The button stays put.** Toggle sidebar is one of the shell's own controls (its
+  catalog groups it with Back, Forward and Search under `desktop-shell.shell.*`), not of
+  a conversation's header. They are pinned at the window's top left, after room for the
+  macOS window buttons where there are any (`--grok-traffic-light-clearance`, 83px or
+  0px). The chat's header beside the sidebar leaves them a leading clearance of
+  `max(12px, where they end − the sidebar's width)` (`--grok-chat-nav-leading-clearance`;
+  without window buttons they end at 78px: 12px in, then two 32px controls 2px apart). Open,
+  the sidebar runs under them and the header starts at its edge; folded, the header's
+  words start after them. The release notes of 2026-08-22 say the expand button "now
+  stays in the header after you collapse it".
 - **Width.** The divider drags it between 241px and 400px. A drag under 166px folds it,
   and it comes back at the width it had before (`collapseBelow`, `lastOpenWidth`). The
   divider is a focusable `role="separator"` whose `aria-valuenow` is in pixels; ← and →
@@ -42,7 +53,10 @@ a button or a drag under a threshold. Clicking the folded edge restores its last
 dragging it open sets a new width. Each focusable separator moves 16px a key; each panel's
 width and fold are kept separately in the browser. Folding slides for 0.2s unless motion
 is reduced. Side chats open for a purpose, as the right pane does, and drag wider with
-a width of their own.
+a width of their own. Workspace's button is pinned at the window's top left as Grok's
+controls are, and the bar leaves it room with the same `max()`: its usual 24px, or as far
+as the button reaches past the folded sidebar's edge. Folding moves the sidebar's edge
+over its contents, which stay where they are, so nothing passes under the button.
 
 **Changed:** Workspace keeps HQ's 240px starting width. It opens up to 400px when the
 window has room for the work and side chats, and folds below 166px. HQ keeps its existing
