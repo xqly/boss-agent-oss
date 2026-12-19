@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { describeError, newSessionId } from '@boss/protocol';
 import type { Logger, ProjectSummary } from '@boss/protocol';
-import { NodeOfflineError } from './registry.js';
+import { english, type MessageKey } from '@boss/i18n';
+import { NodeOfflineError, QueryTimeoutError } from './registry.js';
 import type { NodeRegistry } from './registry.js';
 import { startSession } from './session-start.js';
 import type { HubState } from './state.js';
@@ -20,6 +21,28 @@ import type { FeedFrame } from './wire.js';
  * when its Turn completes, then marks that answer read, since it has landed where the
  * Operator asked for it.
  */
+
+/**
+ * Why an initialization failed, kept as a catalog key so the page says it in the
+ * Operator's language; `{node}` is the task's Leader. A failure with no key keeps its words.
+ */
+const FAILURE = {
+  failed: 'web.projects.knowledgeFailure.failed',
+  stopped: 'web.projects.knowledgeFailure.stopped',
+  ended: 'web.projects.knowledgeFailure.ended',
+  noAnswer: 'web.projects.knowledgeFailure.noAnswer',
+  gone: 'web.projects.knowledgeFailure.gone',
+  offline: 'web.projects.knowledgeFailure.offline',
+  timeout: 'web.projects.knowledgeFailure.timeout',
+} as const satisfies Record<string, MessageKey>;
+
+/** A failed initialization's reason: its key, if it has one, and its words in English for the Secretary (ADR-0009). */
+export function knowledgeFailure(row: Pick<KnowledgeRow, 'error' | 'task_node'>): { text: string; key?: MessageKey; params?: Record<string, string> } {
+  const error = row.error ?? '';
+  if (!english.has(error)) return { text: error };
+  const params = { node: row.task_node ?? '' };
+  return { text: english.t(error, params), key: error, params };
+}
 
 /** What the agent is asked. English, as everything an agent reads is (ADR-0009). */
 export const KNOWLEDGE_PROMPT = `Write the record a planning assistant keeps about this Project, to decide which work belongs here. Read what you need (README, docs, manifests, the layout) and change nothing. Reply with only these sections, in English, together under 350 words:
@@ -105,9 +128,10 @@ export class ProjectKnowledge {
       const result = await startSession(this.deps.registry, this.deps.createWaitMs, {
         node, project: project.name, prompt: KNOWLEDGE_PROMPT, agent, mode, overrides: {}, commandId: randomUUID(), sessionId,
       });
-      if (result.status === 'rejected') this.fail(userId, scope, sessionId, result.text);
+      // A refusal without parameters is kept by its key, which the page says in its language.
+      if (result.status === 'rejected') this.fail(userId, scope, sessionId, result.key && !result.params ? result.key : result.text);
     } catch (error) {
-      this.fail(userId, scope, sessionId, error instanceof NodeOfflineError ? `${node} is offline` : describeError(error));
+      this.fail(userId, scope, sessionId, error instanceof NodeOfflineError ? FAILURE.offline : error instanceof QueryTimeoutError ? FAILURE.timeout : describeError(error));
     }
     return this.deps.store.knowledge(userId, scope) ?? row;
   }
@@ -133,9 +157,9 @@ export class ProjectKnowledge {
     if (event.type !== 'turn.completed' && event.type !== 'session.exited') return;
     for (const row of this.waiting(frame.node, event.session_id)) {
       if (event.type === 'session.exited') {
-        this.fail(row.owner_id, row.scope, event.session_id, 'the task ended before it answered');
+        this.fail(row.owner_id, row.scope, event.session_id, FAILURE.ended);
       } else if (event.is_error) {
-        this.fail(row.owner_id, row.scope, event.session_id, event.interrupted ? 'the task was stopped' : 'the task failed');
+        this.fail(row.owner_id, row.scope, event.session_id, event.interrupted ? FAILURE.stopped : FAILURE.failed);
       } else {
         void this.capture(row, frame.node, event.turn_id, event.result, event.result_id ?? null);
       }
@@ -163,7 +187,7 @@ export class ProjectKnowledge {
         this.deps.logger.warn('could not read an initialization task\'s answer', { node, session: row.session_id, error: describeError(error) });
       }
       if (!text) text = (fallback ?? '').trim();
-      if (!text) return this.fail(row.owner_id, row.scope, row.session_id!, 'the task gave no answer');
+      if (!text) return this.fail(row.owner_id, row.scope, row.session_id!, FAILURE.noAnswer);
       if (this.deps.store.finishKnowledge(row.owner_id, row.scope, row.session_id!, text)) {
         // Its answer is where the Operator asked for it, so it no longer waits to be read.
         if (resultId && this.deps.store.readResult(node, row.owner_id, row.session_id!, resultId)) this.deps.feed.publishRead(node, row.owner_id, row.session_id!, resultId);
@@ -186,15 +210,15 @@ export class ProjectKnowledge {
         const history = await this.deps.registry.query(node, { kind: 'history', sessionId: row.session_id! });
         const session = history.session;
         if (!session) {
-          this.fail(row.owner_id, row.scope, row.session_id!, 'the task is gone');
+          this.fail(row.owner_id, row.scope, row.session_id!, FAILURE.gone);
           continue;
         }
         const ended = [...history.entries].reverse().find((entry) => entry.kind === 'turn_end');
         if (ended && ended.kind === 'turn_end') {
           if (ended.outcome === 'completed') await this.capture(row, node, ended.turn_id, session.last_turn?.text ?? null, session.last_turn?.result_id ?? null);
-          else this.fail(row.owner_id, row.scope, row.session_id!, ended.outcome === 'interrupted' ? 'the task was stopped' : 'the task failed');
+          else this.fail(row.owner_id, row.scope, row.session_id!, ended.outcome === 'interrupted' ? FAILURE.stopped : FAILURE.failed);
         } else if (session.state === 'exited') {
-          this.fail(row.owner_id, row.scope, row.session_id!, 'the task ended before it answered');
+          this.fail(row.owner_id, row.scope, row.session_id!, FAILURE.ended);
         }
       } catch (error) {
         this.deps.logger.debug('could not check an initialization task yet', { node, session: row.session_id, error: describeError(error) });

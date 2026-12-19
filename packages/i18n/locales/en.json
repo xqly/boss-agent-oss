@@ -145,7 +145,25 @@
       "max": "Maximum",
       "ultra": "Ultra"
     },
-    "categoryLabel": "[{name}]"
+    "categoryLabel": "[{name}]",
+    "exitDetail": {
+      "status": "Exit status {status}",
+      "idle": "Idle too long",
+      "capacity": "Made room for another intern",
+      "finished": "Its work was done",
+      "startup_unconfirmed": "Its start was not confirmed",
+      "input_unconfirmed": "A message was not confirmed",
+      "deferred_input_unconfirmed": "A queued message was not confirmed",
+      "input_hook_blocked": "A message was not confirmed",
+      "interrupt_unconfirmed": "A stop was not confirmed",
+      "settlement_unconfirmed": "The end of its turn was not confirmed",
+      "request_unconfirmed": "A request could no longer be answered",
+      "clear": "Cleared in the terminal",
+      "resume": "Another conversation was resumed in the terminal",
+      "logout": "Signed out",
+      "prompt_input_exit": "Exited in the terminal",
+      "native_context_changed": "Another conversation was opened in the terminal"
+    }
   },
   "serviceUpdate": {
     "usage": "Usage: ./scripts/update.mjs\nOr: pnpm update:services\nFetch origin/main, fast-forward this checkout, install dependencies and build, then restart all installed local Boss Agent services.\nRun as the service owner with a clean working tree. Leader approval checks use the current BOSS_HOME and BOSS_CONFIG; match the installed service's configuration.\nHelp: ./scripts/update.mjs --help",
@@ -549,7 +567,20 @@
       "knowledge_running": "This Project is being initialized already.",
       "unknown_project": "That Leader has no such Project.",
       "page_only": "Confirm this proposal on the page.",
-      "too_large": "Too long: HQ takes at most 64 KB at a time. Shorten it and try again."
+      "too_large": "Too long: HQ takes at most 64 KB at a time. Shorten it and try again.",
+      "bad_request": "HQ could not read this request. Reload the page and try again.",
+      "not_found": "HQ has nothing at this address. Reload the page and try again.",
+      "wrong_decision": "That request does not take this answer.",
+      "category_not_on_surface": "This category never appears there. Reload the page.",
+      "admin_only": "Only the Admin can do this.",
+      "users_only": "The Admin account cannot do this.",
+      "update_finished": "That update has already finished.",
+      "nothing_unread": "That task has no new report.",
+      "unattended_mode": "Only you can switch a task to that Mode.",
+      "unknown_action": "HQ cannot make this change.",
+      "step_failed": "That step did not start.",
+      "knowledge_failed": "The Project could not be initialized.",
+      "lost": "How it ended can no longer be checked."
     },
     "history": {
       "refresh": "Refresh"
@@ -760,7 +791,7 @@
       "lastSaid": "last reported {ago}",
       "elsewhere": "Elsewhere",
       "notProject": "Not a Project",
-      "notCurrent": "{node} did not answer ({error}); its Projects are as it last said.",
+      "notCurrent": "{node} did not answer; its Projects are as it last said.",
       "offline": "{node} is offline; its Projects are as it last said.",
       "remove": "Delete project",
       "removeFrom": "Delete from {node}",
@@ -784,7 +815,16 @@
       "confirmReinitialize": "Replace the edited profile with a new initialization?",
       "saveKnowledge": "Save",
       "initializeOnAdd": "Initialize its profile",
-      "knowledgeUnsupported": "On this Leader, the Project's intern cannot read it without asking. Update the Leader."
+      "knowledgeUnsupported": "On this Leader, the Project's intern cannot read it without asking. Update the Leader.",
+      "knowledgeFailure": {
+        "failed": "the task failed",
+        "stopped": "the task was stopped",
+        "ended": "the task ended before it answered",
+        "noAnswer": "the task gave no answer",
+        "gone": "the task is gone",
+        "offline": "{node} is offline",
+        "timeout": "{node} did not answer in time"
+      }
     },
     "todos": {
       "title": "Todos",

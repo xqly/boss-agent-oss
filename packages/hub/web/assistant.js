@@ -84,6 +84,8 @@ export function timeline(entries, cards) {
 export function createAssistant({ elements, api, t, errorText, markdown, nodes, openTodos, modeLabel, agentLabel, when, copyButton, showSecret, openChannel, tray = null, drafts = null }) {
   const { timeline: list, more, form, input, send, stop, status, result, unavailable } = elements;
   const doc = list.ownerDocument;
+  /** A change's or a step's failure in the page's language: its key's words, else its code's, else its own. */
+  const failureText = (failure) => errorText(0, { error: { code: failure.code, message: failure.text, key: failure.key, params: failure.params } });
   /** Read as every conversation on the page is: from its newest end (threads.js, ADR-0041). */
   const thread = createThread({ scroller: elements.thread, list, jump: elements.jump });
   const state = {
@@ -530,7 +532,7 @@ export function createAssistant({ elements, api, t, errorText, markdown, nodes, 
         for (const field of (definition?.fields ?? []).filter((candidate) => candidate.secret)) item.append(secretInput(card, index, field));
       }
       if (result && result.status !== 'pending') {
-        const error = result.status === 'failed' || result.status === 'unknown' ? (result.key ? t(result.key, result.params ?? {}) : result.text) : null;
+        const error = result.status === 'failed' || result.status === 'unknown' ? failureText(result) : null;
         item.append(el('p', { class: `result${result.status === 'failed' ? ' error' : result.status === 'unknown' ? ' warn' : ''}` },
           error ? `${t(ACTION_STATUS[result.status] ?? 'web.assistant.actionFailed')}: ${error}` : t(ACTION_STATUS[result.status] ?? 'web.assistant.actionDone')));
       }
@@ -571,7 +573,7 @@ export function createAssistant({ elements, api, t, errorText, markdown, nodes, 
       if (output.output) root.append(el('details', { open: true }, el('summary', {}, t('web.assistant.commandOutput')), el('pre', { class: 'assistant-command-output' }, output.output)));
       if (output.truncated) root.append(el('p', { class: 'aside' }, t('web.assistant.commandOutputCut')));
     } else if (ran?.status === 'failed' || ran?.status === 'unknown') {
-      root.append(el('p', { class: 'result error' }, ran.key ? t(ran.key, ran.params ?? {}) : ran.text));
+      root.append(el('p', { class: 'result error' }, failureText(ran)));
     }
     if (card.state === 'open') {
       const busy = state.busy.has(card.id);
@@ -602,7 +604,7 @@ export function createAssistant({ elements, api, t, errorText, markdown, nodes, 
       root.append(el('ol', { class: 'assistant-actions' }, answer.answers.map((row, index) => el('li', {}, questions[index]?.question ? `${questions[index].question} — ${row.join(', ')}` : row.join(', ')))));
     }
     if (why) root.append(el('p', { class: 'aside' }, why));
-    if (result?.status === 'failed' && result.code !== 'answered_elsewhere') root.append(el('p', { class: 'result error' }, result.key ? t(result.key, result.params ?? {}) : result.text));
+    if (result?.status === 'failed' && result.code !== 'answered_elsewhere') root.append(el('p', { class: 'result error' }, failureText(result)));
     if (card.state === 'open') {
       const busy = state.busy.has(card.id);
       root.append(el('div', { class: 'actions' },

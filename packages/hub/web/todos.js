@@ -27,6 +27,8 @@ const oneLine = (value) => value.replace(/\s+/g, ' ').trim();
 export function createTodos({ elements, api, t, errorText, confirmation, ago, when, plan, openTask, stateLabel, loaded, icon = null }) {
   const { list, doneList, done, doneCount, empty, result, form, title, add, addResult, count } = elements;
   const doc = list.ownerDocument;
+  /** A change's or a step's failure in the page's language: its key's words, else its code's, else its own. */
+  const failureText = (failure) => errorText(0, { error: { code: failure.code, message: failure.text, key: failure.key, params: failure.params } });
   const state = {
     todos: [],
     loaded: false,
@@ -207,7 +209,7 @@ export function createTodos({ elements, api, t, errorText, confirmation, ago, wh
         el('span', { class: 'todo-step-where' }, `${step.node} · ${step.project}`,
           el('span', { class: `chip ${step.status ?? (error ? 'error' : '')}` }, label)),
         el('span', { class: 'todo-step-prompt', title: step.prompt }, step.prompt),
-        error ? el('span', { class: 'result error' }, error.key ? t(error.key, error.params ?? {}) : error.text) : null),
+        error ? el('span', { class: 'result error' }, failureText(error)) : null),
       el('div', { class: 'todo-actions' },
         step.session_id
           ? el('button', { type: 'button', class: 'ghost', on: { click: () => openTask(step.node, step.session_id) } }, t('web.card.viewSession'))

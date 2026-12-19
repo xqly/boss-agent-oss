@@ -142,7 +142,25 @@
       "max": "最高",
       "ultra": "極致"
     },
-    "categoryLabel": "【{name}】"
+    "categoryLabel": "【{name}】",
+    "exitDetail": {
+      "status": "結束代碼 {status}",
+      "idle": "閒置太久",
+      "capacity": "為其他實習生騰出位置",
+      "finished": "工作已完成",
+      "startup_unconfirmed": "啟動未獲確認",
+      "input_unconfirmed": "訊息未獲確認",
+      "deferred_input_unconfirmed": "排隊的訊息未獲確認",
+      "input_hook_blocked": "訊息未獲確認",
+      "interrupt_unconfirmed": "叫停未獲確認",
+      "settlement_unconfirmed": "本輪結束未獲確認",
+      "request_unconfirmed": "請求已無法回覆",
+      "clear": "在終端機裡清空了對話",
+      "resume": "在終端機裡恢復了另一個對話",
+      "logout": "已登出",
+      "prompt_input_exit": "在終端機裡結束",
+      "native_context_changed": "在終端機裡開啟了另一個對話"
+    }
   },
   "serviceUpdate": {
     "usage": "用法：./scripts/update.mjs\n或：pnpm update:services\n取得 origin/main，以快轉方式更新目前的儲存庫，安裝相依套件並建置，然後重新啟動本機所有已安裝的 Boss Agent 服務。\n請以服務所屬使用者在乾淨的工作目錄中執行。Leader 檢查待批的請示時使用目前的 BOSS_HOME 和 BOSS_CONFIG，請與已安裝服務的設定保持一致。\n說明：./scripts/update.mjs --help",
@@ -545,7 +563,20 @@
       "knowledge_running": "這個專案正在初始化。",
       "unknown_project": "該 Leader 沒有這個專案。",
       "page_only": "這個方案需要在頁面上確認。",
-      "too_large": "內容太長：總部一次最多接收 64 KB。請縮短後重試。"
+      "too_large": "內容太長：總部一次最多接收 64 KB。請縮短後重試。",
+      "bad_request": "總部無法讀取這個請求。請重新整理頁面後再試。",
+      "not_found": "總部找不到這個請求的對象。請重新整理頁面後再試。",
+      "wrong_decision": "這個請求不接受這種答覆。",
+      "category_not_on_surface": "這個類別不會出現在那裡。請重新整理頁面。",
+      "admin_only": "只有管理員能這樣做。",
+      "users_only": "管理員帳號不能這樣做。",
+      "update_finished": "這次更新已經結束。",
+      "nothing_unread": "這個任務沒有新的回報。",
+      "unattended_mode": "只有你能把任務切換到這個模式。",
+      "unknown_action": "總部無法執行這項操作。",
+      "step_failed": "這個步驟沒有啟動。",
+      "knowledge_failed": "專案初始化失敗。",
+      "lost": "已無法查看它的結果。"
     },
     "history": {
       "refresh": "重新整理"
@@ -751,7 +782,7 @@
       "lastSaid": "最後回報於{ago}",
       "elsewhere": "其他位置",
       "notProject": "未設為專案",
-      "notCurrent": "{node} 沒有回應（{error}），顯示的是它最後一次回報的專案。",
+      "notCurrent": "{node} 沒有回應，顯示的是它最後一次回報的專案。",
       "offline": "{node} 離線，顯示的是它最後一次回報的專案。",
       "remove": "刪除專案",
       "removeFrom": "從 {node} 刪除",
@@ -775,7 +806,16 @@
       "confirmReinitialize": "用新的初始化結果取代你編輯過的專案簡介？",
       "saveKnowledge": "儲存",
       "initializeOnAdd": "初始化它的專案簡介",
-      "knowledgeUnsupported": "在此 Leader 上，這個專案的實習生無法唯讀地查看它。請更新 Leader。"
+      "knowledgeUnsupported": "在此 Leader 上，這個專案的實習生無法唯讀地查看它。請更新 Leader。",
+      "knowledgeFailure": {
+        "failed": "任務失敗了",
+        "stopped": "任務被叫停了",
+        "ended": "任務在給出答覆前就結束了",
+        "noAnswer": "任務沒有給出答覆",
+        "gone": "任務已不存在",
+        "offline": "{node} 離線",
+        "timeout": "{node} 沒有及時回應"
+      }
     },
     "todos": {
       "title": "待辦",

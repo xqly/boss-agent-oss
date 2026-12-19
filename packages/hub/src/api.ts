@@ -115,6 +115,7 @@ class HttpError extends Error {
     message: string,
     readonly extra: Record<string, unknown> = {},
     readonly key?: MessageKey,
+    readonly params?: Readonly<Record<string, string | number>>,
   ) {
     super(message);
   }
@@ -157,7 +158,12 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, ctx: 
     } else if (error instanceof AttachmentUploadError) {
       sendJson(res, error.status, { error: { code: error.code, message: english.t(error.key, error.params), key: error.key, params: error.params } });
     } else if (error instanceof HttpError) {
-      if (error.key) sendJson(res, error.status, { ...error.extra, error: { code: error.code, message: english.t(error.key), key: error.key } });
+      if (error.key) sendJson(res, error.status, { ...error.extra, error: {
+        code: error.code,
+        // A newer Leader's key this HQ does not know keeps the Leader's own words.
+        message: english.has(error.key) || !error.message ? english.t(error.key, error.params) : error.message,
+        key: error.key, ...(error.params ? { params: error.params } : {}),
+      } });
       else sendError(res, error.status, error.code, error.message, error.extra);
     } else if (error instanceof NodeOfflineError) {
       sendError(res, 503, 'node_offline', error.message);
@@ -1359,7 +1365,7 @@ async function querySessionSettings(node: string, sessionId: string, ctx: ApiCon
   ctx.registry.send(node, command({ type: 'session.settings.query', session_id: sessionId, request_id: requestId, ...(operationId ? { operation_id: operationId } : {}) }));
   const result = await waiting;
   if (!result) throw new HttpError(504, 'settings_timeout', '', {}, 'settings.pending');
-  if (result.type === 'notice') throw new HttpError(422, 'settings_rejected', result.text, {}, result.key as MessageKey);
+  if (result.type === 'notice') throw new HttpError(422, 'settings_rejected', result.text, {}, result.key as MessageKey, result.params);
   return (result as Extract<ControlEvent, { type: 'session.settings.result' | 'session.settings.updated' }>).settings;
 }
 

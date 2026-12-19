@@ -142,7 +142,25 @@
       "max": "最高",
       "ultra": "极致"
     },
-    "categoryLabel": "【{name}】"
+    "categoryLabel": "【{name}】",
+    "exitDetail": {
+      "status": "退出码 {status}",
+      "idle": "空闲太久",
+      "capacity": "给其他实习生腾出位置",
+      "finished": "活已干完",
+      "startup_unconfirmed": "启动未得到确认",
+      "input_unconfirmed": "消息未得到确认",
+      "deferred_input_unconfirmed": "排队的消息未得到确认",
+      "input_hook_blocked": "消息未得到确认",
+      "interrupt_unconfirmed": "叫停未得到确认",
+      "settlement_unconfirmed": "本轮结束未得到确认",
+      "request_unconfirmed": "请求已无法答复",
+      "clear": "在终端里清空了对话",
+      "resume": "在终端里恢复了另一个对话",
+      "logout": "已退出登录",
+      "prompt_input_exit": "在终端里退出",
+      "native_context_changed": "在终端里打开了另一个对话"
+    }
   },
   "serviceUpdate": {
     "usage": "用法：./scripts/update.mjs\n或：pnpm update:services\n获取 origin/main，快进更新当前仓库，安装依赖并构建，然后重启本机所有已安装的 Boss Agent 服务。\n请以服务所属用户在干净的工作区运行。Leader 检查待批的请示时使用当前的 BOSS_HOME 和 BOSS_CONFIG，请与已安装服务的配置保持一致。\n帮助：./scripts/update.mjs --help",
@@ -545,7 +563,20 @@
       "knowledge_running": "这个项目正在初始化。",
       "unknown_project": "该 Leader 没有这个项目。",
       "page_only": "这个方案需要在页面上确认。",
-      "too_large": "内容太长：总部一次最多接收 64 KB。请缩短后重试。"
+      "too_large": "内容太长：总部一次最多接收 64 KB。请缩短后重试。",
+      "bad_request": "总部无法读取这个请求。请刷新页面后重试。",
+      "not_found": "总部找不到这个请求的对象。请刷新页面后重试。",
+      "wrong_decision": "这个请求不接受这种答复。",
+      "category_not_on_surface": "这个类别不会出现在那里。请刷新页面。",
+      "admin_only": "只有管理员能这样做。",
+      "users_only": "管理员账号不能这样做。",
+      "update_finished": "这次更新已经结束。",
+      "nothing_unread": "这个任务没有新的汇报。",
+      "unattended_mode": "只有你能把任务切换到这个模式。",
+      "unknown_action": "总部无法执行这项操作。",
+      "step_failed": "这个步骤没有启动。",
+      "knowledge_failed": "项目初始化失败。",
+      "lost": "已无法查看它的结果。"
     },
     "history": {
       "refresh": "刷新"
@@ -751,7 +782,7 @@
       "lastSaid": "最后上报于{ago}",
       "elsewhere": "其他位置",
       "notProject": "未设为项目",
-      "notCurrent": "{node} 未应答（{error}），显示的是它最后一次上报的项目。",
+      "notCurrent": "{node} 未应答，显示的是它最后一次上报的项目。",
       "offline": "{node} 离线，显示的是它最后一次上报的项目。",
       "remove": "删除项目",
       "removeFrom": "从 {node} 删除",
@@ -775,7 +806,16 @@
       "confirmReinitialize": "用新的初始化结果替换你编辑过的项目档案？",
       "saveKnowledge": "保存",
       "initializeOnAdd": "初始化它的项目档案",
-      "knowledgeUnsupported": "在此 Leader 上，这个项目的实习生无法只读地查看它。请更新 Leader。"
+      "knowledgeUnsupported": "在此 Leader 上，这个项目的实习生无法只读地查看它。请更新 Leader。",
+      "knowledgeFailure": {
+        "failed": "任务失败了",
+        "stopped": "任务被叫停了",
+        "ended": "任务在给出答复前就结束了",
+        "noAnswer": "任务没有给出答复",
+        "gone": "任务已不存在",
+        "offline": "{node} 离线",
+        "timeout": "{node} 没有及时应答"
+      }
     },
     "todos": {
       "title": "待办",

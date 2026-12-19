@@ -119,6 +119,14 @@ describe('Hub server: the web page', () => {
     assert.equal(res.headers.get('referrer-policy'), 'no-referrer');
   });
 
+  // A restored page that was kept reads the new catalogs and shows the keys they dropped.
+  it('lets no browser keep the page, its scripts or its catalogs', async () => {
+    for (const path of ['/', '/app.js', '/i18n.js', '/locales/index.json', '/locales/en.json']) {
+      const res = await call(hub, 'GET', path, { token: null });
+      assert.equal(res.headers.get('cache-control'), 'no-store', path);
+    }
+  });
+
   it('serves the Shell document with a policy of its own, framed only by the page', async () => {
     const res = await call(hub, 'GET', '/shell.html', { token: null });
     assert.equal(res.status, 200);
