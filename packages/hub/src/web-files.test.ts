@@ -10,7 +10,22 @@ import { fileHash, fileReference, inlineFileReference } from '@boss/protocol';
 const { createFileViewer } = await import(new URL('../web/files.js', import.meta.url).href);
 const { createMarkdownRenderer } = await import(new URL('../web/markdown.js', import.meta.url).href);
 const require = createRequire(import.meta.url);
-const prism = require('prismjs');
+
+const workerSource = readFileSync(new URL('../web/file-highlight-worker.js', import.meta.url), 'utf8').replaceAll('import(', 'load(');
+/** The page's highlight worker in a vm, its answer cloned to the page a turn later, as a browser hands it over. */
+function highlightWorker(fail = false) {
+  const worker: any = { ended: false, terminate() { worker.ended = true; } };
+  const context = vm.createContext({ postMessage: (data: unknown) => queueMicrotask(() => { if (!worker.ended) worker.onmessage?.({ data: fail ? { runs: null } : structuredClone(data) }); }) });
+  context.self = vm.runInContext('globalThis', context);
+  context.load = async (path: string) => {
+    vm.runInContext(readFileSync(require.resolve(`prismjs/components/prism-${/^\/prism\/([a-z]+)\.js$/.exec(path)![1]}.js`), 'utf8'), context);
+  };
+  vm.runInContext(`(async () => {\n${workerSource}\n})()`, context);
+  worker.postMessage = (data: unknown) => context.onmessage({ data: structuredClone(data) });
+  return worker;
+}
+/** Every turn the worker and the frames take has run. */
+const settled = () => new Promise((resolve) => setImmediate(resolve));
 
 describe('file preview DOM', () => {
   function fixture(t: any, respond: (address: string, options: RequestInit) => Promise<Response>, failHighlight = false, budget?: number) {
@@ -28,7 +43,7 @@ describe('file preview DOM', () => {
     const render = createMarkdownRenderer((source: string, options?: { breaks?: boolean }) => (options?.breaks === false ? documents : new Marked({ gfm: true, breaks: true })).lexer(source), document, {});
     const viewer = createFileViewer({ root, t: english.t, getToken: () => 'private-sign-in', nodes: () => [{ name: 'alpha' }, { name: 'beta' }], show() {}, unauthorized() {}, hash: fileHash, url: fakeUrl,
       markdown: (source: string, options: object) => render.document(source, { ...options, budget }),
-      workerFactory: () => ({ terminate() {}, postMessage(this: any, data: any) { queueMicrotask(() => this.onmessage({ data: { tokens: failHighlight ? null : prism.tokenize(data.text, prism.languages.javascript) } })); } }),
+      workerFactory: () => highlightWorker(failHighlight), frame: (callback: () => void) => queueMicrotask(callback),
     });
     t.after(() => viewer.close());
     return { viewer, root, revoked, counts: () => ({ paused, loaded }) };
@@ -42,10 +57,27 @@ describe('file preview DOM', () => {
       return Response.json({ file: file('/work/x.js'), text: source, truncated: false });
     });
     await r.viewer.open('alpha', '/work/x.js', 2, false, 'file');
+    await settled();
     assert.equal(r.root.querySelector('code').textContent, source);
     assert.ok(r.root.querySelector('.token.keyword'));
     assert.ok(r.root.querySelector('img, script') === null);
     assert.equal(r.root.querySelector('.file-gutter').textContent, '1\n2');
+  });
+  it('shows a long file in blocks with each line once, numbered, and coloured across a block\'s edge', async (t) => {
+    // A comment that starts in the first block and ends in the second, and a final newline that starts no line.
+    const lines = Array.from({ length: 120 }, (_, i) => (i === 47 ? '/* from here' : i === 52 ? 'to here */' : `let v${i} = "<b>${i}</b>";`));
+    const source = `${lines.join('\n')}\n`;
+    const r = fixture(t, async () => Response.json({ file: file('/work/long.js'), text: source, truncated: false }));
+    await r.viewer.open('alpha', '/work/long.js', null, false, 'file');
+    await settled();
+    const blocks = [...r.root.querySelectorAll('.file-block')];
+    assert.equal(blocks.length, 3);
+    assert.equal(blocks.map((block: any) => block.querySelector('code').textContent).join('\n'), lines.join('\n'));
+    assert.deepEqual(blocks.flatMap((block: any) => block.querySelector('.file-gutter').textContent.split('\n')), lines.map((_, i) => String(i + 1).padStart(3)));
+    const comment = (block: any) => [...block.querySelectorAll('.token.comment')].map((span: any) => span.textContent).join('');
+    assert.equal(comment(blocks[0]), '/* from here\nlet v48 = "<b>48</b>";\nlet v49 = "<b>49</b>";');
+    assert.equal(comment(blocks[1]), 'let v50 = "<b>50</b>";\nlet v51 = "<b>51</b>";\nto here */');
+    assert.ok(r.root.querySelector('b') === null);
   });
   it('ignores a stale Node response and falls back when highlighting fails', async (t) => {
     let done!: (response: Response) => void;
@@ -53,6 +85,7 @@ describe('file preview DOM', () => {
     const old = r.viewer.open('alpha', '/old', null, false, 'file');
     await r.viewer.open('beta', '/new', null, false, 'file');
     done(Response.json({ file: file('/old'), text: 'old secret', truncated: false })); await old;
+    await settled();
     assert.equal(r.root.querySelector('code').textContent, 'const latest = 1;');
     assert.ok(r.root.querySelector('[data-file="warning"]').textContent.includes(english.t('files.highlightFallback')));
     assert.equal(r.root.textContent.includes('old secret'), false);
@@ -94,8 +127,8 @@ describe('file preview DOM', () => {
 describe('highlight worker', () => {
   it('answers a request that arrives before Prism has loaded', async () => {
     // A browser hands the page's message to a module worker as soon as its top-level code first awaits.
-    const answers: { tokens: unknown[] | null }[] = [];
-    const context = vm.createContext({ postMessage: (data: { tokens: unknown[] | null }) => answers.push(data) });
+    const answers: unknown[] = [];
+    const context = vm.createContext({ postMessage: (data: unknown) => answers.push(data) });
     context.self = vm.runInContext('globalThis', context);
     context.load = async (path: string) => {
       const name = /^\/prism\/([a-z]+)\.js$/.exec(path)![1];
@@ -107,7 +140,8 @@ describe('highlight worker', () => {
     await started;
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(answers.length, 1);
-    assert.ok(answers[0]!.tokens?.some((token) => (token as { type?: string }).type === 'keyword'));
+    const { tones, runs } = answers[0] as unknown as { tones: string[]; runs: Uint32Array };
+    assert.deepEqual([...runs.slice(0, 2)], [3, tones.indexOf('keyword') + 1], '"int" is a keyword');
   });
 });
 

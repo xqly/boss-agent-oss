@@ -437,8 +437,9 @@ with a truncation notice. Images, audio and original downloads support at most
 codec support determines which original audio formats play.
 
 Code highlighting uses locked, locally served `prismjs` assets and
-`packages/hub/web/file-highlight-worker.js`, with a three-second budget and a
-plain-text fallback. No CDN is loaded. `music-metadata` reads audio duration for
+`packages/hub/web/file-highlight-worker.js`, with a budget of three seconds, or a
+second per 100,000 characters for a longer file, and a plain-text fallback. The page
+lays out and colours only the lines near the screen. No CDN is loaded. `music-metadata` reads audio duration for
 native delivery; no FFmpeg or other system tool is needed. Source remains text,
 and media is fetched with the existing sign-in into private browser Blob URLs.
 Closing the preview stops playback and releases its resources.

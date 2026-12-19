@@ -5,7 +5,7 @@ import {
 } from './boxes.js';
 import { createSettingsEditor } from './session-settings.js';
 import { createSideChats } from './side-chats.js';
-import { createThread } from './threads.js';
+import { createThread, drawRows } from './threads.js';
 import { attachmentCards, createAttachmentTray, createThumbnails, wireDrop, wirePaste } from './attachments.js';
 import { createFileViewer } from './files.js';
 import { fileHash, fileReference, inlineFileReference } from '/file-reference.js';
@@ -3347,6 +3347,7 @@ state.sideChats = createSideChats({
   // Each side chat's files, and a new one's, go to its task's Leader as they are chosen (ADR-0035).
   tray: createAttachmentTray({ list: $('task-side-attachments'), t, icon, upload: uploadAttachment, changed: () => state.sideChats?.schedule() }),
   messageRow: (line, agent, context) => messageRow(line, agent, context),
+  messageFacts: (line, agent, context) => messageFacts(line, agent, context.node, context.session?.cwd),
   renderState: renderSessionState,
   agentName: agentLabel,
   context: () => ({
@@ -3717,6 +3718,14 @@ function copyButton(text, labelKey = 'web.task.copyMessage', onResult = null) {
  * One line of the conversation. The Operator's own words sit right in a bubble; the
  * agent's under its name, as prose; anything else that happened is one quiet line.
  */
+/**
+ * Everything `messageRow` shows of a line: a row drawn from the same facts is kept as it
+ * is (`drawRows`), so anything it comes to show must be named here, or it stays stale.
+ */
+function messageFacts(line, agent, node, cwd) {
+  return [line.role, line.text, line.at, line.tone, !!line.pending, line.attachments?.length ? JSON.stringify(line.attachments) : null, agent, node, cwd, document.documentElement.lang];
+}
+
 function messageRow(line, agent, task) {
   if (line.role === 'event') {
     const mark = line.tone === 'error' ? 'octagon-x' : line.tone === 'attention' ? 'bell' : 'info';
@@ -3744,27 +3753,31 @@ function renderTask() {
   // Do not consume a bookmark on the placeholder render before history arrives.
   const at = task.historyLoaded && !$('task').hidden ? task.resumeAt : null;
   if (at) task.resumeAt = null;
-  if (list.dataset.task !== domKey(task)) taskThread.follow();
+  const another = list.dataset.task !== domKey(task);
+  if (another) taskThread.follow();
   taskThread.keep(() => {
-    // The list is redrawn whole; a focused button in it keeps its focus.
+    // A focused button keeps its focus; in a row drawn again, the row's first button takes it.
     const focusedLine = list.contains(document.activeElement) ? document.activeElement.closest('li')?.dataset.line : undefined;
     renderTaskHead();
     renderTaskPlanning();
     renderArchiveOutcome();
-    clear(list);
+    if (another) clear(list);
     list.dataset.task = domKey(task);
     const agent = agentLabel(taskSession()?.agent ?? 'agent');
     const lines = historyLines(task.entries, state.mine);
     if (task.pending) lines.push({ role: 'you', at: task.pending.at, text: task.pending.text, attachments: task.pending.attachments, pending: true, key: 'pending' });
-    for (const line of lines) list.append(messageRow(line, agent, task));
+    // Only what changed is drawn again: while a reply streams in, that is the reply alone.
+    const rows = lines.map((line) => ({ key: line.key, facts: messageFacts(line, agent, task.node, task.session?.cwd), draw: () => messageRow(line, agent, task) }));
     if (task.draft) {
-      list.append(el('li', { class: 'agent draft', 'data-line': 'draft' },
+      const draft = tail(task.draft, 20_000);
+      rows.push({ key: 'draft', facts: [agent, draft, task.draft.length > 20_000, document.documentElement.lang], draw: () => el('li', { class: 'agent draft', 'data-line': 'draft' },
         speaker(agent, el('span', { class: 'at' }, t('web.feed.writing'))),
-        agentBody(tail(task.draft, 20_000), 'text', task.draft.length > 20_000 ? task.draft : undefined)));
+        agentBody(draft, 'text', task.draft.length > 20_000 ? task.draft : undefined)) });
     }
+    drawRows(list, rows);
     renderActivity();
     $('task-empty').hidden = lines.length > 0 || task.draft !== '' || !!list.querySelector('li.doing') || task.session === null;
-    if (focusedLine !== undefined) list.querySelector(`li[data-line="${CSS.escape(focusedLine)}"] button`)?.focus({ preventScroll: true });
+    if (focusedLine !== undefined && !list.contains(document.activeElement)) list.querySelector(`li[data-line="${CSS.escape(focusedLine)}"] button`)?.focus({ preventScroll: true });
   }, at);
 }
 
@@ -4010,7 +4023,6 @@ function knownSession(node, sessionId) {
 
 function renderFeed() {
   const list = $('feed');
-  clear(list);
   const where = (node, sessionId) => {
     if (!sessionId) return node;
     const session = knownSession(node, sessionId);
@@ -4020,37 +4032,42 @@ function renderFeed() {
   const hidden = notifications.hiddenInActivity();
   const shown = (item) => !!item.category && !hidden.has(item.category) && visibleActivity(item);
   const kind = (category) => el('button', { type: 'button', class: 'chip kind', on: { click: () => openCategory(category) } }, t(`web.notifications.categories.${category}`));
-  for (const draft of [...state.feed.drafts.values()].filter(shown).reverse()) {
-    list.append(
-      el(
-        'li',
-        { class: 'draft' },
-        el('div', { class: 'line' }, kind(draft.category), el('span', { class: 'where' }, where(draft.node, draft.session_id)), el('span', { class: 'title' }, t('web.feed.writing'))),
-        agentBody(tail(draft.text, 4000), 'body', draft.text.length > 4000 ? draft.text : undefined),
-      ),
-    );
+  const language = document.documentElement.lang;
+  // Only a line that changed is drawn again: a reply streaming in, a line just arrived.
+  const rows = [];
+  for (const [key, draft] of [...state.feed.drafts].filter(([, draft]) => shown(draft)).reverse()) {
+    const text = tail(draft.text, 4000);
+    const place = where(draft.node, draft.session_id);
+    rows.push({ key: `draft:${key}`, facts: [text, place, draft.category, language], draw: () => el(
+      'li',
+      { class: 'draft', 'data-line': `draft:${key}` },
+      el('div', { class: 'line' }, kind(draft.category), el('span', { class: 'where' }, place), el('span', { class: 'title' }, t('web.feed.writing'))),
+      agentBody(text, 'body', draft.text.length > 4000 ? draft.text : undefined),
+    ) });
   }
   const items = state.feed.items.filter(shown);
   for (const item of items.slice(-150).reverse()) {
     const text = item.body?.length > 4000 ? `${item.body.slice(0, 4000)}…` : item.body;
     const title = item.body?.length > 4000 ? item.body : undefined;
     const agentOutput = ['turn.output', 'turn.completed', 'session.settled'].includes(item.frame?.event?.type);
-    list.append(
+    const cwd = agentOutput ? state.sessions?.find((session) => session.node === item.node && session.session_id === item.session)?.cwd : undefined;
+    const place = where(item.node, item.session);
+    const key = `line:${item.line}`;
+    rows.push({ key, facts: [item, place, cwd, language], draw: () => el(
+      'li',
+      { class: `tone-${item.tone}`, 'data-line': key },
       el(
-        'li',
-        { class: `tone-${item.tone}` },
-        el(
-          'div',
-          { class: 'line' },
-          el('span', { class: 'at' }, new Date(item.at).toLocaleTimeString(document.documentElement.lang)),
-          kind(item.category),
-          el('span', { class: 'where' }, where(item.node, item.session)),
-          el('span', { class: 'title', title: item.title }, ellipsise(item.title, 300)),
-        ),
-        item.body ? agentOutput ? agentBody(text, 'body', title, { node: item.node, cwd: state.sessions?.find((session) => session.node === item.node && session.session_id === item.session)?.cwd }) : el('p', { class: 'body', title }, text) : null,
+        'div',
+        { class: 'line' },
+        el('span', { class: 'at' }, new Date(item.at).toLocaleTimeString(language)),
+        kind(item.category),
+        el('span', { class: 'where' }, place),
+        el('span', { class: 'title', title: item.title }, ellipsise(item.title, 300)),
       ),
-    );
+      item.body ? agentOutput ? agentBody(text, 'body', title, { node: item.node, cwd }) : el('p', { class: 'body', title }, text) : null,
+    ) });
   }
+  drawRows(list, rows);
   $('feed-empty').hidden = list.children.length > 0;
   notePanelFeed(items);
 }

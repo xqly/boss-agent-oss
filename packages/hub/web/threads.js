@@ -141,3 +141,32 @@ export function createThread({ scroller, list = scroller, jump = null }) {
 
   return { atEnd, keep, follow, toEnd, renderJump, bookmark };
 }
+
+/** What each row on the page was drawn from. */
+const drawn = new WeakMap();
+
+/**
+ * Makes `rows` the children of `list`, in order. A row is `{ key, facts, draw }`: `key`
+ * is its `data-line`, `facts` everything it shows, compared item by item, and `draw()`
+ * makes its node. A row drawn before from the same facts stays the same node, so the
+ * browser neither builds nor lays it out again; null facts draw it every time.
+ */
+export function drawRows(list, rows) {
+  const before = new Map();
+  for (const child of list.children) if (drawn.has(child)) before.set(child.dataset.line, child);
+  const nodes = rows.map((row) => {
+    const node = before.get(row.key);
+    const facts = node && drawn.get(node);
+    return row.facts && facts?.length === row.facts.length && facts.every((fact, at) => fact === row.facts[at]) ? node : null;
+  });
+  const kept = new Set(nodes);
+  let next = list.firstChild;
+  rows.forEach((row, at) => {
+    while (next && !kept.has(next)) { const after = next.nextSibling; next.remove(); next = after; }
+    let node = nodes[at];
+    if (!node) { node = row.draw(); drawn.set(node, row.facts); }
+    if (node === next) next = next.nextSibling;
+    else list.insertBefore(node, next);
+  });
+  while (next) { const after = next.nextSibling; next.remove(); next = after; }
+}

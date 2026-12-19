@@ -7,7 +7,7 @@
  */
 import { wireDrop, wirePaste } from './attachments.js';
 import { escapePressed, fitToText, keepDraft, putBack, readDraft } from './boxes.js';
-import { createThread } from './threads.js';
+import { createThread, drawRows } from './threads.js';
 import { activityOf, activityStep, canArchive, changesHistory, historyLines, isArchived, sessionActions, sessionAtWork, sessionRuntimeState } from './logic.js';
 
 const keyOf = (node, id) => `${node}\u0000${id}`;
@@ -21,7 +21,7 @@ export function sideChatsOf(sessions, node, taskId) {
 }
 
 export function createSideChats({
-  root, toggle, count, api, t, errorText, announce = () => {}, icon, messageRow, renderState, agentName,
+  root, toggle, count, api, t, errorText, announce = () => {}, icon, messageRow, messageFacts = () => null, renderState, agentName,
   context, newId, modal, bringBack, timeOf, docked = () => {}, tray = null,
   storage = globalThis.sessionStorage, draftPrefix = () => 'boss.hub.draft:side:',
 }) {
@@ -335,35 +335,43 @@ export function createSideChats({
     }, el('span', { class: `side-dot state-${sessionRuntimeState(session)}`, 'aria-hidden': 'true' }), el('span', { class: 'side-tab-label' }, label(session)));
   }
 
+  /** The chat's rows for `drawRows`: a line drawn before from the same facts is not drawn again. */
   function lineRows(chat, session, task) {
     const agent = agentName(session?.agent ?? context().session?.agent ?? 'agent');
     const ctx = { node: chat.node, session: { cwd: session?.cwd ?? task.session?.cwd } };
-    const rows = historyLines(chat.entries, context().mine).map((line) => {
-      const row = messageRow(line, agent, ctx);
-      // An answer can be taken back to the task, to edit and send there.
-      if (line.role === 'agent') {
-        row.querySelector('.message-meta')?.prepend(el('button', {
-          type: 'button', class: 'ghost side-back', on: { click: () => { bringBack(line.text); if (modal.covers()) close(false); } },
-        }, t('web.side.addToTask')));
-      }
-      return row;
-    });
-    if (chat.pending) rows.push(messageRow({ role: 'you', at: chat.pending.at, text: chat.pending.text, attachments: chat.pending.attachments, pending: true, key: 'pending' }, agent, ctx));
+    const rows = historyLines(chat.entries, context().mine).map((line) => ({
+      key: line.key, facts: messageFacts(line, agent, ctx),
+      draw: () => {
+        const row = messageRow(line, agent, ctx);
+        // An answer can be taken back to the task, to edit and send there.
+        if (line.role === 'agent') {
+          row.querySelector('.message-meta')?.prepend(el('button', {
+            type: 'button', class: 'ghost side-back', on: { click: () => { bringBack(line.text); if (modal.covers()) close(false); } },
+          }, t('web.side.addToTask')));
+        }
+        return row;
+      },
+    }));
+    if (chat.pending) {
+      const line = { role: 'you', at: chat.pending.at, text: chat.pending.text, attachments: chat.pending.attachments, pending: true, key: 'pending' };
+      rows.push({ key: 'pending', facts: messageFacts(line, agent, ctx), draw: () => messageRow(line, agent, ctx) });
+    }
     const activity = sessionAtWork(session) ? activityOf(context().activity, chat.node, chat.id) : null;
     if (activity?.steps.length) {
       const step = activity.steps.at(-1);
       const line = activityStep(step.tool_name, step.tool_input, session.cwd);
-      rows.push(el('li', { class: 'doing side-doing', 'data-line': 'doing' },
+      rows.push({ key: 'doing', facts: null, draw: () => el('li', { class: 'doing side-doing', 'data-line': 'doing' },
         el('div', { class: 'doing-head' }, el('span', { class: 'live-dot', 'aria-hidden': 'true' }), el('span', { class: 'name' }, agent),
           el('span', { class: 'doing-count' }, t('web.task.working', { count: activity.count }))),
         el('ol', { class: 'doing-steps', 'aria-label': t('web.task.activityLabel') },
           el('li', { class: 'step current', title: line.title }, icon.tool(step.tool_name, 'step-icon'),
-            el('span', { class: 'tool' }, line.tool), el('span', { class: 'detail' }, line.detail)))));
+            el('span', { class: 'tool' }, line.tool), el('span', { class: 'detail' }, line.detail)))) });
     }
     if (chat.draft) {
-      rows.push(el('li', { class: 'agent draft', 'data-line': 'draft' },
+      const draft = { role: 'agent', at: 0, text: chat.draft.length > 20_000 ? `…${chat.draft.slice(-20_000)}` : chat.draft, key: 'draft' };
+      rows.push({ key: 'draft', facts: messageFacts(draft, agent, ctx), draw: () => el('li', { class: 'agent draft', 'data-line': 'draft' },
         el('div', { class: 'who' }, el('span', { class: 'avatar' }, icon('bot')), el('span', { class: 'name' }, agent), el('span', { class: 'at' }, t('web.feed.writing'))),
-        messageRow({ role: 'agent', at: Date.now(), text: chat.draft.length > 20_000 ? `…${chat.draft.slice(-20_000)}` : chat.draft, key: 'draft' }, agent, ctx).querySelector('.text')));
+        messageRow({ ...draft, at: Date.now() }, agent, ctx).querySelector('.text')) });
     }
     return rows;
   }
@@ -399,14 +407,18 @@ export function createSideChats({
 
     const lines = find('lines');
     const showing = `${openKey}\u0000${view.selected ?? ''}`;
-    if (showing !== drawn) thread.follow();
+    const another = showing !== drawn;
+    if (another) thread.follow();
     drawn = showing;
     thread.keep(() => {
       const focusedLine = lines.contains(doc.activeElement) ? doc.activeElement.closest('li')?.dataset.line : undefined;
-      const rows = chat ? lineRows(chat, session, task) : view.sending ? [messageRow({ role: 'you', at: view.sending.at, text: view.sending.text, attachments: view.sending.attachments, pending: true, key: 'pending' }, agentName(context().session?.agent ?? 'agent'), { node: task.node, session: task.session })] : [];
-      lines.replaceChildren(...rows);
+      if (another) lines.replaceChildren();
+      const sending = { role: 'you', at: view.sending?.at, text: view.sending?.text, attachments: view.sending?.attachments, pending: true, key: 'pending' };
+      const ctx = { node: task.node, session: task.session };
+      const agent = agentName(context().session?.agent ?? 'agent');
+      drawRows(lines, chat ? lineRows(chat, session, task) : view.sending ? [{ key: 'pending', facts: messageFacts(sending, agent, ctx), draw: () => messageRow(sending, agent, ctx) }] : []);
       if (chat?.error) lines.append(el('li', { class: 'event tone-error' }, icon('octagon-x'), el('span', { class: 'event-text' }, chat.error)));
-      if (focusedLine !== undefined) lines.querySelector(`li[data-line="${CSS.escape(focusedLine)}"] button`)?.focus({ preventScroll: true });
+      if (focusedLine !== undefined && !lines.contains(doc.activeElement)) lines.querySelector(`li[data-line="${CSS.escape(focusedLine)}"] button`)?.focus({ preventScroll: true });
     });
 
     const field = find('text');
