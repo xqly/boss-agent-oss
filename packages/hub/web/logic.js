@@ -1682,6 +1682,71 @@ export function statusIssues(info, admin = false) {
   return issues;
 }
 
+/** In this tab, the version a reload was last made for: one that brought this page back is not tried again. */
+const PAGE_RELOAD_KEY = 'boss.hub.pageReload';
+
+/**
+ * Keeps an open page the one HQ serves (ADR-0047). `own` is the version HQ wrote into
+ * this page as it served it, and `/api/v1/health` says the one it serves now, which
+ * changes with the checkout as well as with a restart. A page out of date reloads
+ * itself when `check(true)` says it is opening or coming back into view, unless `busy()`
+ * says the Boss is in the middle of something, or a reload for that version already
+ * brought this one back. Otherwise it only says so, in `state.stale`.
+ */
+export function createPageFreshness(own, request, onChange = () => {}, {
+  reload = () => globalThis.location.reload(),
+  storage = globalThis.sessionStorage,
+  busy = () => false,
+} = {}) {
+  const state = { stale: false };
+  let asking = null;
+  let arriving = false;
+  const tried = () => {
+    try {
+      return storage?.getItem(PAGE_RELOAD_KEY) ?? null;
+    } catch {
+      return null;
+    }
+  };
+  const remember = (version) => {
+    try {
+      if (version === null) storage?.removeItem(PAGE_RELOAD_KEY);
+      else storage?.setItem(PAGE_RELOAD_KEY, version);
+    } catch {
+      // Nothing kept: a reload that brings this page back may be tried once more.
+    }
+  };
+  async function ask() {
+    const result = await Promise.resolve().then(() => request('GET', '/api/v1/health')).catch(() => null);
+    // Whatever asks from here on is answered afresh.
+    asking = null;
+    const arrived = arriving;
+    arriving = false;
+    const page = result?.status === 200 ? result.body?.page : null;
+    // No answer, or an HQ that does not say: nothing to go by.
+    if (typeof page !== 'string' || page === '') return;
+    const stale = page !== own;
+    if (stale !== state.stale) {
+      state.stale = stale;
+      onChange();
+    }
+    if (!stale) return remember(null);
+    if (!arrived || busy() || tried() === page) return;
+    remember(page);
+    reload();
+  }
+  return {
+    state,
+    /** `arrived`: the page is opening or coming back into view, when a reload takes nothing from under the Boss. */
+    check(arrived = false) {
+      if (!own) return Promise.resolve();
+      arriving ||= arrived;
+      asking ??= ask();
+      return asking;
+    },
+  };
+}
+
 /** Statuses a page reads as its Hub restarting: no answer, or a proxy with nothing behind it. */
 const HUB_RESTARTING = new Set([0, 502, 503, 504]);
 const HUB_UPDATE_DONE = new Set(['succeeded', 'failed', 'unconfirmed']);

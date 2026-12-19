@@ -122,8 +122,14 @@ Every error has the same shape. Some errors add fields beside `error`:
 ### `GET /api/v1/health`
 Needs no authentication.
 ```json
-{ "ok": true, "version": "0.3.0", "api": 1, "now": 1790000000000 }
+{ "ok": true, "version": "0.3.0", "api": 1, "page": "3f2a9c0d1e4b5a67", "now": 1790000000000 }
 ```
+
+`page` names the page HQ serves now: a digest of all its files, catalogs included,
+which changes when they do, with or without a restart. HQ writes the same value into
+the page as it serves it, in `<meta name="boss-page">`; a page whose own value differs
+is out of date ([ADR-0047](./adr/0047-an-open-page-follows-the-files-hq-serves.md)).
+An older HQ leaves it out.
 
 ### System status and resource history
 

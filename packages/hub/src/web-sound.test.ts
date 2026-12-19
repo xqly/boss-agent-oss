@@ -295,6 +295,7 @@ describe('web sound: page integration', () => {
       statusReader: { close() {}, open() {} },
       rememberTaskReading() {},
       hubUpdates: { close() {}, open() {} }, renderHubUpdate() {}, refreshHubPermission() {},
+      pageFreshness: { check: async () => {} },
     });
     page.startSound();
     page.onFrame(hello());

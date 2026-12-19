@@ -57,3 +57,7 @@ exemption from the phone's background limits.
 
 *2026-12-19:* the Operator chose the connection the app holds open
 ([ADR-0046](./0046-the-android-app-holds-its-own-connection-for-push.md)).
+
+*2026-12-19:* the app has no reload of its own, so its page could stay days behind the
+browser's. An open page now moves to the one HQ serves by itself
+([ADR-0047](./0047-an-open-page-follows-the-files-hq-serves.md)).
