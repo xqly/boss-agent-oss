@@ -70,6 +70,12 @@ class AddressActivity : ComponentActivity() {
     }
 
     private fun open(hub: HubAddress) {
+        // The sign-in and what was shown belong to the HQ chosen before.
+        if (SavedHub.read(this) != hub) {
+            PushService.stop(this)
+            SavedSignIn.clear(this)
+            Notices.clear(this)
+        }
         SavedHub.write(this, hub)
         // A fresh task, so the page of a Hub chosen before is not left behind it.
         startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))

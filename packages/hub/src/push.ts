@@ -1,20 +1,21 @@
-import type { ApprovalOutcome, ControlEvent, Logger, NotificationCategory, ParkKind } from '@boss/protocol';
-import { abbreviateSessionId, describeError, NotificationGate, projectDisplayName, sessionLabel, turnCompletion } from '@boss/protocol';
+import type { ApprovalOutcome, ApprovalSummary, ControlEvent, Logger, NotificationCategory, ParkKind } from '@boss/protocol';
+import { abbreviateSessionId, describeError, NotificationGate, projectDisplayName, requestCategory, sessionLabel, turnCompletion } from '@boss/protocol';
 import { english, type BossTranslator } from '@boss/i18n';
 import { notificationFilter } from './notifications.js';
+import type { PushItem } from './push-stream.js';
 import type { HubState } from './state.js';
 import type { DeviceRow, HubStore } from './store.js';
 
 /**
- * Push notifications to the phone apps that will one day exist.
+ * Push notifications to the phone apps.
  *
- * The registry and the payload are the contract, and ship now; the sender that talks
- * to APNs or FCM does not, because there is no app to receive it yet. `PushSender` is
- * the seam a real one plugs into.
+ * The Android app holds its own connection to HQ and gets each message there
+ * (`direct`, ADR-0046). The Device registry and `PushSender` are the seam an APNs or
+ * FCM sender plugs into; none is written yet, so registered Devices get nothing.
  *
- * A payload crosses Apple's or Google's servers, so it carries only what a lock screen
- * needs and never `tool_input`: the command an agent wants to run can hold a secret,
- * and the app fetches the full Approval over the Client API when it is opened.
+ * A payload could cross Apple's or Google's servers, so it carries only what a lock
+ * screen needs and never `tool_input`: the command an agent wants to run can hold a
+ * secret, and the app fetches the full Approval over the Client API when it is opened.
  */
 
 export type PushKind = 'approval.requested' | 'approval.reminder' | 'approval.decided' | 'turn.completed' | 'session.settled';
@@ -61,7 +62,15 @@ export class PushDispatcher {
 
   constructor(
     /** `i18n` is the language of the lock screen: hub.json's `language`, English by default. */
-    private readonly deps: { store: HubStore; state: HubState; sender: PushSender; logger: Logger; i18n?: BossTranslator },
+    private readonly deps: {
+      store: HubStore;
+      state: HubState;
+      sender: PushSender;
+      logger: Logger;
+      i18n?: BossTranslator;
+      /** The connections the User's apps hold to HQ (ADR-0046). */
+      direct?: { publish(owner: string, message: PushMessage): void };
+    },
   ) {
     this.i18n = deps.i18n ?? english;
   }
@@ -79,15 +88,64 @@ export class PushDispatcher {
     if (!unlabelled || category === null) return;
     // A decision clears its Approval from every other phone, whatever the User muted.
     if (e.type !== 'approval.decided' && !gate.allows(category)) return;
-    const message: PushMessage = { ...unlabelled, category, title: `${this.i18n.t('common.categoryLabel', { name: this.i18n.t(`web.notifications.categories.${category}`) })} ${unlabelled.title}` };
+    const message = this.labelled(unlabelled, category);
     // Only the phones of the User whose Node it is, and none while they are disabled.
     if (this.deps.store.user(owner)?.disabled_at !== null) return;
+    this.deps.direct?.publish(owner, message);
     const devices = this.deps.store.listDevices(owner);
     for (const device of devices) {
       this.deps.sender.send(device, message).catch((error: unknown) => {
         this.deps.logger.warn('push failed', { device: device.id, kind: message.kind, error: describeError(error) });
       });
     }
+  }
+
+  /**
+   * Every request still waiting on `owner`, as its own push would show it, for a phone
+   * that connects now: it may have been away when the request was made. `owns` says
+   * whether HQ's picture of a Leader is this User's, as a reused name may not be yet.
+   */
+  pending(owner: string, owns: (node: string) => boolean): PushItem[] {
+    if (this.deps.store.user(owner)?.disabled_at !== null) return [];
+    const gate = this.gateFor(owner);
+    const items: PushItem[] = [];
+    for (const { name } of this.deps.store.listNodes(owner)) {
+      if (!owns(name)) continue;
+      for (const approval of this.deps.state.approvals(name)) {
+        const category = requestCategory(approval.kind);
+        if (!gate.allows(category)) continue;
+        items.push({ at: approval.requested_at, message: this.labelled(this.requestMessage(name, approval), category) });
+      }
+    }
+    return items;
+  }
+
+  /** The message with its category, whose name also starts the title (ADR-0044). */
+  private labelled(unlabelled: Omit<PushMessage, 'category'>, category: NotificationCategory): PushMessage {
+    const label = this.i18n.t('common.categoryLabel', { name: this.i18n.t(`web.notifications.categories.${category}`) });
+    return { ...unlabelled, category, title: `${label} ${unlabelled.title}` };
+  }
+
+  /** A request's own push, from the event that made it or from HQ's picture of it. */
+  private requestMessage(
+    node: string,
+    request: Pick<ApprovalSummary, 'approval_id' | 'session_id' | 'project' | 'kind' | 'tool_name' | 'expires_at'>,
+  ): Omit<PushMessage, 'category'> {
+    const { t } = this.i18n;
+    return {
+      node,
+      kind: 'approval.requested',
+      collapse_id: `${node}:${request.approval_id}`,
+      session_id: request.session_id,
+      approval_id: request.approval_id,
+      project: request.project,
+      tool_name: request.tool_name,
+      park_kind: request.kind,
+      outcome: null,
+      expires_at: request.expires_at,
+      title: t('push.title', { what: t(`push.${request.kind}`), node }),
+      body: `${projectDisplayName(request.project, this.deps.state.session(node, request.session_id)?.cwd)}: ${request.tool_name}`,
+    };
   }
 
   private gateFor(owner: string): NotificationGate {
@@ -113,22 +171,8 @@ export class PushDispatcher {
     };
     // eslint-disable-next-line @typescript-eslint/switch-exhaustiveness-check -- Only events that require the user's attention produce a push.
     switch (e.type) {
-      case 'approval.requested': {
-        const noun = t(`push.${e.kind}`);
-        return {
-          ...blank,
-          kind: e.type,
-          collapse_id: `${node}:${e.approval_id}`,
-          session_id: e.session_id,
-          approval_id: e.approval_id,
-          project: e.project,
-          tool_name: e.tool_name,
-          park_kind: e.kind,
-          expires_at: e.expires_at,
-          title: t('push.title', { what: noun, node }),
-          body: `${projectDisplayName(e.project, this.deps.state.session(node, e.session_id)?.cwd)}: ${e.tool_name}`,
-        };
-      }
+      case 'approval.requested':
+        return this.requestMessage(node, e);
       case 'approval.reminder': {
         const approval = this.deps.state.approval(node, e.approval_id);
         return {

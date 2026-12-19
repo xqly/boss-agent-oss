@@ -39,6 +39,7 @@ import { API_VERSION, isNodeName, isRecord } from './wire.js';
 import { internalAccount } from './api-internal.js';
 import { AssistantFileError } from './assistant-files.js';
 import type { AssistantFiles } from './assistant-files.js';
+import type { PushStreams } from './push-stream.js';
 import type { InternalAnswer, InternalCall } from './api-internal.js';
 
 /**
@@ -97,6 +98,8 @@ export interface ApiContext {
   watchCards?: () => void;
   /** Files the Operator sends their Secretary (ADR-0038); absent from fixtures that send none. */
   assistantFiles?: AssistantFiles;
+  /** The connections the phone apps hold for their pushes (ADR-0046); absent from fixtures that hold none. */
+  pushStreams?: PushStreams;
 }
 
 /** Bodies are commands and short answers. Nothing legitimate comes near this. */
@@ -246,8 +249,8 @@ async function route(req: IncomingMessage, res: ServerResponse, url: URL, ctx: A
   const signedIn = authorise(req, ctx);
   const { user } = signedIn;
   const rest = parts.slice(2);
-  // Sign-ins, push devices and the Secretary itself are the account holder's alone.
-  if (internalAccount(req) !== undefined && ['me', 'signout', 'devices', 'assistant'].includes(rest[0] ?? '')) {
+  // Sign-ins, push devices and pushes, and the Secretary itself are the account holder's alone.
+  if (internalAccount(req) !== undefined && ['me', 'signout', 'devices', 'push', 'assistant'].includes(rest[0] ?? '')) {
     throw new HttpError(403, 'not_internal', 'this is not reachable from inside HQ');
   }
 
@@ -308,6 +311,13 @@ async function route(req: IncomingMessage, res: ServerResponse, url: URL, ctx: A
   if (rest[0] === 'channels') return channelRoute(req, res, method, rest.slice(1), user, ctx);
   if (rest[0] === 'notifications') return notificationRoute(req, res, method, rest.slice(1), user, ctx);
   if (rest[0] === 'settings') return settingsRoute(req, res, method, rest.slice(1), user, ctx);
+  if (rest[0] === 'push') {
+    // The phone app's own connection for its pushes (ADR-0046), open until it or HQ ends it.
+    if (rest.length !== 1 || !ctx.pushStreams) throw new HttpError(404, 'not_found', 'no such endpoint');
+    allow(method, ['GET']);
+    ctx.pushStreams.attach(req, res, user.id, signedIn.tokenHash);
+    return;
+  }
   const deviceId = deviceOf(req, user, ctx);
   const decidedBy = deviceId ? `hub:${user.username}@${deviceId}` : `hub:${user.username}`;
   const owned = new Set(ctx.store.listNodes(user.id).map((row) => row.name));

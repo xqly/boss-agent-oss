@@ -1893,6 +1893,16 @@
       "unreachable": "HQ is unreachable. Check your connection, then retry.",
       "retry": "Retry",
       "downloadUnavailable": "Files cannot be downloaded in the app. Download them from HQ in a browser."
+    },
+    "notifications": {
+      "asks": "Needs you",
+      "results": "Task results",
+      "connection": "Connection to HQ"
+    },
+    "push": {
+      "connected": "Connected to HQ",
+      "connecting": "Connecting to HQ…",
+      "signedOut": "Your HQ sign-in has ended. Open the app to sign in again."
     }
   }
 }

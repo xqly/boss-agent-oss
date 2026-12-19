@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The tie of ic_launcher_monochrome, at the size of a status-bar icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
+    <group android:translateY="0.8">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M12.33 6.42A1.6 1.6 0 0 1 13.85 4.3L18.15 4.3A1.6 1.6 0 0 1 19.67 6.42L18.54 9.68A0.5 0.5 0 0 1 18.41 9.89L17.56 10.66A0.5 0.5 0 0 0 17.45 11.23L18.7 14.06A0.35 0.35 0 0 1 18.49 14.53L12.87 16.5A0.35 0.35 0 0 1 12.43 16.02L14.55 11.23A0.5 0.5 0 0 0 14.44 10.66L13.59 9.89A0.5 0.5 0 0 1 13.46 9.68ZM19.08 15.72A0.35 0.35 0 0 1 19.52 15.91L20.53 18.21A0.35 0.35 0 0 1 20.33 18.68L10.99 21.95A0.35 0.35 0 0 1 10.62 21.86L10.44 21.66A0.76 0.76 0 0 1 10.3 20.85L11.31 18.56A0.35 0.35 0 0 1 11.52 18.37ZM20.92 19.88A0.35 0.35 0 0 1 21.35 20.07L21.56 20.54A1.27 1.27 0 0 1 21.33 21.91L17.47 26.1A2 2 0 0 1 14.53 26.1L12.11 23.48A0.35 0.35 0 0 1 12.25 22.91Z" />
+    </group>
+</vector>

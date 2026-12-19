@@ -204,7 +204,7 @@ each app.
 
 The same page replaces a Leader's badge and removes a Leader; either cuts off a connected Leader at once. From a shell on HQ's machine: `hq add-leader <name> --user <username>`, `add-leader <name> --rotate`, `remove-leader <name>`, `hq leaders`; these cut a connected Leader off within 30 s.
 
-The page is one client of HQ's API. The Android app in `apps/android/` shows that same page on a phone ([ADR-0028](./adr/0028-the-android-app-shows-the-hub-page.md)); [SETUP.md](../SETUP.md#the-android-app) says how to build and install it. An iOS app or native screens, when they come, will be further clients, and [docs/hub-api.md](./hub-api.md) is their contract. Phones can already register for push, but nothing is sent yet, and the Android app does not register.
+The page is one client of HQ's API. The Android app in `apps/android/` shows that same page on a phone ([ADR-0028](./adr/0028-the-android-app-shows-the-hub-page.md)); [SETUP.md](../SETUP.md#the-android-app) says how to build and install it. Once you sign in there, it also shows HQ's pushes as the phone's own notifications, even with the app closed: what waits on you, which pops up and sounds, and how each task went. It holds its own connection to HQ for them, so no Google or phone-maker service is involved, and it keeps a quiet *Connected to HQ* line in the notification shade while it does ([ADR-0046](./adr/0046-the-android-app-holds-its-own-connection-for-push.md)). Which kinds arrive is the Channels column of HQ's Notifications view; tapping one opens its task. An iOS app or native screens, when they come, will be further clients, and [docs/hub-api.md](./hub-api.md) is their contract.
 
 ### Plan with the Secretary
 

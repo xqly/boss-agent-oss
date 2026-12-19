@@ -31,7 +31,7 @@ A sign-in token lasts 30 days. It ends early when it is signed out, when its Use
 
 **What each account may reach:**
 
-- A User reaches `/me`, `/signout`, `/status`, their own `/channels`, `/notifications` and `/todos`, and every route below about Leaders, interns, Approvals, events and devices, filtered to their own Leaders. A Leader that is another User's answers `404 unknown_node`, exactly as a name nobody has.
+- A User reaches `/me`, `/signout`, `/status`, their own `/channels`, `/notifications` and `/todos`, and every route below about Leaders, interns, Approvals, events, devices and pushes, filtered to their own Leaders. A Leader that is another User's answers `404 unknown_node`, exactly as a name nobody has.
 - The Admin reaches `/me`, `/signout`, `/users`, `/status`, `/hub/metrics`, `/hub/logs` and `/hub/update`. Leader, channel, notification and Todo routes answer `403 users_only`.
 - Only the Admin reaches `/users`; a User gets `403 admin_only`.
 - HQ's resource details, `/hub/metrics` and `/hub/logs` are Admin-only. A User's `/status` includes only HQ's version and reachability, never its machine readings or global counts.
@@ -1105,7 +1105,7 @@ Each change sends `knowledge.changed` to your streams.
 
 Your own Secretary window ([ADR-0032](./adr/0032-the-assistant-runs-in-the-hub.md)): one conversation that never ends, and the Proposals the Secretary makes in it. Its routes and frames keep the names from before they were renamed: `assistant` for the Secretary and `card` for a Proposal. The model reads your Leaders, Projects, tasks and Todos and opens Proposals; only the routes below that the page calls on your behalf start, send, end, answer or change anything. The Admin has a window of its own on the same routes, whose Secretary reads the accounts and HQ and proposes account changes and HQ's update ([ADR-0037](./adr/0037-the-secretary-drafts-answers-and-modes.md)); for the Admin, Start and `todo_id` are `403 users_only`, and the Admin has no stream, so its page reads `GET /api/v1/assistant` while the window is open.
 
-The Secretary reads beyond its lists, and a confirmed Proposal of changes runs, through this API, called inside HQ as your account ([ADR-0036](./adr/0036-the-secretary-acts-through-its-accounts-api.md)): each read and each change is checked and answered exactly as the page's request would be. Such a call carries no token and cannot be made over the network; `/me`, `/signout`, `/devices` and `/assistant` refuse it with `403 not_internal`.
+The Secretary reads beyond its lists, and a confirmed Proposal of changes runs, through this API, called inside HQ as your account ([ADR-0036](./adr/0036-the-secretary-acts-through-its-accounts-api.md)): each read and each change is checked and answered exactly as the page's request would be. Such a call carries no token and cannot be made over the network; `/me`, `/signout`, `/devices`, `/push` and `/assistant` refuse it with `403 not_internal`.
 
 - `GET /api/v1/assistant` returns `{"available", "model", "entries", "more", "cards", "running", "now"}`. `available` is false when HQ has no key. `entries` are the newest 80, oldest first: `{"seq", "kind": "operator", "text", "surface", "answered", "turn", "todo_id"?}`, `{"seq", "kind": "reply", "text"}` and `{"seq", "kind": "event", "event"}`, each with `at`. `turn` is the id of the turn that took the message up, null until one has; the page shows it as the message's debug ID, and `boss hq secretary-log <turn>` prints that turn on HQ's machine. `?before=<seq>` pages back. `running` is `{"turn", "since", "draft", "tool"}` while a turn runs, else null.
 - `POST /api/v1/assistant/messages {"text", "time_zone"?, "todo_id"?}` returns `202 {"seq", "created"}`. Text is up to 16,000 characters. With an `Idempotency-Key`, a retry is the same message. A message sent while a turn runs waits for the next turn. `409 assistant_unavailable` without a key.
@@ -1291,9 +1291,9 @@ Reconnect with backoff: the page starts at 1 s and doubles up to 30 s.
 
 ## Push notifications
 
-HQ stores devices and builds a payload for each event worth a notification. It does **not** yet send to APNs or FCM: the sender is a pluggable interface (`PushSender`) whose only implementation logs, because no app exists yet.
+HQ builds a payload for each event worth a notification. The Android app receives it over its own connection, `GET /api/v1/push` (below, [ADR-0046](./adr/0046-the-android-app-holds-its-own-connection-for-push.md)). HQ also stores Devices, but does **not** yet send to APNs or FCM: that sender is a pluggable interface (`PushSender`) whose only implementation logs.
 
-A payload crosses Apple's or Google's servers, so it **never carries `tool_input`**. It holds only what a lock screen needs, and the app fetches the Approval over this API when opened.
+A payload could cross Apple's or Google's servers, so it **never carries `tool_input`**. It holds only what a lock screen needs, and the app fetches the Approval over this API when opened.
 
 ```json
 { "kind": "approval.requested",
@@ -1319,6 +1319,19 @@ A payload goes to the devices of the User who owns the Leader, and to nobody els
 Nothing is pushed when a Leader reconnects and its picture is replaced, because a corrected picture is not news.
 
 `title` and `body` are written in HQ's `language` (`hub.json`, English by default). The machine-readable fields (`kind`, `outcome`, `tool_name`, …) never change with it.
+
+### The app's own connection: `GET /api/v1/push`
+
+A User's sign-in token as `Authorization: Bearer`. The answer is `200` with `Content-Type: text/event-stream`, and it stays open until the client or HQ ends it. Each event's `data` is one line of JSON.
+
+| `event` | `data` | When |
+|---|---|---|
+| `push` | `{"at": <ms>, "message": <payload>}` | Each payload above, as HQ makes it |
+| `pending` | `{"items": [{"at": <ms>, "message": <payload>}, …]}` | Once per connection, after any `push` events it replays: every request still waiting, as its `approval.requested` payload, with `at` when it was made |
+
+Every event has an `id`, `<run>:<number>`. Send the last one received as `Last-Event-ID` when reconnecting, and HQ first replays the pushes made since, from the last hour and at most the last hundred, keeping only the last of each `collapse_id`. A request decided in the meantime therefore comes back as its decision. An id from an earlier HQ run, or one older than what is kept, replays nothing. `pending`'s id is the latest at the moment of connecting.
+
+A comment line (`: ping`) comes every 45 seconds. A client that hears nothing for much longer should reconnect. When the sign-in ends (signed out, the password changed or reset, the User disabled, expired), HQ ends the response, and the next request answers `401`. The Admin gets `403 users_only`, and a call made inside HQ gets `403 not_internal`.
 
 ## Languages
 

@@ -1881,6 +1881,16 @@
       "unreachable": "无法连接到总部。请检查网络后重试。",
       "retry": "重试",
       "downloadUnavailable": "应用内无法下载文件，请在浏览器中打开总部下载。"
+    },
+    "notifications": {
+      "asks": "需要你处理",
+      "results": "任务结果",
+      "connection": "与总部的连接"
+    },
+    "push": {
+      "connected": "已连接总部",
+      "connecting": "正在连接总部…",
+      "signedOut": "总部的登录已失效。打开应用重新登录。"
     }
   }
 }

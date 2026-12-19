@@ -577,6 +577,18 @@ function forgetToken() {
 }
 
 /**
+ * Tells the Android app's frame who is signed in, for its own connection to HQ's pushes
+ * (ADR-0046). `bossApp` is there only inside the app, and only on the HQ it was given.
+ */
+function tellApp(message) {
+  try {
+    globalThis.bossApp?.postMessage(JSON.stringify(message));
+  } catch {
+    // An app that cannot take it shows the page all the same.
+  }
+}
+
+/**
  * Trades a username and password for a sign-in token, kept for this tab or, with
  * Remember, this browser. The password itself is kept nowhere.
  */
@@ -624,6 +636,8 @@ async function enter(token) {
     startAdmin();
     return null;
   }
+  // A User's pushes reach the app too; the Admin has none.
+  tellApp({ t: 'signin', token });
   const nodes = await api('GET', '/api/v1/nodes');
   if (nodes.status === 200) { state.nodes = nodes.body.nodes; state.hubBuild = nodes.body.hub_build; state.pageBuild = nodes.body.hub_build; }
   $('account-open').textContent = state.me.username;
@@ -662,6 +676,7 @@ async function signOut(reason) {
   state.attachments?.reset();
   state.newAttachments?.reset();
   forgetToken();
+  tellApp({ t: 'signout' });
   try {
     for (const key of Object.keys(sessionStorage)) {
       if (key.startsWith(`${DRAFT_KEY}:`) || key.startsWith(READING_KEY)) sessionStorage.removeItem(key);
