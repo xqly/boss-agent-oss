@@ -771,5 +771,5 @@ export function createAssistant({ elements, api, t, errorText, markdown, nodes, 
   input.addEventListener('input', () => drafts?.save(input.value));
   stop.addEventListener('click', () => void halt());
   more.addEventListener('click', () => void earlier());
-  return { state, load, schedule, delta, activity, render, renderSend, restoreDraft, plan, follow: thread.follow };
+  return { state, load, schedule, delta, activity, render, renderSend, restoreDraft, plan, follow: thread.follow, atEnd: thread.atEnd };
 }

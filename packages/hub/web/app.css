@@ -52,7 +52,9 @@
   --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Monaco, Consolas, monospace;
   --ease: cubic-bezier(.16, 1, .3, 1);
   --sidebar-w: 240px;
-  --bar-h: 60px;
+  --bar-h: 48px;
+  /* What the bar and tabs leave on a phone while the Boss reads (ADR-0045). */
+  --strip-h: 32px;
   --rail-w: 320px;
   /* Side chats, beside a task: wider than the facts' panel, for prose and code. */
   --side-w: clamp(320px, 32vw, 460px);
@@ -293,19 +295,29 @@ input[type=checkbox], input[type=radio] { accent-color: var(--primary); margin: 
 .crumbs li { display: flex; align-items: center; min-width: 0; flex: 0 1 auto; }
 .crumbs li:last-child { flex: 0 1000 auto; }
 .crumbs li > span, .crumb-link { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.crumbs li.machine > span { font: 12.5px var(--mono); }
+.crumbs li.machine > :is(span, button) { font: 12.5px var(--mono); }
 .crumb-separator { width: 14px; height: 14px; margin: 0 10px; }
-.crumbs [aria-current="page"] { color: var(--text); }
-.crumbs li:first-child > :is(span, button), .crumbs ol.single span {
-  font-weight: 600; text-transform: uppercase; letter-spacing: .05em;
-}
-.crumbs ol.single span { color: var(--text); }
-.crumb-link { min-height: var(--control-size); min-width: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--muted); font-size: 14px; }
+/* The last step is the page's title: the view's own heading is not shown again in the work (ADR-0045). */
+.crumbs [aria-current="page"] { color: var(--text); font-weight: 600; }
+.crumb-link { display: block; min-height: var(--control-size); min-width: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--muted); font-size: 14px; text-align: start; }
 .crumb-link:hover:not(:disabled) { background: none; color: var(--text); }
+/* The page's title keeps room of its own; the steps before it give way first. */
+.crumbs li:last-child { min-width: min(10em, 50%); }
+/* A task's title opens its Properties; where they are not beside the work, it says under it the task's state and where it runs. */
+.crumb-current { display: inline-flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; max-width: 100%; text-align: start; color: var(--text); }
+.crumb-current:hover:not(:disabled) { color: var(--text); }
+.crumb-title { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crumb-sub { display: none; }
 
 .toolbar { display: flex; align-items: center; gap: 4px; flex: none; min-width: 0; }
 .waiting-open { gap: 6px; padding: 0 10px; font-size: 13px; }
-/* Inline beside the bar's other controls when there is room, else a menu (below). */
+/* The open view's own buttons, after its title: inline on a wide bar, a menu from ⋯ on a phone (below). */
+.view-menu-open { display: none; }
+#view-menu { display: contents; }
+.bar-actions { display: flex; align-items: center; gap: 2px; flex: none; min-width: 0; margin-right: 8px; }
+.bar-actions > button { min-height: var(--control-size); padding: 0 10px; font-size: 13px; white-space: nowrap; }
+.bar-actions > .session-state { margin-right: 6px; white-space: nowrap; }
+/* Without popovers the account controls stand inline; with them, a menu (below). */
 .account-menu-open { display: none; }
 #account-menu { display: contents; }
 .account-name { font: 12.5px var(--mono); max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -329,9 +341,6 @@ input[type=checkbox], input[type=radio] { accent-color: var(--primary); margin: 
 .navigation-todos { display: grid; padding: 0 12px; margin-bottom: 2px; }
 .navigation-management > .nav-label { margin: 0 -12px 2px; }
 .navigation-toggle, .navigation-backdrop { display: none; }
-.overview-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 24px; }
-.overview-heading h2 { margin: 2px 0 0; font-size: 20px; overflow-wrap: anywhere; }
-.overview-heading > div { min-width: 0; flex: 1 1 100%; margin-bottom: 4px; }
 .content {
   grid-area: main; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
   padding: 0 24px 48px; scrollbar-gutter: stable;
@@ -356,11 +365,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--primary); margin: 
   .app.panel-folded:not(.focused-view) #activity, .app.panel-folded:not(.focused-view):not(.side-open) .task-summary {
     visibility: hidden; transform: translateX(100%);
   }
-  .activity > h2, .app:not(.side-open) .task-summary > .rail-title {
-    position: sticky; top: 0; z-index: 1; display: flex; align-items: center; height: 48px;
-    margin: 0 0 4px; padding: 0 16px; border-bottom: 1px solid var(--line); background: var(--panel);
-    font-size: 14px; font-weight: 500;
-  }
+  .app:not(.side-open) .task-summary > .rail-head { display: flex; }
   .activity .feed > li { padding: 12px 16px 12px 32px; }
   .activity .feed > li::before { left: 18px; }
   .activity .feed-empty { padding: 12px 16px; }
@@ -423,6 +428,62 @@ body.panel-dragging { cursor: col-resize; user-select: none; }
   .app.workspace-folded .workspace-handle::after { left: auto; right: 0; }
   .side-handle { display: block; position: absolute; z-index: 2; top: 0; bottom: 0; left: -1px; width: 7px; }
 }
+
+/* ── A task's title in a bar with no panel beside the work: two lines (ADR-0045) ── */
+
+/* Its name, then its state and the Project it runs in; the steps between Workspace and it give way. */
+@media (max-width: 1279px) {
+  .crumbs ol:has(> li.task-crumb) > li:not(:first-child, :last-child) { display: none; }
+  .crumbs li.task-crumb { min-width: min(12em, 70%); }
+  .crumb-title { font-size: 14px; font-weight: 600; line-height: 18px; }
+  .crumb-sub {
+    display: flex; align-items: center; max-width: 100%; overflow: hidden; white-space: nowrap;
+    font-size: 11.5px; font-weight: 400; line-height: 16px; color: var(--muted);
+  }
+  .crumb-state { --sc: var(--muted); --sc-ink: var(--muted); display: inline-flex; flex: none; align-items: center; gap: 4px; color: color-mix(in srgb, var(--sc-ink) 85%, var(--text)); }
+  .crumb-state::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--sc); }
+  .crumb-where { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .crumb-where::before { content: '·'; margin: 0 6px; }
+}
+
+/* ── Below the panel's width: Activity and Properties over the work (ADR-0045) ── */
+
+/*
+ * Where the work has no room for a panel beside it, the bar's panel button opens it over the
+ * work: a drawer from the right on a tablet or a half-screen window, the whole screen on a
+ * phone. Closed, neither Activity nor Properties takes room in the work.
+ */
+.panel-backdrop { display: none; }
+@media (max-width: 1279px) {
+  .app:not(.focused-view):not(.admin):not(.side-open) .panel-toggle { display: inline-flex; }
+  .app:not(.panel-sheet) #activity, .app:not(.panel-sheet):not(.side-open) #task-summary { display: none; }
+  .app.panel-sheet #activity, .app.panel-sheet:not(.side-open) #task-summary {
+    position: fixed; z-index: 25; top: var(--work-top); right: 0; bottom: 0; width: min(var(--rail), 100%); max-width: none;
+    margin: 0; padding: 0 0 24px; overflow-y: auto; overscroll-behavior: contain;
+    background: var(--panel); border: 0; border-left: 1px solid var(--line); border-radius: 0; box-shadow: var(--shadow-md);
+    scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent;
+  }
+  .app.panel-sheet:not(.side-open) #task-summary > .rail-head { display: flex; }
+  .app.panel-sheet .panel-close { display: inline-flex; }
+  .app.panel-sheet .panel-backdrop:not([hidden]) { display: block; position: fixed; z-index: 24; inset: var(--work-top) 0 0 0; background: rgb(0 0 0 / .3); }
+  .activity .feed > li { padding: 12px 16px 12px 32px; }
+  .activity .feed > li::before { left: 18px; }
+  .activity .feed-empty { padding: 12px 16px; }
+}
+@media (max-width: 760px) {
+  .app.panel-sheet #activity, .app.panel-sheet:not(.side-open) #task-summary {
+    z-index: 30; inset: 0; width: auto; border-left: 0; box-shadow: none; padding-bottom: env(safe-area-inset-bottom);
+  }
+  .app.panel-sheet .rail-head { height: var(--bar-h); }
+  .app.panel-sheet .panel-backdrop { display: none; }
+  .app.panel-sheet .rail-side-open:not([hidden]) { display: inline-flex; }
+  /* On a phone the panel's button counts the task's side chats, which open from Properties. */
+  .app:has(> .content > #task:not([hidden])) .panel-side-count:not(:empty) {
+    position: absolute; top: 4px; right: 2px; display: inline-grid; place-items: center; height: 16px; line-height: 16px;
+    box-shadow: 0 0 0 2px var(--bg);
+  }
+}
+.panel-side-count { display: none; }
 
 /* ── Link status, counts, chips: one tint recipe for every state ────────── */
 
@@ -638,8 +699,9 @@ div.confirm-row > .note { margin: 8px 0; }
 
 /* ── Waiting on you ─────────────────────────────────────────────────────── */
 
-.waiting .section-head { margin-top: 24px; }
+.waiting .section-head { margin-top: 20px; }
 .waiting h2 { font-size: 17px; }
+.waiting:has(> .cards:empty) { display: none; }
 
 .empty {
   padding: 32px 20px; border: 1px dashed var(--line-strong); border-radius: var(--radius-lg);
@@ -724,20 +786,18 @@ fieldset > p { margin-bottom: 4px; }
 }
 .new-task label { display: grid; min-width: 0; gap: 6px; font-size: 13px; font-weight: 500; }
 .new-task label > :is(select, textarea) { font-size: var(--field-font-size); font-weight: 400; }
-#new-prompt { resize: none; min-height: calc(4.5em + 14px); max-height: 28dvh; field-sizing: content; }
-.new-task .optional { color: var(--muted); font-weight: 400; }
 .new-task .wide, .new-task .result, .new-task .aside { grid-column: 1 / -1; }
 .new-task .result { margin-top: -4px; }
 .new-task button { justify-self: start; min-width: 96px; }
 .new-task .icon-button { min-width: var(--control-size); }
 .new-task.dropping { border-color: var(--ring); }
-/* The paperclip beside Create, as beside every box's Send. */
-.new-task-actions { display: flex; align-items: center; gap: 8px; }
-.new-task .hint { margin-top: -8px; }
-.new-task .options-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
-.new-task .options-status p { flex: 1 1 240px; margin: 0; }
+/* A new conversation is a box to write in, atop the overview; it scrolls away with the list (ADR-0045). */
+.new-conversation { margin-top: 20px; }
+.new-composer > :is(.aside, .options-status) { margin: 0; }
+.new-composer .options-status:has(> p:empty) { display: none; }
+.composer-model-id-field { display: contents; }
 .project-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.project-path { margin: 0; overflow-wrap: anywhere; font: 13px var(--mono); }
+.project-path { margin: 0; overflow-wrap: anywhere; font: 12.5px var(--mono); }
 
 .directory-browser { display: grid; gap: 10px; margin: 0; padding: 12px; min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--sunken); }
 .directory-browser > label { font-size: 13px; font-weight: 500; }
@@ -767,20 +827,23 @@ fieldset > p { margin-bottom: 4px; }
 .todo-add input { flex: 1; min-width: 0; }
 .todo-list { list-style: none; margin: 16px 0 0; padding: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); }
 .todo-list:empty { display: none; }
-.todo { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 8px 12px; padding: 14px 16px; }
+/* One row per Todo: its box, its words, its age and its buttons; a phone folds the buttons behind ⋯ (ADR-0045). */
+.todo { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: start; gap: 8px 12px; padding: 10px 16px; }
 .todo + .todo { border-top: 1px solid var(--line); }
 .todo-toggle { display: grid; place-items: center; width: var(--control-size); min-height: var(--control-size); cursor: pointer; }
 .todo-check { width: 18px; height: 18px; }
-.todo-text { flex: 1 1 14rem; min-width: 0; display: grid; gap: 2px; }
+.todo-text { flex: 1 1 14rem; min-width: 0; display: grid; gap: 2px; padding-top: calc((var(--control-size) - 21px) / 2); }
 .todo-title { font-size: 14px; overflow-wrap: anywhere; }
 .todo-notes {
   font-size: 13px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
 }
 .todo.done .todo-title { color: var(--muted); text-decoration: line-through; }
-.todo-age { flex: none; margin-top: 2px; font: 12px var(--mono); color: var(--muted); white-space: nowrap; }
-.todo-actions { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
+.todo-age { flex: none; margin-top: calc((var(--control-size) - 18px) / 2); font: 12px/18px var(--mono); color: var(--muted); white-space: nowrap; }
+.todo-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.todo > .todo-actions { flex-wrap: nowrap; gap: 4px; }
 .todo-actions button { min-height: var(--control-size); padding: 6px 10px; font-size: 13px; }
+.todo-more { display: none; }
 .todo > .confirm-row, .todo > .result { grid-column: 1 / -1; }
 .todo > div.confirm-row { margin-top: 4px; }
 .todo-edit { grid-column: 1 / -1; display: grid; gap: 12px; min-width: 0; }
@@ -864,7 +927,14 @@ td.origin .origin-note { display: block; margin-top: 1px; }
 
 /* The full title, labelled facts and controls belong to the open conversation. */
 .session-summary { min-width: 0; padding: 20px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); }
-.rail-title { display: none; }
+/* The panel's head: its name and, where it lies over the work, the way to close it; on a phone, Side chats too. */
+.rail-head {
+  position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 4px; height: 48px;
+  margin: 0 0 4px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--line); background: var(--panel);
+}
+.rail-head > :is(h2, .rail-title) { flex: 1; min-width: 0; margin: 0; font-size: 14px; font-weight: 500; }
+.task-summary > .rail-head, .panel-close, .rail-side-open { display: none; }
+.rail-side-open { gap: 6px; font-size: 13px; }
 .session-summary-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px 20px; }
 .session-heading { min-width: 0; flex: 1; }
 .session-project { margin: 0 0 4px; font-size: 13px; font-weight: 500; color: var(--muted); overflow-wrap: anywhere; }
@@ -930,7 +1000,7 @@ td.origin .origin-note { display: block; margin-top: 1px; }
 
 /* In the panel beside the work: one column of labelled rows, Paperclip's properties. */
 @media (min-width: 1280px) {
-  .app:not(.focused-view):not(.side-open) .task-summary > :not(.rail-title) { margin-inline: 16px; }
+  .app:not(.focused-view):not(.side-open) .task-summary > :not(.rail-head) { margin-inline: 16px; }
   .app:not(.focused-view):not(.side-open) .task-summary .session-summary-head { flex-direction: column; gap: 10px; margin-top: 16px; }
   .app:not(.focused-view):not(.side-open) .task-summary .session-title { font-size: 16px; }
   .app:not(.focused-view):not(.side-open) .task-summary .session-state { max-width: 100%; }
@@ -944,6 +1014,20 @@ td.origin .origin-note { display: block; margin-top: 1px; }
   .app:not(.focused-view):not(.side-open) .task-summary .session-actions button { flex: 1 1 auto; }
   .app:not(.focused-view):not(.side-open) .task-facts > summary { display: none; }
 }
+/* Over the work, where there is no room beside it (ADR-0045): the same rows. */
+.app.panel-sheet:not(.side-open) .task-summary > :not(.rail-head) { margin-inline: 16px; }
+.app.panel-sheet:not(.side-open) .task-summary .session-summary-head { flex-direction: column; gap: 10px; margin-top: 16px; }
+.app.panel-sheet:not(.side-open) .task-summary .session-title { font-size: 16px; }
+.app.panel-sheet:not(.side-open) .task-summary .session-state { max-width: 100%; }
+.app.panel-sheet:not(.side-open) .session-facts { grid-template-columns: minmax(0, 1fr); gap: 4px; margin-top: 16px; }
+.app.panel-sheet:not(.side-open) .session-fact { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; padding: 4px 0; }
+.app.panel-sheet:not(.side-open) .session-fact dt { margin: 0; padding-top: 1px; }
+.app.panel-sheet:not(.side-open) .fact-directory,
+.app.panel-sheet:not(.side-open) .fact-github,
+.app.panel-sheet:not(.side-open) .fact-background,
+.app.panel-sheet:not(.side-open) .fact-scheduled { grid-template-columns: minmax(0, 1fr); gap: 6px; margin-top: 8px; padding-top: 12px; }
+.app.panel-sheet:not(.side-open) .task-summary .session-actions button { flex: 1 1 auto; }
+.app.panel-sheet:not(.side-open) .task-facts > summary { display: none; }
 
 /* ── Side chats: a panel beside a task (ADR-0027) ───────────────────────── */
 
@@ -1002,24 +1086,15 @@ td.origin .origin-note { display: block; margin-top: 1px; }
   body.side-modal { overflow: hidden; }
 }
 
-/* The way out: a quiet button above the work, where the eye starts. */
-.task-back { margin: 20px 0 0 -10px; padding: 0 10px; color: var(--muted); }
-.task-back:hover:not(:disabled) { color: var(--text); }
-
 /* ── The task's conversation, as Paperclip's chat ───────────────────────── */
 
 /* The conversation scrolls by itself, oldest first; the box to write in stays at its foot. */
 .content:has(> #task:not([hidden])), .content:has(> #shell:not([hidden])) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
 /* A Shell fills the work: its frames stack in one place and are never moved, which would reload them. */
 .content > #shell:not([hidden]) { display: flex; flex-direction: column; flex: 1; min-height: 0; max-width: none; }
-.shell-top { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 12px 20px 8px; }
-.shell-top .task-back { margin: 0 0 0 -10px; }
-.shell-heading { flex: 1 1 12rem; min-width: 0; }
-.shell-heading .session-project { margin: 0; font: 12px var(--mono); color: var(--muted); }
-.shell-heading .session-title { margin: 0; font: 600 15px/1.4 var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.shell-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-#shell > .confirm-row, #shell-confirm:not([hidden]), #shell-note:not([hidden]) { margin: 0 20px 8px; }
-.shell-frames { position: relative; flex: 1; min-height: 0; margin: 0 12px 12px; border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; background: var(--term-bg); }
+/* Its name is the bar's last crumb, and its state and buttons stand in the bar (ADR-0045). */
+#shell > .confirm-row, #shell-confirm:not([hidden]), #shell-note:not([hidden]) { margin: 12px 20px 0; }
+.shell-frames { position: relative; flex: 1; min-height: 0; margin: 12px; border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; background: var(--term-bg); }
 .shell-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; visibility: hidden; }
 .shell-frame.current { visibility: visible; }
 .shell-keys { display: none; }
@@ -1027,11 +1102,9 @@ td.origin .origin-note { display: block; margin-top: 1px; }
 .node-projects .shell-entry .icon { flex: none; color: var(--muted); }
 .node-projects .shell-entry .project-name { font: 12px var(--mono); }
 .content > #task:not([hidden]) { display: flex; flex-direction: column; flex: 1; min-height: 0; max-width: none; overflow-y: auto; }
-.task-top { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 24px 0; }
-.task-top .task-back { margin: 0 0 0 -10px; }
-.task-side-open { margin-left: auto; gap: 6px; }
+.task-side-open { gap: 6px; }
 .side-count:not(:empty) { min-width: 18px; padding: 0 5px; border-radius: var(--radius-full); background: var(--sunken); font: 11px var(--mono); text-align: center; }
-/* Where there is no panel beside the work: a compact summary atop the conversation, scrolling away with it. */
+/* While side chats take the panel: a compact summary atop the conversation, scrolling away with it. */
 .thread-column > .task-summary { margin: 0 0 24px; padding: 12px 16px; }
 .thread-column > .task-summary .session-title { font-size: 16px; }
 .task-facts > summary { margin-top: 8px; font-size: 12.5px; }
@@ -1047,6 +1120,8 @@ td.origin .origin-note { display: block; margin-top: 1px; }
   position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none;
   padding: 20px 24px 16px; scrollbar-gutter: stable;
 }
+/* Focus lands on the conversation when a task opens, for a screen reader; the region needs no ring. */
+.thread:focus { outline: none; }
 /* The conversation fills the work beside the Properties panel; its prose keeps a measure. */
 .thread-column { min-width: 0; }
 .thread-column > .empty { margin-top: 24px; border: 0; }
@@ -1141,7 +1216,7 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
 }
 .composer:focus-within { border-color: var(--ring); }
 .composer textarea {
-  min-height: 48px; max-height: 28dvh; padding: 2px 4px; border: 0; border-radius: 0;
+  min-height: 26px; min-height: calc(1lh + 4px); max-height: 28dvh; padding: 2px 4px; border: 0; border-radius: 0;
   background: transparent; box-shadow: none; resize: none; field-sizing: content; font-size: var(--field-font-size);
 }
 .composer textarea:focus { box-shadow: none; }
@@ -1189,7 +1264,7 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
 .composer-field select:focus { box-shadow: none; }
 .composer-field:has(select:disabled) { opacity: .6; cursor: not-allowed; }
 .composer-field:has(select:disabled):hover { background: none; }
-.composer-field select:disabled { opacity: 1; }
+.composer-field select:disabled { opacity: 1; pointer-events: none; }
 /* The chevron is drawn: the page loads no image it does not serve. */
 .composer-field::after {
   content: ''; position: absolute; top: 50%; right: 13px; width: 5px; height: 5px;
@@ -1205,7 +1280,8 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
 }
 .send:hover:not(:disabled) { background: var(--text); transform: scale(1.05); }
 .send[data-action="send"] .when-stop, .send[data-action="stop"] .when-send { display: none; }
-.send .when-stop rect { fill: currentColor; }
+.send .when-stop rect, .send.stop rect { fill: currentColor; }
+.send:not([hidden]) + .send { margin-left: 0; }
 /* Files going with the next message: one row over the words, scrolling sideways. */
 .composer.dropping { border-color: var(--ring); }
 .composer-attachments {
@@ -1333,7 +1409,6 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
 /* ── Capitals and spacing, only in scripts that have them ───────────────── */
 
 :is(:lang(zh), :lang(ja), :lang(ko)) .sidebar .nav-label { font: 500 11px/1.5 var(--sans); letter-spacing: 0; }
-:is(:lang(zh), :lang(ja), :lang(ko)) :is(.crumbs li:first-child > :is(span, button), .crumbs ol.single span) { letter-spacing: 0; }
 
 /* ── A bar narrower than its controls: the account controls become a menu ── */
 
@@ -1342,26 +1417,32 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
   .toolbar-action-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 
+/* The account, its version and Sign out are one menu at every width (ADR-0045); a phone's ⋯ is the view's own. */
 @supports selector(:popover-open) {
-  @media (max-width: 1279px) {
-    .account-menu-open { display: inline-flex; }
-    #account-menu { display: none; }
-    #account-menu:popover-open {
-      position: fixed; inset: auto; top: calc(var(--bar-h) - 6px); right: 12px; margin: 0;
-      display: grid; gap: 2px; width: min(280px, calc(100vw - 24px)); padding: 6px;
-      border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); color: var(--text);
-      box-shadow: var(--shadow-md);
-    }
-    #account-menu .version { order: 9; padding: 6px 8px 2px; border-top: 1px solid var(--line); margin-top: 4px; }
-    #account-menu button { width: 100%; justify-content: flex-start; min-height: var(--control-size); padding: 6px 8px; border-radius: var(--radius-sm); }
-    #account-menu .account-name { max-width: none; }
+  .account-menu-open { display: inline-flex; }
+  #account-menu { display: none; }
+  :is(#account-menu, #view-menu):popover-open {
+    position: fixed; inset: auto; top: calc(var(--bar-h) - 6px); right: 12px; margin: 0;
+    display: grid; gap: 2px; width: min(280px, calc(100vw - 24px)); padding: 6px;
+    border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); color: var(--text);
+    box-shadow: var(--shadow-md);
+  }
+  #account-menu .version { order: 9; padding: 6px 8px 2px; border-top: 1px solid var(--line); margin-top: 4px; }
+  :is(#account-menu, #view-menu) button { width: 100%; justify-content: flex-start; min-height: var(--control-size); padding: 6px 8px; border-radius: var(--radius-sm); }
+  #account-menu .account-name { max-width: none; }
+  @media (max-width: 760px) {
+    .view-menu-open:not([hidden]) { display: inline-flex; }
+    #view-menu { display: none; }
+    #view-menu .bar-actions { display: grid; gap: 2px; margin: 0; }
+    #view-menu .bar-actions[hidden] { display: none; }
+    #view-menu .bar-actions > .session-state { justify-self: start; margin: 4px 8px; }
   }
 }
 
 /* ── Narrow screens: one column, the sidebar a drawer ───────────────────── */
 
 @media (max-width: 1000px) {
-  .version { display: none; }
+  .admin .version { display: none; }
 }
 
 @media (max-width: 760px) {
@@ -1383,8 +1464,12 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
   .content { padding: 0 16px 32px; }
   .content:has(> #task:not([hidden])) { padding-bottom: 0; }
   .new-task { grid-template-columns: 1fr; padding: 14px; }
-  .task-top { padding: 4px 12px 0; }
   .thread-column > .task-summary { padding: 10px 12px; }
+  /* A phone's column is narrow: the intern's words start at its mark's edge, not under its name. */
+  .transcript li.agent > .text { padding-left: 0; }
+  .transcript li.agent > .message-meta { padding-left: 0; margin-left: -4px; }
+  /* The bar's Side chats are a phone's from Properties. */
+  #view-menu .bar-actions[data-view="task"] { display: none; }
   .takeover { max-height: 40dvh; }
   .thread { padding: 12px; }
   .dock { padding: 0 12px 12px; }
@@ -1409,10 +1494,45 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
   details.more .actions input { flex-basis: 100%; }
 }
 
+/* ── A phone: the bars lie over the work and fold away while the Boss reads (ADR-0045) ── */
+
+/*
+ * The work runs under the bar and the tabs, and starts below them; folded, the bar is a strip
+ * that names the page and the tabs slide away, so what was under them shows. The box to write
+ * in keeps its words and Send. bars.js decides when: only the Boss's own scrolling folds them.
+ */
+@media (max-width: 760px), (max-height: 500px) and (any-pointer: coarse) {
+  .app:not(.admin) > .content { grid-row: 1 / -1; }
+  .app:not(.admin) > .content:not(:has(> :is(#task, #shell, .assistant.view):not([hidden]))) { padding-top: var(--work-top); scroll-padding-top: var(--work-top); }
+  .app:not(.admin) :is(#task-thread, #assistant-thread) { padding-top: calc(var(--work-top) + 12px); scroll-padding-top: var(--work-top); }
+  .app:not(.admin) #shell:not([hidden]) { padding-top: var(--work-top); }
+  .app:not(.admin) #assistant-unavailable { margin-top: var(--work-top); }
+  .app:not(.admin) > .workspace-tabs { z-index: 9; }
+  .app.bars-folded > .topbar { height: var(--strip-h); overflow: hidden; cursor: pointer; }
+  /* The title keeps its place and takes the strip's width; what was after it gives way. */
+  .app.bars-folded > .topbar > :not(.crumbs) { visibility: hidden; opacity: 0; }
+  .app.bars-folded > .topbar > :is(.toolbar, .view-menu-open, #view-menu) { display: none; }
+  .app.bars-folded .crumbs ol { font-size: 13px; }
+  .app.bars-folded .crumb-sub { display: none; }
+  .app.bars-folded > .workspace-tabs { visibility: hidden; opacity: 0; transform: translateY(-100%); }
+  /* The words, then Send (and the Secretary's Stop while it works) on the same line. */
+  .app.dock-folded .dock .composer { grid-template-columns: minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: auto; align-items: center; column-gap: 8px; }
+  .app.dock-folded .dock .composer > :not(textarea, .skill-input, .composer-toolbar) { grid-column: 1 / -1; }
+  .app.dock-folded .dock .composer-toolbar { display: contents; }
+  .app.dock-folded .dock .composer-toolbar > :not(.send) { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @media (max-width: 760px), (max-height: 500px) and (any-pointer: coarse) {
+    .app:not(.admin) > .topbar { transition: height .2s var(--ease); }
+    .app:not(.admin) > .topbar > * { transition: opacity .15s, visibility .15s; }
+    .app:not(.admin) > .workspace-tabs { transition: transform .2s var(--ease), opacity .2s, visibility .2s; }
+  }
+}
+
 /* ── Touch: 44px targets, and 16px text so a phone does not zoom a field ── */
 
 @media (max-width: 760px), (any-pointer: coarse) {
-  :root { --control-size: 44px; --field-font-size: 16px; }
+  :root { --control-size: 44px; --field-font-size: 16px; --bar-h: 56px; }
   .node-projects { margin-left: 30px; }
   .todo-check { width: 22px; height: 22px; }
   .actions { gap: 10px; }
@@ -1431,20 +1551,25 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
 /* ── Your Nodes, your account, the Admin's page ─────────────────────────── */
 
 .view h2 { margin-top: 8px; font-size: 20px; }
-/* A view's one row: the way back, its title, and its own buttons at the right. */
+/* The Admin's views, and a file over its page, keep one row of their own: the way back, the title, their buttons.
+   The Boss's views have the bar's (ADR-0045). */
 .view-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 16px 0 12px; }
 .view-head h2 { margin: 0; min-width: 0; }
 /* The view's own buttons wrap together, staying at the right edge. */
 .view-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 8px; margin-left: auto; }
 .view-back { margin-left: -10px; color: var(--muted); }
 .view-back:hover:not(:disabled) { color: var(--text); }
-/* System status draws its own title row; the way back takes its first cell. */
-:is(#system, #admin-system):not([hidden]) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; align-items: center; }
-:is(#system, #admin-system) > *, :is(#system-content, #admin-system-content) > * { grid-column: 1 / -1; }
-:is(#system-content, #admin-system-content) { display: contents; }
-:is(#system, #admin-system) > .view-back { grid-column: 1; grid-row: 1; }
-:is(#system-content, #admin-system-content) > .status-page-head { grid-column: 2; grid-row: 1; margin: 16px 0 12px; }
-#user-hub { grid-row: 2; }
+/* System status draws its own title row; on the Admin's page the way back takes its first cell, and on the Boss's
+   the bar has the title and Refresh. */
+#admin-system:not([hidden]) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; align-items: center; }
+#admin-system > *, #admin-system-content > * { grid-column: 1 / -1; }
+#admin-system-content { display: contents; }
+#admin-system > .view-back { grid-column: 1; grid-row: 1; }
+#admin-system-content > .status-page-head { grid-column: 2; grid-row: 1; margin: 16px 0 12px; }
+#system-content > .status-page-head { display: none; }
+#system-content > .aside:first-of-type { margin-top: 12px; }
+#help > .aside, #account > .aside { margin-top: 16px; }
+.app:not(.admin) .settings { margin-top: 8px; }
 /* A form that asks for one short thing is as wide as what it asks for. */
 @media (min-width: 761px) {
   :is(#add-node, #add-user) { width: fit-content; max-width: 100%; grid-template-columns: minmax(12rem, 20rem) auto; }
@@ -1567,8 +1692,11 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
   .admin .topbar { height: auto; min-height: var(--bar-h); flex-wrap: wrap; gap: 8px; padding: 8px 12px; }
   .copyable { flex-direction: column; }
   .copyable pre { width: 100%; }
-  .todo { grid-template-columns: auto minmax(0, 1fr); padding: 12px; }
-  .todo-age { grid-column: 2; }
+  .todo { grid-template-columns: auto minmax(0, 1fr) auto; padding: 10px 12px; }
+  .todo-age { grid-column: 2; grid-row: 2; margin-top: -6px; }
+  .todo > .todo-actions { display: none; }
+  .todo.unfolded > .todo-actions { display: flex; grid-column: 2 / -1; flex-wrap: wrap; }
+  .todo-more { display: inline-flex; grid-column: 3; grid-row: 1; }
 }
 
 /* Read-only file browser and source preview. */
@@ -1657,9 +1785,9 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
 .assistant .thread-wrap { margin: 0 -24px; }
 .assistant-thread { padding: 0 24px 12px; }
 .assistant-more { display: block; margin: 12px auto 0; }
-.assistant-timeline { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 12px; align-content: start; max-width: var(--measure); width: 100%; }
+/* The work's whole width, as a task's conversation; its sentences keep their measure (ADR-0045). */
+.assistant-timeline { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 16px; align-content: start; width: 100%; }
 .assistant-dock { padding: 0 0 16px; }
-.assistant-dock > .takeover { max-width: var(--measure); }
 .assistant-dock > .result { margin: 0; }
 @media (max-width: 760px) {
   .assistant .thread-wrap { margin: 0 -16px; }
@@ -1668,11 +1796,17 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
 }
 .assistant-message { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
 .assistant-message.mine { align-items: flex-end; }
+/* The Boss's words in the blue bubble a task's conversation gives them; the Secretary's as prose, unframed. */
 .assistant-bubble {
-  max-width: min(46rem, 92%); padding: 10px 14px; border-radius: var(--radius-xl); background: var(--sunken);
-  font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap;
+  max-width: min(85%, var(--measure)); padding: 8px 14px; line-height: 20px; overflow-wrap: anywhere; white-space: pre-wrap; font-size: 14px;
+  border-radius: var(--radius-2xl) var(--radius-2xl) var(--radius-sm) var(--radius-2xl); background: var(--hue-blue); color: #fff;
 }
-.assistant-message:not(.mine) .assistant-bubble { background: var(--panel); border: 1px solid var(--line); white-space: normal; }
+.assistant-message.mine .assistant-bubble::selection { background-color: #fff; color: #0a0a0a; }
+.assistant-message:not(.mine) .assistant-bubble {
+  max-width: 100%; padding: 0; border-radius: 0; background: none; color: var(--text); line-height: 1.55; white-space: normal;
+}
+/* Sentences keep the measure; code and tables use the whole width. */
+.assistant-message:not(.mine) .markdown > :is(p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6), .assistant-draft .assistant-bubble { max-width: var(--measure); }
 .assistant-draft .assistant-bubble { white-space: pre-wrap; color: var(--muted); }
 .assistant-draft .assistant-bubble:empty { display: none; }
 .assistant-tag { font-size: 12px; color: var(--warn); }
@@ -1698,18 +1832,15 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
 .assistant-step-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 8px; }
 .assistant-step-prompt { width: 100%; resize: vertical; font-size: var(--field-font-size); }
 .assistant-step > button { justify-self: start; }
-.assistant-compose { display: grid; gap: 8px; padding: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-xl); box-shadow: var(--shadow-composer); max-width: var(--measure); }
-.assistant-compose textarea { width: 100%; resize: none; min-height: 56px; max-height: 28dvh; field-sizing: content; font-size: var(--field-font-size); }
-.assistant-compose .actions { display: flex; gap: 8px; justify-content: flex-end; }
 .todo-steps { grid-column: 2 / -1; list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; }
 .todo-step { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 8px; padding: 8px 0 0; border-top: 1px dashed var(--line); }
 .todo-step-text { display: grid; gap: 2px; min-width: 0; }
 .todo-step-where { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
-.todo-step-prompt { font-size: 12px; color: var(--muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.todo-step-prompt { font-size: 12px; color: var(--muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; overflow-wrap: anywhere; }
 .todo-step.done .todo-step-prompt { text-decoration: line-through; }
 .todo-step .todo-actions { grid-column: auto; }
 @media (max-width: 760px) {
-  .assistant-bubble { max-width: 100%; }
+  .assistant-message.mine .assistant-bubble { max-width: 90%; }
   .assistant-step-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .todo-step { grid-template-columns: auto minmax(0, 1fr); }
   .todo-step .todo-actions { grid-column: 2; }

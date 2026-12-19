@@ -24,7 +24,7 @@ const oneLine = (value) => value.replace(/\s+/g, ' ').trim();
  * `form` with its `title` field and `add` button and its `addResult`, and the
  * navigation's `count`. `ago` and `when` say a Hub timestamp's age and its date.
  */
-export function createTodos({ elements, api, t, errorText, confirmation, ago, when, plan, openTask, stateLabel, loaded }) {
+export function createTodos({ elements, api, t, errorText, confirmation, ago, when, plan, openTask, stateLabel, loaded, icon = null }) {
   const { list, doneList, done, doneCount, empty, result, form, title, add, addResult, count } = elements;
   const doc = list.ownerDocument;
   const state = {
@@ -38,6 +38,8 @@ export function createTodos({ elements, api, t, errorText, confirmation, ago, wh
     editing: null,
     /** The Todo whose Delete waits to be confirmed. */
     confirming: null,
+    /** On a phone, the Todo whose buttons are open under it from its ⋯ (ADR-0045). */
+    unfolded: null,
     confirmTimer: null,
     /** Todos with a change on its way, and what it asks for, by id. */
     busy: new Map(),
@@ -259,6 +261,12 @@ export function createTodos({ elements, api, t, errorText, confirmation, ago, wh
     focusIn(todo.id, 'delete');
   }
 
+  function unfold(todo) {
+    state.unfolded = state.unfolded === todo.id ? null : todo.id;
+    render();
+    focusIn(todo.id, 'more');
+  }
+
   async function remove(todo) {
     state.confirming = null;
     state.busy.set(todo.id, null);
@@ -301,7 +309,8 @@ export function createTodos({ elements, api, t, errorText, confirmation, ago, wh
     const draft = state.editing?.id === todo.id ? state.editing : null;
     const at = todo.done_at ?? todo.created_at;
     const failure = state.failures.get(todo.id);
-    const item = el('li', { class: todo.done_at === null ? 'todo' : 'todo done', 'data-todo': todo.id });
+    const unfolded = state.unfolded === todo.id;
+    const item = el('li', { class: `${todo.done_at === null ? 'todo' : 'todo done'}${unfolded ? ' unfolded' : ''}`, 'data-todo': todo.id });
     if (draft) {
       item.dataset.editor = editorState(todo.id);
       item.append(editor(draft, busy));
@@ -318,6 +327,12 @@ export function createTodos({ elements, api, t, errorText, confirmation, ago, wh
           plan && todo.done_at === null ? el('button', { type: 'button', class: 'ghost', 'data-role': 'plan', disabled: busy, on: { click: () => void planTodo(todo) } }, t('web.todos.plan')) : null,
           el('button', { type: 'button', class: 'ghost', 'data-role': 'edit', disabled: busy, on: { click: () => startEdit(todo) } }, t('web.todos.edit')),
           el('button', { type: 'button', class: 'danger', 'data-role': 'delete', disabled: busy, on: { click: () => askDelete(todo) } }, t('web.todos.delete'))),
+        // A phone has no room for the buttons beside the title: they open under it.
+        el('button', {
+          type: 'button', class: 'ghost icon-button todo-more', 'data-role': 'more', 'aria-expanded': String(unfolded),
+          'aria-label': t('web.sessions.actions'), title: t('web.sessions.actions'),
+          on: { click: () => unfold(todo) },
+        }, icon ? icon('ellipsis') : null),
       );
     }
     if (!draft && todo.steps?.length) item.append(el('ol', { class: 'todo-steps' }, todo.steps.map((step) => stepRow(todo, step))));

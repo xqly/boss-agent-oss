@@ -57,7 +57,7 @@ function page(language = 'en') {
   assert.equal(functions.length, names.length);
   assert.equal(declarations.length, bindings.length);
   const context: any = {
-    sessionSettingsEditor: { render() {}, selection: () => ({}) },
+    sessionSettingsEditor: { render() {}, selection: () => ({}) }, renderCrumbs() {},
     ...logic, document, $, Date: ClockDate,
     navigator: { clipboard: { writeText: async (text: string) => { copied.push(text); } } },
     icon: () => document.createElement('span'),

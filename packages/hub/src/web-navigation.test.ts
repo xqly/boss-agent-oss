@@ -57,7 +57,7 @@ function page(extra: string[] = []) {
     history: Object.assign(browserHistory, { pushState: navigate, replaceState: navigate }),
     localStorage: { getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) },
     matchMedia: () => ({ matches: context.narrow }), narrow: false,
-    channelScan: { close() {} }, statusReader: { open() {}, close() {} },
+    channelScan: { close() {} }, statusReader: { open() {}, close() {} }, closePanelSheet() {}, renderBarActions() {},
     hubUpdates: { close() {} }, refreshHubPermission() {}, renderHubUpdate() {},
     keyOf: (item: any) => `${item.node}\u0000${item.session_id}`,
     setTimeout: (callback: () => void) => { timers.set(++timer, callback); return timer; },
