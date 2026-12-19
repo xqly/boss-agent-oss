@@ -27,6 +27,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.net.toUri
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONException
@@ -209,7 +210,7 @@ class MainActivity : ComponentActivity() {
         if (getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)) return
         SavedSignIn.markAskedBattery(this)
         try {
-            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:$packageName".toUri()))
         } catch (_: ActivityNotFoundException) {
             // A phone without the dialog; the setting is in its own battery pages.
         }
