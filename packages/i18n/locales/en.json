@@ -1211,7 +1211,8 @@
       "projectScope": "{node} / {project}",
       "loadingProjects": "Loading projects…",
       "projectsUnavailable": "Project list unavailable.",
-      "cachedProjects": "Last reported projects"
+      "cachedProjects": "Last reported projects",
+      "background": "background"
     },
     "updates": {
       "update": "Update",

@@ -31,7 +31,7 @@ function page(language = 'en') {
   const names = [
     'newSubmissionId', 'el', 'clear', 'agentBody', 'setResult', 'setApprovals', 'finishApproval', 'renderApprovals', 'buildCard',
     'dismissCard', 'tickCard', 'tick', 'markTaskRead', 'applyReadReceipt', 'pollNodeUpdates', 'questionField', 'withCode', 'onFrame', 'knownSession',
-    'waitingItems', 'visibleWaiting', 'rememberSessionProjects', 'applyPlanEvent', 'respondToPlan', 'renderNodes', 'nodeButton', 'refreshAll', 'scheduleRefresh', 'start', 'onKey',
+    'waitingItems', 'visibleWaiting', 'rememberSessionProjects', 'applyPlanEvent', 'respondToPlan', 'renderNodes', 'nodeButton', 'listInterns', 'internEntries', 'refreshAll', 'scheduleRefresh', 'start', 'onKey',
   ];
   const functions = source.statements.filter((statement) => ts.isFunctionDeclaration(statement) && names.includes(statement.name!.text));
   assert.equal(functions.length, names.length);
@@ -55,6 +55,7 @@ function page(language = 'en') {
     nodeOnline: (node: string) => view.state.nodes.some((entry: any) => entry.name === node && entry.online),
     openTask: (...args: unknown[]) => opened.push(args),
     renderNavigation: () => {},
+    workspaceTabs: null,
     addToFeed: () => {},
     onTaskEvent: () => {},
     renderSessions() {}, renderTaskHead() {}, scheduleOverview() {},

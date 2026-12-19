@@ -132,6 +132,7 @@ import {
   terminalPromptHint,
   waitingCounts,
   workModeLabel,
+  workspaceInterns,
 } from './logic.js';
 
 const TOKEN_KEY = 'boss.hub.token';
@@ -219,6 +220,10 @@ const state = {
   selected: null,
   project: null,
   expandedNodes: new Map(),
+  /** The open Intern, kept in the Workspace where it was first listed until it is closed: `{node, session_id, group, at}`. */
+  keptIntern: null,
+  /** What each Intern listed in the Workspace shows there and on its tab, by `node\0session_id`. */
+  internMarks: new Map(),
   newTaskScope: null,
   navigationOpen: false,
   overviewReading: { key: null, positions: new Map(), frame: 0, pending: null },
@@ -959,12 +964,14 @@ function renderNodes() {
   const items = waitingItems();
   const counts = (node) => waitingCounts(node === null ? items : items.filter((item) => item.node === node), now, state.skew);
   const all = counts(null);
+  const listings = listInterns(items);
   list.append(nodeButton(null, t('web.nodes.all'), null, all));
   // Keep the existing connection and character order, including names with digits.
   const nodes = [...state.nodes].sort((a, b) =>
     Number(b.online) - Number(a.online) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
   );
-  for (const node of nodes) list.append(nodeButton(node.name, node.name, node.online, counts(node.name), node));
+  for (const node of nodes) list.append(nodeButton(node.name, node.name, node.online, counts(node.name), node, listings.get(node.name)));
+  workspaceTabs?.refresh();
   if (focused !== undefined) list.querySelector(`[data-navigation-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
   $('nodes-none').hidden = state.nodes.length > 0;
   const scoped = waitingCounts(items.filter(visibleWaiting), now, state.skew);
@@ -982,6 +989,47 @@ function renderNodes() {
   const favicon = all.open > 0 ? '/favicon-lit.svg' : '/favicon.svg';
   if ($('favicon').getAttribute('href') !== favicon) $('favicon').setAttribute('href', favicon);
   renderNavigation();
+}
+
+/**
+ * Each Leader's Interns as the Workspace lists them under its Projects, and what each
+ * shows there and on its tab. Nothing is listed before the Projects first arrive, when
+ * every Intern would land in a folder of its own. The open Intern stays where it was
+ * first listed until another page opens.
+ */
+function listInterns(items) {
+  const requests = items.filter((item) => item.kind !== 'plan' && item.kind !== 'unread');
+  const open = state.task && !$('task').hidden ? state.task : null;
+  const kept = state.keptIntern;
+  if (kept && (kept.node !== open?.node || kept.session_id !== open?.session_id)) state.keptIntern = null;
+  const listings = new Map();
+  state.internMarks = new Map();
+  if (!state.overview && !state.overviewError) return listings;
+  for (const node of state.nodes) {
+    const keep = state.keptIntern?.node === node.name ? state.keptIntern : null;
+    const listing = workspaceInterns(node.name, state.sessions, requests, projectsOnNode(state.overview, node.name), keep);
+    listings.set(node.name, listing);
+    for (const entry of listing.entries) {
+      if (!entry.mark.resting) state.internMarks.set(`${node.name}\u0000${entry.session.session_id}`, entry.mark);
+      if (open && !state.keptIntern && open.node === node.name && open.session_id === entry.session.session_id) {
+        state.keptIntern = { node: node.name, session_id: open.session_id, group: entry.group, at: entry.at };
+      }
+    }
+  }
+  return listings;
+}
+
+/** A Project's Interns listed in the Workspace, each opening its conversation. */
+function internEntries(node, interns) {
+  return el('ul', { class: 'node-interns' }, interns.map(({ session, mark }) => {
+    const name = sessionTitle(session);
+    const label = [name, mark.stale ? t('web.sessions.lastKnown', { status: mark.word }) : mark.word].join(' · ');
+    return el('li', {}, el('button', {
+      type: 'button', class: mark.stale ? 'intern-entry stale' : 'intern-entry', title: label, 'aria-label': label,
+      'data-intern-node': node, 'data-intern': session.session_id, 'data-navigation-key': `intern:${enc(node)}/${session.session_id}`,
+      on: { click: () => openTask(node, session.session_id) },
+    }, el('span', { class: 'intern-name' }, name), el('span', { class: `intern-state tone-${mark.tone}` }, mark.word)));
+  }));
 }
 
 function selectNode(name) {
@@ -1014,7 +1062,7 @@ function renderScope() {
   if ($('shell-new').hidden) setResult($('shell-new-result'), '', '');
 }
 
-function nodeButton(name, label, online, { open, held }, node) {
+function nodeButton(name, label, online, { open, held }, node, listing) {
   const title = node
     ? [label, t(node.online ? 'web.nodes.online' : 'web.nodes.offline'),
         node.version ? t('web.nodes.version', { version: node.version }) : null,
@@ -1034,37 +1082,47 @@ function nodeButton(name, label, online, { open, held }, node) {
   );
   if (!node) return el('li', {}, button);
   const expanded = state.expandedNodes.get(name) ?? state.selected === name;
-  const children = el('ul', { id: `node-projects-${name}`, class: 'node-projects', hidden: !expanded });
+  const children = el('ul', { id: `node-projects-${name}`, class: 'node-projects' });
   const toggle = el('button', {
     type: 'button', class: 'node-expand', 'data-navigation-key': `expand:${name}`,
     'aria-label': t(node.shell_supported ? 'web.navigation.nodeContents' : 'web.navigation.nodeProjects', { node: name }), 'aria-controls': children.id, 'aria-expanded': String(expanded),
     on: { click: () => {
-      const next = toggle.getAttribute('aria-expanded') !== 'true';
-      state.expandedNodes.set(name, next);
-      children.hidden = !next;
-      toggle.setAttribute('aria-expanded', String(next));
+      state.expandedNodes.set(name, toggle.getAttribute('aria-expanded') !== 'true');
+      renderNodes();
     } },
   }, icon('chevron-right'));
+  // Folded, a Leader still shows each Project with Interns listed, and those Interns.
+  const unlessFolded = (item) => {
+    item.hidden = !expanded;
+    return item;
+  };
   const projects = projectsOnNode(state.overview, name);
   const names = projects.map((project) => projectDisplayName(project.name, project.cwd));
   for (const project of projects) {
     const display = projectDisplayName(project.name, project.cwd);
-    children.append(el('li', {}, el('button', {
+    const interns = listing?.byProject.get(project.name) ?? [];
+    const item = el('li', {}, el('button', {
       type: 'button', 'data-project-node': name, 'data-project': project.name,
       'data-navigation-key': `project:${enc(name)}/${enc(project.name)}`, title: project.cwd,
       on: { click: () => openProject(name, project.name) },
     }, el('span', { class: 'project-name' }, display),
       names.filter((value) => value === display).length > 1 ? el('span', { class: 'project-location' }, project.cwd) : null,
-    )));
+    ), interns.length ? internEntries(name, interns) : null);
+    children.append(interns.length ? item : unlessFolded(item));
+  }
+  // A folder that is no Project is only a heading over the Interns that run in it.
+  for (const folder of listing?.folders ?? []) {
+    children.append(el('li', {}, el('span', { class: 'intern-folder', title: folder.cwd }, folder.name), internEntries(name, folder.interns)));
   }
   const failed = state.overviewError || state.overview?.errors?.some((error) => error.node === name);
-  if (!projects.length) children.append(el('li', { class: 'aside' }, t(
+  if (!projects.length) children.append(unlessFolded(el('li', { class: 'aside' }, t(
     state.overviewLoading && !state.overview ? 'web.navigation.loadingProjects'
       : failed || !node.online ? 'web.navigation.projectsUnavailable'
         : state.overview ? 'web.projects.empty' : 'web.navigation.loadingProjects',
-  )));
-  else if (failed || !node.online) children.append(el('li', { class: 'aside project-stale' }, t('web.navigation.cachedProjects')));
-  if (node.shell_supported) children.append(...shellEntries(name));
+  ))));
+  else if (failed || !node.online) children.append(unlessFolded(el('li', { class: 'aside project-stale' }, t('web.navigation.cachedProjects'))));
+  if (node.shell_supported) children.append(...shellEntries(name).map(unlessFolded));
+  children.hidden = [...children.children].every((item) => item.hidden);
   return el('li', {}, el('div', { class: 'node-row' }, toggle, button), children);
 }
 
@@ -2941,7 +2999,7 @@ function openTask(node, sessionId) {
   state.task.resumeAt = readTaskReading(readingKey(node, sessionId));
   state.readingTask = state.task;
   taskThread.follow();
-  state.expandedNodes.set(node, true);
+  // A Leader keeps its fold: an Intern at work or waiting is listed under it either way.
   if (location.hash !== taskHash(node, sessionId)) history.pushState(overviewState(), '', taskHash(node, sessionId));
   showView('task');
   renderNodes();
@@ -2991,7 +3049,10 @@ function showView(name) {
   $('activity').hidden = name !== 'overview';
   $('app').classList.toggle('focused-view', !working);
   setNavigationOpen(false);
-  renderNavigation();
+  // The open Intern's row in the Workspace stays only while it is open.
+  const kept = state.keptIntern;
+  if (kept && (name !== 'task' || state.task?.node !== kept.node || state.task?.session_id !== kept.session_id)) renderNodes();
+  else renderNavigation();
   renderApprovals();
   syncWorkspaceTab(name);
 }
@@ -3102,12 +3163,17 @@ function renderNavigation() {
   const task = !$('task').hidden;
   const node = (task ? state.task?.node : state.selected) ?? '';
   const project = task ? taskSession()?.project ?? null : state.project;
-  const projectButton = [...$('nodes').querySelectorAll('button[data-project]')].find((button) => button.dataset.projectNode === node && button.dataset.project === project);
+  // The open Intern's own row when it is listed, else its Project, else its Leader while folded.
+  const intern = task ? [...$('nodes').querySelectorAll('button[data-intern]')]
+    .find((button) => button.dataset.internNode === node && button.dataset.intern === state.task?.session_id) : null;
+  const projectButton = intern ? null : [...$('nodes').querySelectorAll('button[data-project]')]
+    .find((button) => !button.closest('[hidden]') && button.dataset.projectNode === node && button.dataset.project === project);
   const nodes = !$('overview').hidden || task;
   for (const button of $('nodes').querySelectorAll('button[data-node]')) {
-    markCurrent(button, nodes && !projectButton && button.dataset.node === node);
+    markCurrent(button, nodes && !intern && !projectButton && button.dataset.node === node);
   }
   for (const button of $('nodes').querySelectorAll('button[data-project]')) markCurrent(button, nodes && button === projectButton);
+  for (const button of $('nodes').querySelectorAll('button[data-intern]')) markCurrent(button, button === intern);
   const shell = !$('shell').hidden ? state.shellViews?.current : null;
   for (const button of $('nodes').querySelectorAll('button[data-shell-id]')) {
     markCurrent(button, !!shell && button.dataset.shellNode === shell.node && button.dataset.shellId === shell.shellId);
@@ -5914,6 +5980,7 @@ function edgeDrag(handle, { width, min, max = () => panelState.room, growsRight 
 const tabsModule = await import('./workspace-tabs.js').catch(() => null);
 const workspaceTabs = tabsModule?.createWorkspaceTabs({ root: $('workspace-tabs'), icon, t, navigate: navigateWorkspaceTab,
   onClose: (tab) => forgetTaskReading(tab.node, tab.id),
+  markOf: (tab) => state.internMarks.get(`${tab.node}\u0000${tab.id}`) ?? null,
 });
 mountIcons(document, icon);
 await loadLanguage();

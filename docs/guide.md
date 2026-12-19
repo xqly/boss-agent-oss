@@ -188,7 +188,10 @@ Refresh its report without starting a task. CPU use is averaged between reports;
 unavailable fields remain unavailable, and offline Leaders' reports are marked
 stale. The page shows only the signed-in User's Leaders.
 
-**Workspace and status.** Expand a Leader in the navigation to select a Project;
+**Workspace and status.** Under each Leader, the navigation lists the Interns that are
+working, waiting on you, holding a report you have not read or still running background
+work, each under its Project with its state in colour; an Intern's tab shows the same
+state as a dot. Expand a Leader to select any of its Projects;
 Awaiting your call, Interns and Activity follow that scope, and New conversation selects
 the same Project. **Project management** keeps the view across Leaders. On a phone,
 **Menu** opens the navigation drawer. **System status** leads with an overview

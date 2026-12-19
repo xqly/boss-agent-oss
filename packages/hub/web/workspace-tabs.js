@@ -4,8 +4,13 @@ function keyOf(tab) {
   return JSON.stringify([tab.kind, tab.node, tab.id]);
 }
 
-/** The route owns selection. Leaving for any other page deselects, without closing anything. */
-export function createWorkspaceTabs({ root, icon, t, navigate, onClose, storage = () => sessionStorage }) {
+/**
+ * The route owns selection. Leaving for any other page deselects, without closing anything.
+ * `markOf(tab)` is what the Intern shows in the Workspace, `{word, tone, stale}`, or null
+ * while it stands by: a dot in its hue before the ×, the word in the tooltip and for
+ * screen readers.
+ */
+export function createWorkspaceTabs({ root, icon, t, navigate, onClose, markOf = () => null, storage = () => sessionStorage }) {
   const tabs = new Map();
   const rows = new Map();
   let user = null;
@@ -95,7 +100,12 @@ export function createWorkspaceTabs({ root, icon, t, navigate, onClose, storage 
     open.className = 'workspace-tab-open';
     const label = doc.createElement('span');
     label.className = 'workspace-tab-label';
-    open.append(icon('bot'), label);
+    const dot = doc.createElement('span');
+    dot.className = 'workspace-tab-state';
+    dot.hidden = true;
+    const spoken = doc.createElement('span');
+    spoken.className = 'visually-hidden';
+    open.append(icon('bot'), label, dot, spoken);
     open.addEventListener('click', () => { if (active !== key) navigate(tabs.get(key)); });
     const dismiss = doc.createElement('button');
     dismiss.type = 'button';
@@ -104,16 +114,22 @@ export function createWorkspaceTabs({ root, icon, t, navigate, onClose, storage 
     dismiss.addEventListener('click', () => close(key));
     row.append(open, dismiss);
     root.append(row);
-    return { row, open, label, dismiss };
+    return { row, open, label, dot, spoken, dismiss };
   }
 
   function render() {
     root.hidden = !tabs.size;
     for (const [key, tab] of tabs) {
       if (!rows.has(key)) rows.set(key, makeRow(key));
-      const { row, open, label, dismiss } = rows.get(key);
+      const { row, open, label, dot, spoken, dismiss } = rows.get(key);
       if (label.textContent !== tab.label) label.textContent = tab.label;
-      open.title = tab.label;
+      const mark = markOf(tab);
+      const word = mark && (mark.stale ? t('web.sessions.lastKnown', { status: mark.word }) : mark.word);
+      dot.hidden = !mark;
+      dot.className = mark ? `workspace-tab-state tone-${mark.tone}` : 'workspace-tab-state';
+      // Read after the name, as the tooltip has it.
+      spoken.textContent = mark ? ` · ${word}` : '';
+      open.title = mark ? `${tab.label} · ${word}` : tab.label;
       dismiss.title = t('web.tabs.close', { name: tab.label });
       dismiss.setAttribute('aria-label', dismiss.title);
       row.classList.toggle('is-active', key === active);

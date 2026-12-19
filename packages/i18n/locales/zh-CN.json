@@ -1202,7 +1202,8 @@
       "projectScope": "{node} / {project}",
       "loadingProjects": "正在加载项目…",
       "projectsUnavailable": "暂时无法获取项目列表。",
-      "cachedProjects": "上次上报的项目"
+      "cachedProjects": "上次上报的项目",
+      "background": "后台"
     },
     "updates": {
       "update": "更新",
