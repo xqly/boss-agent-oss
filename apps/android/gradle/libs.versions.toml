@@ -3,10 +3,12 @@ agp = "9.5.2"
 activity = "1.13.0"
 core = "1.19.1"
 junit = "4.13.2"
+webkit = "1.18.0"
 
 [libraries]
 androidx-activity = { group = "androidx.activity", name = "activity", version.ref = "activity" }
 androidx-core = { group = "androidx.core", name = "core-ktx", version.ref = "core" }
+androidx-webkit = { group = "androidx.webkit", name = "webkit", version.ref = "webkit" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 
 [plugins]

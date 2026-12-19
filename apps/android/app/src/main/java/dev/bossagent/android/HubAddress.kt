@@ -12,6 +12,9 @@ class HubAddress private constructor(val origin: String) {
     val page: String get() = "$origin/"
     val health: String get() = "$origin/api/v1/health"
 
+    /** The app's own connection for its pushes (ADR-0046). */
+    val push: String get() = "$origin/api/v1/push"
+
     /**
      * Whether [url] is one of the Hub's own pages. Anything else opens in the browser,
      * so no other site can ever stand in the app's frame and ask for the Hub's password.

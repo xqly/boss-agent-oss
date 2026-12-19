@@ -1,11 +1,16 @@
 package dev.bossagent.android
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
@@ -22,10 +27,17 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.net.toUri
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import org.json.JSONException
+import org.json.JSONObject
 
 /**
  * The Hub's own page, full screen. The page signs in, keeps its token and talks to the
  * Client API itself; the app only frames it, and sends every other site to the browser.
+ * The page hands the app its sign-in, for the app's own connection to HQ's pushes
+ * (ADR-0046); a tapped push opens its task here.
  */
 class MainActivity : ComponentActivity() {
     private lateinit var hub: HubAddress
@@ -44,6 +56,12 @@ class MainActivity : ComponentActivity() {
     private val pickFiles = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         pendingFiles?.onReceiveValue(chosenFiles(result.resultCode, result.data))
         pendingFiles = null
+    }
+
+    /** Asked once per launch at most: Android itself stops asking after the Boss declines twice. */
+    private var askedNotifications = false
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) receivePushes(reconnect = false)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -71,7 +89,15 @@ class MainActivity : ComponentActivity() {
         // Debug builds can be inspected from chrome://inspect on the computer they are plugged into.
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) WebView.setWebContentsDebuggingEnabled(true)
         val view = newWebView()
-        if (savedInstanceState == null || view.restoreState(savedInstanceState) == null) view.loadUrl(hub.page)
+        if (savedInstanceState == null || view.restoreState(savedInstanceState) == null) view.loadUrl(hub.page + taskHash(intent))
+    }
+
+    /** A tapped push, while the page is already open: it moves to that task without reloading. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val hash = taskHash(intent)
+        if (hash.isNotEmpty()) web?.evaluateJavascript("location.hash = ${JSONObject.quote(hash)}", null)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -115,6 +141,12 @@ class MainActivity : ComponentActivity() {
         keepKeyboardOut(view)
         view.webViewClient = PageClient()
         view.webChromeClient = Chrome()
+        // Only HQ's own page, in its top frame, can hand over a sign-in.
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(view, "bossApp", setOf(hub.origin)) { _, message, sourceOrigin, isMainFrame, _ ->
+                if (isMainFrame && hub.owns(sourceOrigin.toString())) fromPage(message.data)
+            }
+        }
         // The page downloads a file through a blob: address, which only the page itself can read.
         view.setDownloadListener { _, _, _, _, _ ->
             Toast.makeText(this, R.string.app_page_downloadUnavailable, Toast.LENGTH_LONG).show()
@@ -123,6 +155,66 @@ class MainActivity : ComponentActivity() {
         web = view
         back.isEnabled = false
         return view
+    }
+
+    /** `#task=<node>/<session>` for a tapped push, as the page writes a task's address; empty otherwise. */
+    private fun taskHash(intent: Intent?): String {
+        if (intent?.action != OPEN_TASK) return ""
+        val node = intent.getStringExtra(EXTRA_NODE) ?: return ""
+        val session = intent.getStringExtra(EXTRA_SESSION) ?: return ""
+        return "#task=${Uri.encode(node)}/${Uri.encode(session)}"
+    }
+
+    /** The page says who is signed in: `{"t":"signin","token":…}` or `{"t":"signout"}`. */
+    private fun fromPage(message: String?) {
+        val said = try {
+            JSONObject(message ?: return)
+        } catch (_: JSONException) {
+            return
+        }
+        when (said.optString("t")) {
+            "signin" -> {
+                val token = said.optString("token")
+                if (token.isEmpty()) return
+                receivePushes(reconnect = SavedSignIn.write(this, token))
+            }
+            "signout" -> {
+                SavedSignIn.clear(this)
+                PushService.stop(this)
+                Notices.clear(this)
+            }
+        }
+    }
+
+    /** Starts the connection for the pushes, asking first for what it needs. */
+    private fun receivePushes(reconnect: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            if (!askedNotifications) {
+                askedNotifications = true
+                askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            return
+        }
+        PushService.start(this, reconnect)
+        askBatteryOnce()
+    }
+
+    /**
+     * Without this the phone's battery rules cut the connection that is the app's only
+     * push channel. Asked once; the Boss can change it later in the phone's settings.
+     */
+    @SuppressLint("BatteryLife")
+    private fun askBatteryOnce() {
+        if (!Notices.allowed(this) || SavedSignIn.askedBattery(this)) return
+        if (getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)) return
+        SavedSignIn.markAskedBattery(this)
+        try {
+            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:$packageName".toUri()))
+        } catch (_: ActivityNotFoundException) {
+            // A phone without the dialog; the setting is in its own battery pages.
+        }
     }
 
     private fun openElsewhere(url: Uri) {
@@ -186,5 +278,12 @@ class MainActivity : ComponentActivity() {
                 false
             }
         }
+    }
+
+    companion object {
+        /** A tapped push: open [EXTRA_NODE]'s task [EXTRA_SESSION]. */
+        const val OPEN_TASK = "dev.bossagent.android.action.OPEN_TASK"
+        const val EXTRA_NODE = "node"
+        const val EXTRA_SESSION = "session"
     }
 }

@@ -29,6 +29,7 @@ import { HubMetrics } from './hub-metrics.js';
 import { LeaderFollow } from './leader-follow.js';
 import { EventFeed } from './feed.js';
 import { NoopPushSender, PushDispatcher } from './push.js';
+import { PushStreams } from './push-stream.js';
 import type { PushSender } from './push.js';
 import { NodeRegistry, rawText } from './registry.js';
 import { isAncestor } from './node-source.js';
@@ -128,6 +129,8 @@ export class HubServer {
   readonly files: AssistantFiles;
   /** Brings the Leaders of Users who asked for it along after HQ updates (ADR-0042). */
   readonly follow: LeaderFollow;
+  /** The connections the phone apps hold for their pushes (ADR-0046). */
+  readonly pushStreams: PushStreams;
   private filesSweep: NodeJS.Timeout | null = null;
   private readonly clients = new Set<StreamClient>();
   private readonly logger: Logger;
@@ -147,12 +150,17 @@ export class HubServer {
       (error) => this.logger.warn('a stream subscriber threw', { error: describeError(error) }),
       options.store,
     );
+    this.pushStreams = new PushStreams({
+      pending: (userId) => push.pending(userId, (node) => this.registry.ownsState(node, userId)),
+      logger: this.logger.child({ component: 'push' }),
+    });
     const push = new PushDispatcher({
       store: options.store,
       state: this.state,
       sender: options.pushSender ?? new NoopPushSender(this.logger.child({ component: 'push' })),
       logger: this.logger,
       i18n: translator(options.config.language),
+      direct: this.pushStreams,
     });
     this.registry = new NodeRegistry({
       store: options.store,
@@ -254,6 +262,7 @@ export class HubServer {
     this.follow.stop();
     const nodesClosed = this.registry.close();
     for (const client of this.clients) client.socket.close(1001, 'hub shutting down');
+    this.pushStreams.close();
     this.shells.close();
     this.nodeSockets.close();
     this.streamSockets.close();
@@ -295,6 +304,7 @@ export class HubServer {
         client.socket.close(CLOSE_UNAUTHORISED, 'signed out');
       }
     }
+    this.pushStreams.sweep((tokenHash) => this.accounts.stillSignedIn(tokenHash), userId);
     this.shells.revoke(userId);
     this.assistant.revoked(userId);
   }
@@ -358,6 +368,7 @@ export class HubServer {
       follow: this.follow,
       assistant: this.assistant,
       knowledge: this.knowledge,
+      pushStreams: this.pushStreams,
       call: (accountId, call) => this.call(accountId, call),
       watchCards: () => this.cardWatcher.poke(),
       assistantFiles: this.files,
@@ -504,6 +515,7 @@ export class HubServer {
   /** Every ping, a client whose sign-in has expired or been revoked is shown out. */
   private pingClients(): void {
     this.shells.sweep();
+    this.pushStreams.sweep((tokenHash) => this.accounts.stillSignedIn(tokenHash));
     for (const client of [...this.clients]) {
       if (!this.accounts.stillSignedIn(client.tokenHash)) {
         client.socket.close(CLOSE_UNAUTHORISED, 'signed out');

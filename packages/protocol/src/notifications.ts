@@ -110,6 +110,11 @@ export function parseNotificationsOff(stored: string | null | undefined, surface
   return NOTIFICATION_CATEGORIES.filter((category) => off.has(category) && !LOCKED_NOTIFICATIONS.has(category) && appearsOn(category, surface));
 }
 
+/** The category of a request of `kind`, and of its decision: `null` is an Approval's. */
+export function requestCategory(kind: ParkKind | null): NotificationCategory {
+  return kind === null || kind === 'approval' ? 'approval' : 'question';
+}
+
 /**
  * The category of every message `event` can produce, or null when it produces none
  * anywhere: a query's reply, bookkeeping, a Turn starting. Every event type is named
@@ -123,11 +128,11 @@ export function parseNotificationsOff(stored: string | null | undefined, surface
 export function notificationCategory(event: ControlEvent, native = false, requestKind: ParkKind | null = null): NotificationCategory | null {
   switch (event.type) {
     case 'approval.requested':
-      return event.kind === 'approval' ? 'approval' : 'question';
+      return requestCategory(event.kind);
     case 'approval.decided':
       // The agent giving up is a reminder's last word; any other decision ends its request.
       if (event.reason === 'agent_park_cap') return 'reminder';
-      return requestKind === null || requestKind === 'approval' ? 'approval' : 'question';
+      return requestCategory(requestKind);
     case 'approval.reminder':
       return 'reminder';
     case 'plan.ready':

@@ -14,8 +14,8 @@ android {
         // Not 37 yet: targeting Android 17 needs the local-network permission for a Hub on
         // the LAN, and stops the page's sounds while the app is in the background.
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
     compileOptions {
@@ -32,6 +32,7 @@ android {
 dependencies {
     implementation(libs.androidx.activity)
     implementation(libs.androidx.core)
+    implementation(libs.androidx.webkit)
     testImplementation(libs.junit)
 }
 

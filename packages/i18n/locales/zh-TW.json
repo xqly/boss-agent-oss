@@ -1881,6 +1881,16 @@
       "unreachable": "無法連線到總部。請檢查網路後重試。",
       "retry": "重試",
       "downloadUnavailable": "應用程式內無法下載檔案，請在瀏覽器中開啟總部下載。"
+    },
+    "notifications": {
+      "asks": "需要你處理",
+      "results": "任務結果",
+      "connection": "與總部的連線"
+    },
+    "push": {
+      "connected": "已連線總部",
+      "connecting": "正在連線總部…",
+      "signedOut": "總部的登入已失效。開啟應用程式重新登入。"
     }
   }
 }
