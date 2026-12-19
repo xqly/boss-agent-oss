@@ -37,7 +37,7 @@ function page(extra: string[] = []) {
   const timers = new Map<number, () => void>();
   let timer = 0;
   const functions = [
-    'el', 'clear', 'setResult', 'waitingItems', 'visibleWaiting', 'renderNodes', 'nodeButton', 'selectNode', 'openProject', 'renderScope', 'clearOverviewScope',
+    'el', 'clear', 'setResult', 'waitingItems', 'visibleWaiting', 'renderNodes', 'nodeButton', 'listInterns', 'internEntries', 'selectNode', 'openProject', 'renderScope', 'clearOverviewScope',
     'renderNavigation', 'overviewHash', 'overviewAddress', 'overviewState', 'restoreOverviewScope', 'showOverview', 'followHash', 'showView', 'setNavigationOpen',
     'openLeader', 'syncWorkspaceTab', 'navigateWorkspaceTab', 'trackOverviewReading', 'restoreOverviewReading',
     'onNavigationKey', 'onKey', 'loadOverview', 'scheduleOverview', 'rememberSessionProjects', 'visibleActivity',
@@ -262,6 +262,33 @@ describe('project navigation', () => {
     assert.equal((document.activeElement as any).dataset.project, 'id-one');
     assert.equal($('node-projects-node-2').hidden, false);
     assert.equal($('waiting-global-count').textContent, '1');
+  });
+
+  it('lists a folded Leader\'s Interns under their Projects, and keeps the open one until another page opens', () => {
+    const { view, document, $ } = page();
+    const working = {
+      node: 'node-2', session_id: 's_1', title: 'Fix the login', project: 'id-one', cwd: '/a/demo', origin: 'daemon', state: 'working',
+      runtime_state: 'working', parked_on: [], waiting_on: [], unread_result: null, created_at: 1, last_activity_at: 1,
+    };
+    view.state.sessions = [working];
+    view.renderNodes();
+    const projectItem = (id: string) => (document.querySelector(`[data-project-node="node-2"][data-project="${id}"]`) as any).parentElement;
+    const row = () => document.querySelector('button[data-intern-node="node-2"][data-intern="s_1"]') as any;
+    assert.equal((document.querySelector('[data-navigation-key="expand:node-2"]') as any).getAttribute('aria-expanded'), 'false');
+    assert.equal($('node-projects-node-2').hidden, false);
+    assert.equal(projectItem('id-one').hidden, false);
+    assert.equal(projectItem('id-two').hidden, true);
+    assert.ok(projectItem('id-one').contains(row()));
+    row().click();
+    view.renderNodes();
+    assert.equal(row().getAttribute('aria-current'), 'page');
+    // Finished and read while open, it stays where it was; another page takes it away.
+    view.state.sessions = [{ ...working, state: 'settled', runtime_state: 'settled' }];
+    view.renderNodes();
+    assert.ok(row());
+    view.showOverview();
+    assert.ok(!row());
+    assert.equal($('node-projects-node-2').hidden, true);
   });
 
   it('retains offline or failed project selections but falls back after confirmed removal', async () => {

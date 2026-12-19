@@ -1198,7 +1198,8 @@
       "projectScope": "{node} / {project}",
       "loadingProjects": "プロジェクトを読み込み中…",
       "projectsUnavailable": "プロジェクト一覧を取得できません。",
-      "cachedProjects": "最後に報告されたプロジェクト"
+      "cachedProjects": "最後に報告されたプロジェクト",
+      "background": "バックグラウンド"
     },
     "updates": {
       "update": "更新",

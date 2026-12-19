@@ -690,6 +690,24 @@ div.confirm-row > .note { margin: 8px 0; }
 .node-projects .project-location { font: 11px var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .node-projects .aside { padding: 6px 8px; overflow-wrap: anywhere; }
 .node-projects .project-stale { color: var(--muted); font-size: 11px; }
+/* A Project's Interns at work or waiting: the name gives way first, the state stays whole. */
+.node-interns { display: grid; gap: 2px; list-style: none; margin: 0 0 2px 12px; padding: 0; }
+/* A name that does not wrap must not widen its column past the sidebar's edge. */
+.nodes, .node-projects, .node-interns { grid-template-columns: minmax(0, 1fr); }
+.node-projects .intern-entry { display: flex; align-items: center; gap: 8px; font-weight: 400; }
+.intern-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.intern-state { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 500; white-space: nowrap; color: var(--sc-ink); }
+.intern-state::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--sc); }
+/* A flex item of the tab, so it keeps its size, and `hidden` still hides it. */
+.workspace-tab-state { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--sc); }
+.intern-state.tone-waiting, .workspace-tab-state.tone-waiting { --sc: var(--hue-violet); --sc-ink: var(--attention); }
+.intern-state.tone-unread, .workspace-tab-state.tone-unread { --sc: var(--hue-gold); --sc-ink: var(--unread-ink); }
+.intern-state.tone-error, .workspace-tab-state.tone-error { --sc: var(--hue-red); --sc-ink: var(--error); }
+.intern-state.tone-working, .workspace-tab-state.tone-working { --sc: var(--hue-green); --sc-ink: var(--ok); }
+.intern-state.tone-settled, .workspace-tab-state.tone-settled { --sc: var(--hue-blue); --sc-ink: var(--live); }
+.intern-state.tone-neutral, .workspace-tab-state.tone-neutral { --sc: var(--muted); --sc-ink: var(--muted); }
+.node-projects .intern-entry.stale { color: var(--muted); }
+.node-projects .intern-folder { display: block; padding: 6px 8px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The presence dot sits in the same 16px slot an icon takes. */
 .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 1.5px var(--muted); }
 .nodes button > .dot { margin: 0 4px; }
