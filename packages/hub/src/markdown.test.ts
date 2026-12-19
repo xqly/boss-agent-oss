@@ -11,6 +11,7 @@ import ts from 'typescript';
 
 const { createMarkdownRenderer } = await import(new URL('../web/markdown.js', import.meta.url).href);
 const { createIcons } = await import(new URL('../web/icons.js', import.meta.url).href);
+const { drawRows } = await import(new URL('../web/threads.js', import.meta.url).href);
 const logic: any = await import(new URL('../web/logic.js', import.meta.url).href);
 logic.setTranslator(english);
 const parser = new Marked({ gfm: true, breaks: true }, markedCjkFriendly());
@@ -163,7 +164,7 @@ function page() {
   const { document } = parseHTML('<!doctype html><html lang="en"><body><main id="main-content"><section id="task"><div id="task-thread"><ol id="task-lines"></ol><p id="task-empty"></p></div><button id="task-jump" hidden></button><form id="task-composer"></form></section></main><ol id="feed"></ol><p id="feed-empty"></p></body></html>');
   const source = readFileSync(new URL('../web/app.js', import.meta.url), 'utf8');
   const parsed = ts.createSourceFile('app.js', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-  const names = new Set(['el', 'clear', 'agentBody', 'speaker', 'copyButton', 'messageRow', 'renderTask', 'renderActivity', 'renderFeed', 'tail', 'addToFeed', 'withCategory', 'visibleActivity']);
+  const names = new Set(['el', 'clear', 'agentBody', 'speaker', 'copyButton', 'messageFacts', 'messageRow', 'renderTask', 'renderActivity', 'renderFeed', 'tail', 'addToFeed', 'withCategory', 'visibleActivity']);
   const functions = parsed.statements.filter((statement) => ts.isFunctionDeclaration(statement) && names.has(statement.name!.text));
   assert.equal(functions.length, names.size);
   const state: any = {
@@ -177,6 +178,7 @@ function page() {
     document,
     state,
     domKey: (item: any) => `${item.node}/${item.session_id}`,
+    drawRows,
     markdown: createMarkdownRenderer(lexer, document),
     icon: createIcons(document),
     taskThread: { follow() {}, keep: (redraw: () => unknown) => redraw() },

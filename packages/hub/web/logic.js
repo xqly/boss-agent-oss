@@ -1367,7 +1367,7 @@ export function promptModeOptions(session, selected) {
 export const FEED_LIMIT = 300;
 
 export function emptyFeed() {
-  return { items: [], drafts: new Map() };
+  return { items: [], drafts: new Map(), lines: 0 };
 }
 
 function draftKey(node, event) {
@@ -1431,7 +1431,9 @@ export function reduceFeed(feed, frame) {
 }
 
 function push(feed, item) {
-  feed.items.push(item);
+  // A line's number names it on the page for as long as it is kept.
+  feed.lines = (feed.lines ?? 0) + 1;
+  feed.items.push({ ...item, line: feed.lines });
   if (feed.items.length > FEED_LIMIT) feed.items.splice(0, feed.items.length - FEED_LIMIT);
 }
 

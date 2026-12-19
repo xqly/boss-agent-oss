@@ -1580,7 +1580,12 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
 .file-content img { display: block; max-width: 100%; max-height: 75vh; object-fit: contain; margin: 1rem auto; }
 .file-content img.file-image-full { max-width: none; max-height: none; }
 .file-content audio { width: 100%; margin-block: 1rem; }
-.file-code { display: flex; gap: 1.5rem; overflow: auto; max-height: 75vh; padding: 1rem; background: var(--sunken); border: 1px solid var(--line); border-radius: var(--radius-lg); font: 13.5px/1.6 var(--mono); tab-size: 4; white-space: pre; word-break: normal; overflow-wrap: normal; }
+.file-code { overflow: auto; max-height: 75vh; padding: 1rem; background: var(--sunken); border: 1px solid var(--line); border-radius: var(--radius-lg); font: 13.5px/1.6 var(--mono); tab-size: 4; white-space: pre; word-break: normal; overflow-wrap: normal; }
+/* As wide as the longest line drawn, so no block clips its lines. */
+.file-lines { display: block; width: max-content; min-width: 100%; }
+/* A block off screen is not laid out: it keeps the height of its 50 lines (BLOCK in files.js), and its width once drawn. */
+.file-block { display: flex; gap: 1.5rem; content-visibility: auto; contain-intrinsic-size: auto 0px auto calc(50 * 1.6em); }
+.file-block:last-child { content-visibility: visible; }
 .file-code code { font: inherit; background: none; padding: 0; }
 .file-gutter { flex: none; color: var(--muted); text-align: right; user-select: none; }
 /* A reference is part of a sentence; its wrapped text is the target. */
@@ -1617,17 +1622,17 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
 .file-markdown { min-width: 0; font-size: 15px; line-height: 1.65; white-space: normal; word-break: normal; overflow-wrap: anywhere; }
 .file-markdown :is(h1, h2, h3, h4, h5, h6) { scroll-margin-top: calc(72px + env(safe-area-inset-top, 0px)); }
 .file-markdown .front-matter { max-height: calc(12em + 20px); overflow: auto; white-space: pre; }
-.token.comment, .token.prolog, .token.doctype { color: var(--muted); }
-.token.keyword, .token.boolean, .token.tag { color: #8851c8; }
-.token.string, .token.attr-value { color: #258052; }
-.token.number, .token.function, .token.class-name { color: #b16316; }
-.token.operator, .token.punctuation { color: var(--text); }
-.token.property, .token.attr-name, .token.selector { color: #326dc1; }
+/* The tones file-highlight-worker.js gives Prism's tokens; anything else keeps the text's colour. */
+.token.comment { color: var(--muted); }
+.token.keyword { color: #8851c8; }
+.token.string { color: #258052; }
+.token.number { color: #b16316; }
+.token.property { color: #326dc1; }
 @media (prefers-color-scheme: dark) {
-  .token.keyword, .token.boolean, .token.tag { color: #c49af6; }
-  .token.string, .token.attr-value { color: #80c99b; }
-  .token.number, .token.function, .token.class-name { color: #e9b776; }
-  .token.property, .token.attr-name, .token.selector { color: #8cb8f9; }
+  .token.keyword { color: #c49af6; }
+  .token.string { color: #80c99b; }
+  .token.number { color: #e9b776; }
+  .token.property { color: #8cb8f9; }
 }
 
 /* The same skill list sits above either prompt box, within the viewport. */

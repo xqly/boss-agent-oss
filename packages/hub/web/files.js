@@ -3,13 +3,23 @@ import { scrollToAnchor } from './markdown.js';
 /** A Markdown file opens formatted, and a text file can be (ADR-0043). */
 const formatOf = (name) => (/\.(?:md|markdown)$/i.test(name) ? 'markdown' : /\.txt$/i.test(name) ? 'text' : null);
 
+/** Lines in a block of Source. app.css gives a block off screen the height of this many. */
+const BLOCK = 50;
+/** Coloured blocks kept; past this, the ones longest off screen go back to plain text. */
+const KEEP = 40;
+/** A block that needs more spans than this, a minified line, stays plain. */
+const BLOCK_SPANS = 20000;
+/** Milliseconds of colouring in one frame. */
+const FRAME_BUDGET = 8;
+
 /**
  * Files are fetched with the existing sign-in, then displayed as text or private blobs.
  * `markdown(text, { node, folder, breaks })` draws a file as a document, or returns null when it is too large.
  */
 export function createFileViewer({ root, t, getToken, nodes, show, unauthorized, hash: fileHash, markdown = null, changed = () => {},
   push = (address) => globalThis.history?.pushState(null, '', address),
-  workerFactory = () => new Worker('/file-highlight-worker.js', { type: 'module' }), url = globalThis.URL }) {
+  workerFactory = () => new Worker('/file-highlight-worker.js', { type: 'module' }), url = globalThis.URL,
+  frame = (callback) => (globalThis.requestAnimationFrame ?? setTimeout)(callback), Observer = globalThis.IntersectionObserver }) {
   const doc = root.ownerDocument;
   const $ = (name) => root.querySelector(`[data-file="${name}"]`);
   let current = null;
@@ -17,6 +27,7 @@ export function createFileViewer({ root, t, getToken, nodes, show, unauthorized,
   let blobUrl = null;
   let worker = null;
   let highlightTimer = null;
+  let source = null;
   let previewText = '';
   const node = (tag, text, className) => {
     const item = doc.createElement(tag);
@@ -35,6 +46,7 @@ export function createFileViewer({ root, t, getToken, nodes, show, unauthorized,
     controller?.abort(); controller = null;
     worker?.terminate(); worker = null;
     clearTimeout(highlightTimer);
+    source?.stop(); source = null;
     for (const media of root.querySelectorAll('audio')) { media.pause(); media.removeAttribute('src'); media.load(); }
     if (blobUrl) url.revokeObjectURL(blobUrl);
     blobUrl = null; current = null; previewText = '';
@@ -63,6 +75,7 @@ export function createFileViewer({ root, t, getToken, nodes, show, unauthorized,
   /** Reading draws the document; Source is the text with its line numbers. Both copy the text. */
   function display(text, file, format, view, line, anchor, signal) {
     worker?.terminate(); worker = null; clearTimeout(highlightTimer);
+    source?.stop(); source = null;
     $('content').replaceChildren();
     previewText = text;
     $('views').hidden = !format;
@@ -81,55 +94,120 @@ export function createFileViewer({ root, t, getToken, nodes, show, unauthorized,
     }
     current.view = format ? 'source' : null;
     $('reading').setAttribute('aria-pressed', 'false'); $('source').setAttribute('aria-pressed', 'true');
-    codeView(text, file.language, line, signal);
+    source = codeView(text, file.language, line, signal);
   }
-  function jump(pre, code, line) {
+  function jump(pre, line) {
     if (!line) return;
-    const height = parseFloat(globalThis.getComputedStyle?.(code).lineHeight) || 22.4;
+    const height = parseFloat(globalThis.getComputedStyle?.(pre).lineHeight) || 22.4;
     pre.scrollTop = Math.max(0, line - 3) * height;
   }
+  /**
+   * Source, in blocks of BLOCK lines. The browser lays out only the blocks near the
+   * screen, and only those are coloured, as they come near: a long file opens at once.
+   * Every line stays in the page, so finding, selecting and copying work as before.
+   */
   function codeView(text, language, line, signal) {
     previewText = text;
+    const starts = [0];
+    for (let at = text.indexOf('\n'); at !== -1; at = text.indexOf('\n', at + 1)) starts.push(at + 1);
+    // A final newline ends the last line; it starts none.
+    if (starts.length > 1 && starts.at(-1) === text.length) starts.pop();
+    const lines = starts.length;
+    const end = text.endsWith('\n') ? text.length - 1 : text.length;
+    const digits = String(lines).length;
     const pre = node('pre', undefined, 'file-code');
-    const gutter = node('span', Array.from({ length: text.split('\n').length }, (_, i) => i + 1).join('\n'), 'file-gutter');
-    gutter.setAttribute('aria-hidden', 'true');
-    const code = node('code', text);
-    pre.append(gutter, code); $('content').append(pre);
-    jump(pre, code, line);
-    if (!language) return;
+    const all = node('span', undefined, 'file-lines');
+    const blocks = [];
+    for (let first = 0; first < lines; first += BLOCK) {
+      const last = Math.min(lines, first + BLOCK);
+      const block = { from: starts[first], to: last < lines ? starts[last] - 1 : end, painted: false };
+      block.element = node('span', undefined, 'file-block');
+      const gutter = node('span', Array.from({ length: last - first }, (_, i) => String(first + i + 1).padStart(digits)).join('\n'), 'file-gutter');
+      gutter.setAttribute('aria-hidden', 'true');
+      block.code = node('code', text.slice(block.from, block.to));
+      block.element.append(gutter, block.code);
+      blocks.push(block);
+    }
+    all.append(...blocks.map((block) => block.element));
+    pre.append(all); $('content').append(pre);
+    jump(pre, line);
+    if (!language) return null;
+
+    let colours = null;
+    let stopped = false;
+    let scheduled = false;
+    const near = new Set(Observer ? [] : blocks);
+    const painted = [];
+    const plain = (block) => {
+      block.code.replaceChildren(doc.createTextNode(text.slice(block.from, block.to)));
+      block.painted = false;
+    };
+    const paint = (block) => {
+      block.painted = true;
+      painted.push(block);
+      const { classes, runs, starts: at } = colours;
+      // The last run that starts at or before the block.
+      let low = 0; let high = at.length - 2;
+      while (low < high) { const mid = (low + high + 1) >> 1; if (at[mid] <= block.from) low = mid; else high = mid - 1; }
+      const fragment = doc.createDocumentFragment();
+      let spans = 0;
+      for (let run = low; run < at.length - 1 && at[run] < block.to; run++) {
+        const piece = doc.createTextNode(text.slice(Math.max(at[run], block.from), Math.min(at[run + 1], block.to)));
+        const tone = runs[2 * run + 1];
+        if (!tone) { fragment.append(piece); continue; }
+        if (++spans > BLOCK_SPANS) return;
+        const span = node('span', undefined, classes[tone - 1]);
+        span.append(piece);
+        fragment.append(span);
+      }
+      block.code.replaceChildren(fragment);
+    };
+    const draw = () => {
+      scheduled = false;
+      if (stopped || signal.aborted) return;
+      const until = performance.now() + FRAME_BUDGET;
+      for (const block of near) {
+        if (block.painted) continue;
+        if (performance.now() > until) { schedule(); break; }
+        paint(block);
+      }
+      // The blocks longest off screen go back to plain text, so a long read keeps no more than KEEP coloured.
+      for (let i = 0; painted.length > KEEP && i < painted.length;) {
+        if (near.has(painted[i])) i++;
+        else plain(painted.splice(i, 1)[0]);
+      }
+    };
+    const schedule = () => {
+      if (scheduled || !colours) return;
+      scheduled = true;
+      frame(draw);
+    };
+    const byElement = new Map(blocks.map((block) => [block.element, block]));
+    const observer = Observer ? new Observer((entries) => {
+      for (const entry of entries) {
+        const block = byElement.get(entry.target);
+        if (entry.isIntersecting) near.add(block); else near.delete(block);
+      }
+      schedule();
+    }, { root: pre, rootMargin: '100% 0px' }) : null;
+    for (const block of blocks) observer?.observe(block.element);
+
     const fallback = () => { if (signal.aborted) return; worker?.terminate(); worker = null; clearTimeout(highlightTimer); if (!signal.aborted) warn('files.highlightFallback'); };
     try {
       worker = workerFactory();
-      highlightTimer = setTimeout(fallback, 3000);
+      // A long file takes the worker longer; the text is there to read meanwhile.
+      highlightTimer = setTimeout(fallback, Math.max(3000, text.length / 100));
       worker.onerror = fallback;
       worker.onmessage = (event) => {
         if (signal.aborted) return;
         clearTimeout(highlightTimer);
-        if (!event.data?.tokens) { fallback(); return; }
-        try {
-          const fragment = doc.createDocumentFragment();
-          let budget = 50000;
-          let rendered = '';
-          const append = (target, value, depth = 0) => {
-            if (--budget < 0 || depth > 64) throw new Error();
-            if (typeof value === 'string') { rendered += value; target.append(doc.createTextNode(value)); }
-            else if (Array.isArray(value)) for (const part of value) append(target, part, depth + 1);
-            else {
-              const span = node('span');
-              const classes = [value.type, ...(Array.isArray(value.alias) ? value.alias : [value.alias])].filter((name) => typeof name === 'string' && /^[a-z][a-z\d_-]*$/i.test(name));
-              span.className = ['token', ...classes].join(' ');
-              append(span, value.content, depth + 1); target.append(span);
-            }
-          };
-          append(fragment, event.data.tokens);
-          if (rendered !== text) throw new Error();
-          code.replaceChildren(fragment);
-          jump(pre, code, line);
-          worker?.terminate(); worker = null;
-        } catch { fallback(); }
+        worker?.terminate(); worker = null;
+        colours = readColours(event.data, text.length);
+        if (colours) schedule(); else fallback();
       };
       worker.postMessage({ text, language });
     } catch { fallback(); }
+    return { stop: () => { stopped = true; observer?.disconnect(); } };
   }
   /** `anchor` names a heading to show; `view` keeps Reading or Source across a refresh. */
   async function open(selected, path = null, line = null, navigate = true, kind = 'auto', { anchor = null, view = null } = {}) {
@@ -228,4 +306,20 @@ export function createFileViewer({ root, t, getToken, nodes, show, unauthorized,
     /** The open file's or folder's own name. */
     label: () => (current?.path ? current.path.replace(/(.)\/+$/, '$1').split('/').at(-1) || current.path : ''),
   };
+}
+
+/**
+ * The worker's runs (file-highlight-worker.js), with where each starts; null unless they
+ * cover the text exactly in tones it names.
+ */
+function readColours(data, length) {
+  const { tones, runs } = data ?? {};
+  if (!Array.isArray(tones) || !tones.every((name) => typeof name === 'string' && /^[a-z][a-z\d-]*$/.test(name))) return null;
+  if (!(runs instanceof Uint32Array) || runs.length % 2) return null;
+  const starts = new Float64Array(runs.length / 2 + 1);
+  for (let run = 0; run < runs.length / 2; run++) {
+    if (runs[2 * run + 1] > tones.length) return null;
+    starts[run + 1] = starts[run] + runs[2 * run];
+  }
+  return starts.at(-1) === length ? { classes: tones.map((name) => `token ${name}`), runs, starts } : null;
 }

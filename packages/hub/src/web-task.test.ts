@@ -13,7 +13,7 @@ const boxes: any = await import(new URL('../web/boxes.js', import.meta.url).href
 logic.setTranslator(english);
 const { createIcons } = await import(new URL('../web/icons.js', import.meta.url).href);
 const { attachmentCards } = await import(new URL('../web/attachments.js', import.meta.url).href);
-const { createThread } = await import(new URL('../web/threads.js', import.meta.url).href);
+const { createThread, drawRows } = await import(new URL('../web/threads.js', import.meta.url).href);
 const source = ts.createSourceFile('app.js', readFileSync(new URL('../web/app.js', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
 
 /** The conversation's own scroller: 300px tall, 100px down the screen, rows measured from `heights`. */
@@ -64,7 +64,7 @@ function page() {
   const stored = new Map<string, string>();
   const copied: string[] = [];
   const names = [
-    'el', 'clear', 'agentBody', 'setResult', 'tail', 'speaker', 'copyButton', 'messageRow', 'draftKey', 'composerChanged',
+    'el', 'clear', 'agentBody', 'setResult', 'tail', 'speaker', 'copyButton', 'messageFacts', 'messageRow', 'draftKey', 'composerChanged',
     'renderTask', 'loadTask', 'markTaskRead', 'onTaskEvent', 'sendPrompt', 'keepUnsent', 'newSubmissionId', 'renderActivity', 'scheduleActivity',
     'rememberTaskReading', 'readingKey', 'writeTaskReading', 'readTaskReading',
   ];
@@ -79,7 +79,7 @@ function page() {
   assert.equal(bindings.length, 3);
   const context: any = {
     sessionSettingsEditor: { render() {}, selection: () => ({}) },
-    crypto: webcrypto, createThread,
+    crypto: webcrypto, createThread, drawRows,
     ...logic, ...boxes, document, state, innerHeight: 800,
     $: (id: string) => document.getElementById(id),
     icon: createIcons(document),
@@ -261,6 +261,25 @@ describe('task transcript order', () => {
     state.task.session.archived_at = 10;
     app.renderTask();
     assert.deepEqual(texts().slice(0, 4), ['old prompt', 'old answer', 'new prompt', 'new answer']);
+  });
+
+  it('draws again only the lines that changed: the reply streaming in, and a question once it is answered', () => {
+    const { app, state, list, texts } = page();
+    const question = { kind: 'approval', at: 5, approval_id: 'a1', park_kind: 'question', tool_input: {}, outcome: null };
+    state.task.entries = [...history(), question];
+    app.renderTask();
+    const rows = [...list.children];
+    state.task.draft = 'live';
+    app.renderTask();
+    state.task.draft = 'live reply';
+    app.renderTask();
+    assert.ok(rows.every((row, at) => list.children[at] === row), 'a selection or a focused button in an earlier line survives');
+    assert.equal(texts().at(-1), 'live reply');
+    state.task.entries = [...history(), { ...question, outcome: 'answer', decided_by: null }];
+    app.renderTask();
+    assert.ok(list.children[3] === rows[3]);
+    assert.ok(list.children[4] !== rows[4]);
+    assert.equal(list.children[4].querySelector('.event-text').textContent, `${english.t('web.feed.aQuestion')} — ${english.t('web.outcome.byNode', { outcome: english.t('common.outcome.answer') })}`);
   });
 
   it('puts pending input and then the live reply at the newest end, then replaces them with one saved prompt and reply', async () => {
