@@ -112,6 +112,7 @@ class MainActivity : ComponentActivity() {
             mediaPlaybackRequiresUserGesture = false
         }
         view.setBackgroundColor(getColor(R.color.page))
+        keepKeyboardOut(view)
         view.webViewClient = PageClient()
         view.webChromeClient = Chrome()
         // The page downloads a file through a blob: address, which only the page itself can read.
