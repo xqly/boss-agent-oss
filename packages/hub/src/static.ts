@@ -1,4 +1,5 @@
-import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { readFile, stat } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -79,6 +80,43 @@ export function defaultWebRoot(): string {
   return resolve(dirname(fileURLToPath(import.meta.url)), '..', 'web');
 }
 
+/** Where index.html takes the version of the page it was served with. */
+const VERSION_MARK = '<meta name="boss-page" content="" />';
+
+/** Every file of the page, by the name it is served under, catalogs included. */
+function pageFiles(webRoot: string): Array<[name: string, path: string]> {
+  const own = new Map(Object.values(FILES).map(({ file }) => [`/${file}`, join(webRoot, file)] as [string, string]));
+  const catalogs = availableLanguages().map((tag) => [`/locales/${tag}.json`, join(localesDir(), `${tag}.json`)] as [string, string]);
+  return [...own, ...Object.entries(SCRIPTS), ...Object.entries(STYLES), ...catalogs];
+}
+
+const versions = new Map<string, { seen: string; version: string }>();
+
+/**
+ * Which page HQ serves now: a digest of all its files. They are read from the checkout on
+ * every request, so a fast-forward changes the page, and this, with no restart. A page
+ * compares it with the one it was served with, and reloads when they differ (ADR-0047).
+ * The files are read again only when one's size or time has changed.
+ */
+export async function pageVersion(webRoot: string): Promise<string> {
+  const files = pageFiles(webRoot);
+  const seen = (await Promise.all(files.map(async ([name, path]) => {
+    const found = await stat(path).catch(() => null);
+    return `${name}:${found ? `${found.size}:${found.mtimeMs}` : '-'}`;
+  }))).join('\n');
+  const known = versions.get(webRoot);
+  if (known?.seen === seen) return known.version;
+  const hash = createHash('sha256');
+  for (const [name, path] of files) {
+    const body = await readFile(path).catch(() => null);
+    hash.update(`${name}\0${body ? body.length : -1}\0`);
+    if (body) hash.update(body);
+  }
+  const version = hash.digest('hex').slice(0, 16);
+  versions.set(webRoot, { seen, version });
+  return version;
+}
+
 /**
  * Serves the page, and the words it needs: `/i18n.js`, `/locales/index.json` (which
  * languages there are, and the Hub's own), and `/locales/<tag>.json` for each of them.
@@ -107,12 +145,15 @@ export async function serveStatic(req: IncomingMessage, res: ServerResponse, web
           ? { path: join(webRoot, FILES[path].file), type: FILES[path].type, headers: FILES[path].headers }
           : null;
   if (!file) return notFound(res);
+  // Taken before the file is read: a page newer than its version only reloads once more.
+  const version = FILES[path]?.file === 'index.html' ? await pageVersion(webRoot) : null;
   let body: Buffer;
   try {
     body = await readFile(file.path);
   } catch {
     return notFound(res);
   }
+  if (version !== null) body = Buffer.from(body.toString('utf8').replace(VERSION_MARK, `<meta name="boss-page" content="${version}" />`));
   // A document with its own policy replaces the page's: its CSP and framing headers.
   for (const [name, value] of Object.entries(file.headers ?? {})) res.setHeader(name, value);
   send(req, res, body, file.type);

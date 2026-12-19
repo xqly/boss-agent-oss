@@ -83,7 +83,8 @@ describe('system status API', () => {
     assert.equal(bad.json.error.key, 'web.status.invalidRange');
     assert.equal((await call(hub, 'GET', '/api/v1/hub/metrics?range=', { token: admin.token })).status, 400);
     const health = await call(hub, 'GET', '/api/v1/health', { token: null });
-    assert.deepEqual(Object.keys(health.json).sort(), ['api', 'now', 'ok', 'version']);
+    // The page's version is no secret: the page itself, served to anyone, carries it.
+    assert.deepEqual(Object.keys(health.json).sort(), ['api', 'now', 'ok', 'page', 'version']);
     const status = await call(hub, 'GET', '/api/v1/status');
     assert.equal(status.json.channels_available, false);
     assert.deepEqual(status.json.channels, []);

@@ -73,6 +73,8 @@ export interface ApiContext {
   forgetNode: (node: string) => void;
   version: string;
   build?: import('@boss/protocol').BuildInfo;
+  /** Which page HQ serves now, which changes with the checkout as well as with a restart (ADR-0047). */
+  pageVersion?: () => Promise<string>;
   sourceRepository?: string;
   logger: Logger;
   /** Where the Hub's own service logs are kept, for the Admin to read. */
@@ -189,7 +191,8 @@ async function route(req: IncomingMessage, res: ServerResponse, url: URL, ctx: A
 
   if (url.pathname === '/api/v1/health') {
     allow(method, ['GET']);
-    return sendJson(res, 200, { ok: true, version: ctx.version, api: API_VERSION, ...(ctx.build ? { build: ctx.build } : {}), now: Date.now() });
+    const page = ctx.pageVersion ? await ctx.pageVersion() : null;
+    return sendJson(res, 200, { ok: true, version: ctx.version, api: API_VERSION, ...(ctx.build ? { build: ctx.build } : {}), ...(page ? { page } : {}), now: Date.now() });
   }
 
   if (parts[0] === 'node' && parts[1] === 'v1' && parts[2] === 'updates') {

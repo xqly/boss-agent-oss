@@ -35,7 +35,7 @@ import { NodeRegistry, rawText } from './registry.js';
 import { isAncestor } from './node-source.js';
 import { ShellRelay } from './shell-relay.js';
 import { SECURITY_HEADERS } from './csp.js';
-import { defaultWebRoot, serveStatic } from './static.js';
+import { defaultWebRoot, pageVersion, serveStatic } from './static.js';
 import { HubState } from './state.js';
 import type { HubStore } from './store.js';
 import { bearerToken, tokenScope } from './tokens.js';
@@ -357,6 +357,7 @@ export class HubServer {
       forgetNode: (node) => this.forgetNode(node),
       version: this.options.version,
       build: this.options.build,
+      pageVersion: () => pageVersion(this.webRoot),
       sourceRepository: this.options.sourceRepository,
       logger: this.logger,
       decideWaitMs: this.options.decideWaitMs ?? 5_000,

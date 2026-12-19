@@ -2426,7 +2426,8 @@ Run after saving the edits you want to apply. Changes made during or after the
 build may need another run. The running HQ serves web files from its checkout
 immediately, so a change that also needs new server routes is not fully applied
 until the restart completes. Check `/api/v1/health` and the page's scripts after
-the restart, then refresh the browser.
+the restart. Open pages, the Android app's too, load the new files by themselves the
+next time they come into view, and offer **Reload for the new version** while in use.
 
 If the code is already built, `pnpm run restart hq` is the faster process-only
 restart. It also allows uncommitted changes and does not check Leader Approvals.
@@ -2576,7 +2577,8 @@ and, while your Leaders follow HQ's updates (below), the Leaders that will follo
 confirmation says how many. The page loses its
 connection for the few seconds the restart takes, reconnects by itself and
 reloads once `/api/v1/health` reports the new commit. Users' open pages reconnect
-as usual and offer **Reload for the new version**. A User without update permission
+as usual; where the page's files changed, they offer **Reload for the new version**,
+and reload by themselves the next time they come into view. A User without update permission
 is refused with `403 update_forbidden` on the update status, check and start routes.
 Existing accounts also default to no update permission after upgrading.
 

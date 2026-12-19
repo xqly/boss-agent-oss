@@ -110,6 +110,8 @@ export function createAttachmentTray({ list, t, icon, upload, changed = () => {}
     get items() { return items(); },
     /** A message cannot go while a file is still uploading or failed. */
     blocking: () => items().some((item) => item.status !== 'ready'),
+    /** Whether any box has a file waiting: a reload would drop it. */
+    holding: () => trays.size > 0,
     /** The form's Leader changed: each file shown goes to `node` again, as it went to the last. */
     retarget(node) {
       const moved = items().filter((item) => item.node !== node);

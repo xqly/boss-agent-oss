@@ -293,15 +293,16 @@ function page(user: any = { id: 'boss', role: 'admin' }) {
     close: () => { hubUpdates.state.open = false; calls.push('close'); },
     refresh: () => { calls.push('refresh'); },
   };
-  const state = { me: user, hubPermissionRequest: 0, pageBuild: build as any, hubBuild: build as any };
+  const state = { me: user, hubPermissionRequest: 0, hubBuild: build as any };
+  const pageFreshness = { state: { stale: false } };
   const context = {
-    document, window, state, hubUpdates, $: (id: string) => document.getElementById(id),
+    document, window, state, hubUpdates, pageFreshness, $: (id: string) => document.getElementById(id),
     api: async (): Promise<any> => ({ status: 200, body: { user } }), canUpdateHub: logic.canUpdateHub,
     t: (key: any, params?: any) => english.t(key, params), errorText: logic.errorText, formatAgo: logic.formatAgo, Date,
   };
   const api = runInNewContext(`${functions.map((node) => node.getText(source)).join('\n')}\n({ renderHubUpdate, renderHubReload, refreshHubPermission });`, context);
   const root = document.getElementById(user.role === 'admin' ? 'admin-hub' : 'user-hub')!;
-  return { ...api, document, window, root, hubUpdates, state, calls, context };
+  return { ...api, document, window, root, hubUpdates, pageFreshness, state, calls, context };
 }
 
 describe('the Hub update card', () => {
@@ -414,16 +415,115 @@ describe('the Hub update card', () => {
     assert.ok(p.document.activeElement === p.root.querySelector('[data-role="hub-update"]'), 'and gives it back when the question closes');
   });
 
-  it('offers a User’s page a reload once the Hub runs a newer build than it came from', () => {
+  it('offers a page a reload once HQ serves other files than it came from, and not for a build alone', () => {
     const p = page();
     p.renderHubReload();
     const button = p.document.getElementById('hub-reload')!;
     assert.equal(button.hidden, true);
     p.state.hubBuild = { commit: target, dirty: false };
     p.renderHubReload();
-    assert.equal(button.hidden, false);
-    p.state.pageBuild = null;
+    assert.equal(button.hidden, true, 'a restart that changed no page file');
+    p.pageFreshness.state.stale = true;
     p.renderHubReload();
-    assert.equal(button.hidden, true, 'a page that never knew its build does not guess');
+    assert.equal(button.hidden, false);
+  });
+});
+
+/** A page's freshness, with HQ's health answered by hand. */
+function freshness(own: string | null, { busy = false } = {}) {
+  const store = new Map<string, string>();
+  let served: { status: number; body: any } = { status: 200, body: { ok: true, page: 'v1' } };
+  let reloads = 0;
+  let changes = 0;
+  let asked = 0;
+  const reader = logic.createPageFreshness(own, async (method: string, path: string) => {
+    asked++;
+    assert.equal(`${method} ${path}`, 'GET /api/v1/health');
+    return served;
+  }, () => { changes++; }, {
+    reload: () => { reloads++; },
+    storage: { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => { store.set(key, value); }, removeItem: (key: string) => { store.delete(key); } },
+    busy: () => busy,
+  });
+  return {
+    reader, store,
+    serve: (page: string | null, status = 200) => { served = { status, body: page === null ? { ok: true } : { ok: true, page } }; },
+    setBusy: (value: boolean) => { busy = value; },
+    reloads: () => reloads, changes: () => changes, asked: () => asked,
+  };
+}
+
+// A phone's app keeps its page for days and has no reload of its own: unless the page
+// notices that HQ serves another, the phone shows an old page while the browser shows the new.
+describe('a page following the files HQ serves', () => {
+  it('reloads itself, as it opens or comes back, once HQ serves another page', async () => {
+    const f = freshness('v1');
+    await f.reader.check(true);
+    assert.equal(f.reloads(), 0);
+    assert.equal(f.reader.state.stale, false);
+    f.serve('v2');
+    await f.reader.check(true);
+    assert.equal(f.reloads(), 1);
+    assert.equal(f.reader.state.stale, true);
+  });
+
+  it('only offers the reload while the page is in use', async () => {
+    const f = freshness('v1');
+    f.serve('v2');
+    await f.reader.check(false);
+    assert.equal(f.reloads(), 0);
+    assert.equal(f.reader.state.stale, true);
+    assert.equal(f.changes(), 1);
+  });
+
+  it('keeps what the Boss is in the middle of, and reloads on a later return', async () => {
+    const f = freshness('v1', { busy: true });
+    f.serve('v2');
+    await f.reader.check(true);
+    assert.equal(f.reloads(), 0);
+    assert.equal(f.reader.state.stale, true);
+    f.setBusy(false);
+    await f.reader.check(true);
+    assert.equal(f.reloads(), 1);
+  });
+
+  it('does not reload again when a reload brought the same page back', async () => {
+    const f = freshness('v1');
+    f.serve('v2');
+    await f.reader.check(true);
+    assert.equal(f.reloads(), 1);
+    // The reload came back with the old page: something between keeps a copy.
+    const again = logic.createPageFreshness('v1', async () => ({ status: 200, body: { page: 'v2' } }), () => {}, {
+      reload: () => { throw new Error('reloaded in a loop'); },
+      storage: { getItem: (key: string) => f.store.get(key) ?? null, setItem: (key: string, value: string) => { f.store.set(key, value); }, removeItem: (key: string) => { f.store.delete(key); } },
+    });
+    await again.check(true);
+    assert.equal(again.state.stale, true, 'it still offers the reload');
+    // A newer page still gets its own reload.
+    f.serve('v3');
+    await f.reader.check(true);
+    assert.equal(f.reloads(), 2);
+  });
+
+  it('goes by nothing when HQ does not answer or does not say', async () => {
+    const f = freshness('v1');
+    f.serve(null);
+    await f.reader.check(true);
+    f.serve('v2', 503);
+    await f.reader.check(true);
+    assert.equal(f.reloads(), 0);
+    assert.equal(f.reader.state.stale, false);
+    const unstamped = freshness(null);
+    unstamped.serve('v2');
+    await unstamped.reader.check(true);
+    assert.equal(unstamped.asked(), 0, 'a page with no version of its own does not ask');
+  });
+
+  it('asks once for checks that come together, and reloads if any of them was a return', async () => {
+    const f = freshness('v1');
+    f.serve('v2');
+    await Promise.all([f.reader.check(false), f.reader.check(true), f.reader.check(false)]);
+    assert.equal(f.asked(), 1);
+    assert.equal(f.reloads(), 1);
   });
 });

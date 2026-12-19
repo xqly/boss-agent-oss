@@ -65,6 +65,8 @@ export interface StartHubOptions {
   version?: string;
   build?: import('@boss/protocol').BuildInfo;
   sourceRepository?: string;
+  /** The page's files; the package's own `web/` unless a test changes them. */
+  webRoot?: string;
   channels?: ChannelSetup;
   reportIntervalMs?: number;
   logDirectory?: string;
@@ -98,7 +100,7 @@ export async function startHub(options: StartHubOptions = {}): Promise<TestHub> 
     version: options.version ?? 'test-version',
     build: options.build,
     sourceRepository: options.sourceRepository,
-    webRoot: WEB_ROOT,
+    webRoot: options.webRoot ?? WEB_ROOT,
     ...TIMING,
     channels: options.channels,
     reportIntervalMs: options.reportIntervalMs,

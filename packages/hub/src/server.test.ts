@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { WebSocket } from 'ws';
 import { HubStore } from './store.js';
@@ -17,6 +19,7 @@ import {
   TIMING,
   startHub,
   until,
+  WEB_ROOT,
   withTimeout,
 } from './test-harness.js';
 import type { TestHub } from './test-harness.js';
@@ -124,6 +127,29 @@ describe('Hub server: the web page', () => {
     for (const path of ['/', '/app.js', '/i18n.js', '/locales/index.json', '/locales/en.json']) {
       const res = await call(hub, 'GET', path, { token: null });
       assert.equal(res.headers.get('cache-control'), 'no-store', path);
+    }
+  });
+
+  // A checkout fast-forward changes the page without a restart. A page a phone keeps open
+  // learns that it is old only if the version moves with the files, and is written into it.
+  it('writes into the page the version health reports, which moves with a page file', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'boss-web-'));
+    cpSync(WEB_ROOT, root, { recursive: true });
+    const own = await startHub({ webRoot: root });
+    try {
+      const stamp = async () => /<meta name="boss-page" content="([0-9a-f]{16})" \/>/.exec((await call(own, 'GET', '/', { token: null })).text)?.[1];
+      const health = async () => (await call(own, 'GET', '/api/v1/health', { token: null })).json.page as string;
+      const first = await health();
+      assert.match(first, /^[0-9a-f]{16}$/);
+      assert.equal(await stamp(), first);
+      assert.equal(await health(), first, 'nothing changed, nothing moves');
+      writeFileSync(join(root, 'app.js'), `${readFileSync(join(root, 'app.js'), 'utf8')}\n// changed\n`);
+      const second = await health();
+      assert.notEqual(second, first);
+      assert.equal(await stamp(), second);
+    } finally {
+      await own.stop();
+      rmSync(root, { recursive: true, force: true });
     }
   });
 

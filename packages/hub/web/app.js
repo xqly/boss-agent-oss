@@ -59,6 +59,7 @@ import {
   createAgentOptionsReader,
   createDirectoryBrowser,
   createHubUpdateReader,
+  createPageFreshness,
   createProjectReader,
   createServerReader,
   createStatusReader,
@@ -197,8 +198,6 @@ const state = {
   /** The Node whose Remove or new token is waiting to be confirmed: `{name, action}`. */
   confirmNode: null,
   hubBuild: null,
-  /** The Hub build this page was loaded from: a later one serves other files. */
-  pageBuild: null,
   updateRequests: new Set(),
   updateErrors: new Map(),
   /** Moves on with every read and change of the settings HQ keeps, so an older read cannot undo a change. */
@@ -398,10 +397,10 @@ const todos = createTodos({
 /** Files sent to the Secretary (ADR-0038): kept on HQ until a proposal hands them to an intern's Leader. */
 async function uploadAssistantFile(file) {
   try {
-    const response = await fetch(`/api/v1/assistant/files?name=${enc(file.name || 'file')}`, {
+    const response = await underway(() => fetch(`/api/v1/assistant/files?name=${enc(file.name || 'file')}`, {
       method: 'POST', cache: 'no-store', body: file,
       headers: { Authorization: `Bearer ${state.token}`, 'Content-Type': 'application/octet-stream' },
-    });
+    }));
     let body = null;
     try { body = await response.json(); } catch { body = null; }
     if (response.status === 401 && state.me) void signOut('web.login.signedOut');
@@ -505,6 +504,13 @@ $('system-refresh').addEventListener('click', () => {
 });
 const adminStatus = createStatusView($('admin-system-content'), statusActions);
 const hubUpdates = createHubUpdateReader((method, path, body) => api(method, path, body), () => renderHubUpdate());
+/** The page HQ served this one as; HQ's health says which it serves now (ADR-0047). */
+const pageFreshness = createPageFreshness(
+  document.querySelector('meta[name="boss-page"]')?.getAttribute('content') || null,
+  (method, path) => api(method, path),
+  () => renderHubReload(),
+  { busy: pageBusy },
+);
 
 function renderSystem() {
   (state.me?.role === 'admin' ? adminStatus : userStatus).render(statusReader.state);
@@ -537,7 +543,26 @@ const uncertainSubmissions = new Map();
 function newSubmissionId() {
   return globalThis.crypto.randomUUID?.() ?? Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
+
+/**
+ * Requests that change something and have no answer yet. Reloading now could lose one's
+ * answer, or send it twice, so the page does not reload by itself while any is out.
+ */
+let changesUnderway = 0;
+async function underway(work) {
+  changesUnderway++;
+  try {
+    return await work();
+  } finally {
+    changesUnderway--;
+  }
+}
+
 async function api(method, path, body, submissionKey) {
+  return method === 'GET' ? apiRequest(method, path, body, submissionKey) : underway(() => apiRequest(method, path, body, submissionKey));
+}
+
+async function apiRequest(method, path, body, submissionKey) {
   const identity = JSON.stringify([state.me?.id, method, path, body]);
   const key = submissionKey ?? (method === 'POST' ? uncertainSubmissions.get(identity) ?? newSubmissionId() : null);
   if (key) uncertainSubmissions.set(identity, key);
@@ -639,7 +664,7 @@ async function enter(token) {
   // A User's pushes reach the app too; the Admin has none.
   tellApp({ t: 'signin', token });
   const nodes = await api('GET', '/api/v1/nodes');
-  if (nodes.status === 200) { state.nodes = nodes.body.nodes; state.hubBuild = nodes.body.hub_build; state.pageBuild = nodes.body.hub_build; }
+  if (nodes.status === 200) { state.nodes = nodes.body.nodes; state.hubBuild = nodes.body.hub_build; }
   $('account-open').textContent = state.me.username;
   $('account-open').title = state.me.username;
   $('app').hidden = false;
@@ -844,6 +869,8 @@ function onFrame(frame) {
       // Replayed frames will follow and refresh what they touch; the Nodes may have
       // come and gone while the page was not listening, though.
       if (reconnect) {
+        // HQ may have restarted on another page.
+        void pageFreshness.check();
         scheduleRefresh();
         todos.schedule();
         if (assistant.state.loaded) assistant.schedule();
@@ -2251,10 +2278,10 @@ state.taskSkills = createSkillPicker($('task-text'), {
 /** Each file goes to the task's Leader as it is chosen; the message then names it (ADR-0035). */
 async function uploadAttachment(file, node) {
   try {
-    const response = await fetch(`/api/v1/nodes/${enc(node)}/attachments?name=${enc(file.name || 'file')}`, {
+    const response = await underway(() => fetch(`/api/v1/nodes/${enc(node)}/attachments?name=${enc(file.name || 'file')}`, {
       method: 'POST', cache: 'no-store', body: file,
       headers: { Authorization: `Bearer ${state.token}`, 'Content-Type': 'application/octet-stream' },
-    });
+    }));
     let body = null;
     try { body = await response.json(); } catch { body = null; }
     if (response.status === 401 && state.me) void signOut('web.login.signedOut');
@@ -3477,10 +3504,11 @@ function setSideModal(open) {
       (child === $('navigation') && !sideNarrow.matches && $('app').classList.contains('workspace-folded'));
   }
 }
+// Each side chat's files, and a new one's, go to its task's Leader as they are chosen (ADR-0035).
+const sideTray = createAttachmentTray({ list: $('task-side-attachments'), t, icon, upload: uploadAttachment, changed: () => state.sideChats?.schedule() });
 state.sideChats = createSideChats({
   root: $('task-side'), toggle: $('task-side-open'), count: $('task-side-count'), api, t, errorText, announce, icon,
-  // Each side chat's files, and a new one's, go to its task's Leader as they are chosen (ADR-0035).
-  tray: createAttachmentTray({ list: $('task-side-attachments'), t, icon, upload: uploadAttachment, changed: () => state.sideChats?.schedule() }),
+  tray: sideTray,
   messageRow: (line, agent, context) => messageRow(line, agent, context),
   messageFacts: (line, agent, context) => messageFacts(line, agent, context.node, context.session?.cwd),
   renderState: renderSessionState,
@@ -5582,11 +5610,24 @@ function renderHubUpdate() {
   else if (focusedRole) root.querySelector(`[data-role="${focusedRole}"]:not(:disabled)`)?.focus();
 }
 
-/** A newer Hub build serves newer files than this page was loaded from. Reloading keeps drafts, which live in storage. */
+/** HQ serves newer files than this page came from. Reloading keeps drafts, which live in storage. */
 function renderHubReload() {
   const button = $('hub-reload');
   if (!button) return;
-  button.hidden = !state.pageBuild?.commit || !state.hubBuild?.commit || state.pageBuild.commit === state.hubBuild.commit;
+  button.hidden = !pageFreshness.state.stale;
+}
+
+/**
+ * Whether a reload now would take something from the Boss: words in the box they are
+ * typing in, files waiting to go with a message, or a change still on its way.
+ */
+function pageBusy() {
+  if (changesUnderway > 0) return true;
+  if ([assistantTray, state.attachments, state.newAttachments, sideTray].some((tray) => tray?.holding())) return true;
+  const field = document.activeElement;
+  if (field?.isContentEditable) return true;
+  return !!field?.matches?.('textarea, input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=range], [type=color], [type=file])')
+    && field.value !== '';
 }
 
 function followAdminHash() {
@@ -6606,6 +6647,13 @@ addEventListener('pageshow', (event) => {
   if (event.persisted && state.me?.role === 'user' && !$('system').hidden) void refreshHubPermission();
   if (event.persisted && state.me?.role === 'user') startSound();
 });
+
+// A page kept open (a phone's app above all, which has no reload of its own) becomes
+// HQ's current one as it opens or comes back into view, and says so while in use (ADR-0047).
+addEventListener('pageshow', (event) => { if (event.persisted) void pageFreshness.check(true); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) void pageFreshness.check(true); });
+setInterval(() => { if (!document.hidden) void pageFreshness.check(); }, 60_000);
+void pageFreshness.check(true);
 
 const reason = sessionStorage.getItem('boss.hub.reason');
 sessionStorage.removeItem('boss.hub.reason');
