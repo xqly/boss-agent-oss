@@ -4799,7 +4799,7 @@ function renderProjects() {
   for (const failure of overview?.errors ?? []) {
     notes.append(el('p', { class: 'note warn' }, failure.error === 'offline'
       ? t('web.projects.offline', { node: failure.node })
-      : t('web.projects.notCurrent', { node: failure.node, error: failure.error })));
+      : t('web.projects.notCurrent', { node: failure.node })));
   }
   const now = Date.now() + state.skew;
   const columns = columnCount(table);
@@ -4975,7 +4975,7 @@ function knowledgeState(key, entry) {
 function knowledgeRow(rowKey, key, entry, columns) {
   const draft = state.knowledgeEdit?.key === key ? state.knowledgeEdit : null;
   const failure = entry?.state === 'failed' && entry.error
-    ? el('p', { class: 'result error' }, t('web.projects.knowledgeFailedError', { error: entry.error })) : null;
+    ? el('p', { class: 'result error' }, t('web.projects.knowledgeFailedError', { error: localise({ text: entry.error, key: entry.error, params: { node: entry.task_node ?? '' } }) })) : null;
   const words = draft ? el('form', { class: 'knowledge-edit', on: { submit: (event) => void saveKnowledge(event) } },
     el('textarea', {
       'data-role': 'knowledge-text', 'data-enter': 'newline', rows: 12, maxLength: 20000, value: draft.text, 'aria-label': t('web.projects.knowledge'),

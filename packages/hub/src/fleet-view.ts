@@ -6,7 +6,7 @@ import type { ApiGet, InternalAnswer } from './api-internal.js';
 import type { NodeRegistry } from './registry.js';
 import type { HubSession, HubState } from './state.js';
 import type { AssistantCardRow, HubStore, KnowledgeRow, TodoStepRow } from './store.js';
-import { knowledgeScope } from './knowledge.js';
+import { knowledgeFailure, knowledgeScope } from './knowledge.js';
 import { isSecretPath } from './secret-paths.js';
 import { taskScope } from './assistant-proposals.js';
 import type { AssistantFiles } from './assistant-files.js';
@@ -149,7 +149,7 @@ export class UserFleetView implements FleetReader {
             branch: str(p.branch) || null,
             knowledge: excerpt(row),
             // How its knowledge stands: being written, written, failed and why, and whether the Boss edited it.
-            knowledge_state: row ? { state: row.state, edited: row.edited_at != null, ...(row.error ? { error: row.error } : {}) } : null,
+            knowledge_state: row ? { state: row.state, edited: row.edited_at != null, ...(row.error ? { error: knowledgeFailure(row).text } : {}) } : null,
           };
         }),
       };

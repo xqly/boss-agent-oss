@@ -119,9 +119,11 @@ export async function serveStatic(req: IncomingMessage, res: ServerResponse, web
 }
 
 function send(req: IncomingMessage, res: ServerResponse, body: Buffer, type: string): void {
-  // Revalidate every time: the page is small, and a stale one after an upgrade talks
-  // to an API that has moved on.
-  res.writeHead(200, { 'Content-Type': type, 'Content-Length': body.length, 'Cache-Control': 'no-cache' });
+  // Never kept. A browser restoring a page (a phone's app or tab brought back, Back)
+  // uses a kept copy without asking, even one marked no-cache, and then reads the
+  // catalogs afresh: an old page with new words shows the keys the new one dropped.
+  // Nothing is lost: with no validator, every load already fetched every file whole.
+  res.writeHead(200, { 'Content-Type': type, 'Content-Length': body.length, 'Cache-Control': 'no-store' });
   res.end(req.method === 'HEAD' ? undefined : body);
 }
 

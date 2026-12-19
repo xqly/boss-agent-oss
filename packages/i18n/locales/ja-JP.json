@@ -142,7 +142,25 @@
       "max": "最大",
       "ultra": "最高度"
     },
-    "categoryLabel": "【{name}】"
+    "categoryLabel": "【{name}】",
+    "exitDetail": {
+      "status": "終了コード {status}",
+      "idle": "アイドル時間が長すぎました",
+      "capacity": "他のインターンに枠を譲りました",
+      "finished": "作業が終わりました",
+      "startup_unconfirmed": "起動が確認されませんでした",
+      "input_unconfirmed": "メッセージが確認されませんでした",
+      "deferred_input_unconfirmed": "待機中のメッセージが確認されませんでした",
+      "input_hook_blocked": "メッセージが確認されませんでした",
+      "interrupt_unconfirmed": "中止が確認されませんでした",
+      "settlement_unconfirmed": "ターンの終了が確認されませんでした",
+      "request_unconfirmed": "リクエストに回答できなくなりました",
+      "clear": "ターミナルで会話をクリアしました",
+      "resume": "ターミナルで別の会話を再開しました",
+      "logout": "ログアウトしました",
+      "prompt_input_exit": "ターミナルで終了しました",
+      "native_context_changed": "ターミナルで別の会話を開きました"
+    }
   },
   "serviceUpdate": {
     "usage": "使い方：./scripts/update.mjs\nまたは：pnpm update:services\norigin/main を取得し、このチェックアウトを fast-forward で更新して依存関係をインストールします。ビルドが成功した後、インストール済みのローカル Boss Agent サービスをすべて再起動します。\nサービスの所有ユーザーで、作業ツリーがクリーンな状態で実行してください。リーダーの承認依頼の確認には現在の BOSS_HOME と BOSS_CONFIG を使用します。インストール済みサービスの設定と一致させてください。\nヘルプ：./scripts/update.mjs --help",
@@ -545,7 +563,20 @@
       "knowledge_running": "このプロジェクトはすでに初期化中です。",
       "unknown_project": "そのリーダーにはそのプロジェクトがありません。",
       "page_only": "この提案はページで確定してください。",
-      "too_large": "長すぎます。本部が一度に受け取れるのは 64 KB までです。短くしてからやり直してください。"
+      "too_large": "長すぎます。本部が一度に受け取れるのは 64 KB までです。短くしてからやり直してください。",
+      "bad_request": "本部はこのリクエストを読み取れませんでした。ページを再読み込みしてもう一度お試しください。",
+      "not_found": "本部にこのリクエストの対象がありません。ページを再読み込みしてもう一度お試しください。",
+      "wrong_decision": "そのリクエストはこの回答を受け付けません。",
+      "category_not_on_surface": "この種類はそこには表示されません。ページを再読み込みしてください。",
+      "admin_only": "これは管理者だけが行えます。",
+      "users_only": "管理者アカウントではこれを行えません。",
+      "update_finished": "その更新はすでに終わっています。",
+      "nothing_unread": "そのタスクに新しい報告はありません。",
+      "unattended_mode": "タスクをそのモードに切り替えられるのはあなただけです。",
+      "unknown_action": "本部はこの変更を行えません。",
+      "step_failed": "そのステップは開始されませんでした。",
+      "knowledge_failed": "プロジェクトを初期化できませんでした。",
+      "lost": "結果をもう確認できません。"
     },
     "history": {
       "refresh": "更新"
@@ -751,7 +782,7 @@
       "lastSaid": "{ago}の最終報告",
       "elsewhere": "その他の場所",
       "notProject": "プロジェクト未登録",
-      "notCurrent": "{node} が応答しませんでした（{error}）。最後に報告されたプロジェクトを表示しています。",
+      "notCurrent": "{node} が応答しませんでした。最後に報告されたプロジェクトを表示しています。",
       "offline": "{node} はオフラインです。最後に報告されたプロジェクトを表示しています。",
       "remove": "プロジェクトを削除",
       "removeFrom": "{node} から削除",
@@ -775,7 +806,16 @@
       "confirmReinitialize": "編集したプロジェクト資料を新しい初期化で置き換えますか？",
       "saveKnowledge": "保存",
       "initializeOnAdd": "プロジェクト資料を初期化する",
-      "knowledgeUnsupported": "このリーダーでは、プロジェクトのインターンが確認なしに読めません。リーダーを更新してください。"
+      "knowledgeUnsupported": "このリーダーでは、プロジェクトのインターンが確認なしに読めません。リーダーを更新してください。",
+      "knowledgeFailure": {
+        "failed": "タスクが失敗しました",
+        "stopped": "タスクが中止されました",
+        "ended": "タスクが回答する前に終わりました",
+        "noAnswer": "タスクが回答しませんでした",
+        "gone": "タスクがなくなりました",
+        "offline": "{node} はオフラインです",
+        "timeout": "{node} が時間内に応答しませんでした"
+      }
     },
     "todos": {
       "title": "ToDo",

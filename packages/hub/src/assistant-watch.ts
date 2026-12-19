@@ -2,7 +2,7 @@ import { describeError, updateFinished } from '@boss/protocol';
 import type { CardDeps } from './assistant-cards.js';
 import { actionsOf, finalStatus, settle } from './assistant-actions.js';
 import type { ActionResult, ActionsOutcome, ActionWatch } from './assistant-actions.js';
-import { knowledgeScope } from './knowledge.js';
+import { knowledgeFailure, knowledgeScope } from './knowledge.js';
 import type { AssistantCardRow } from './store.js';
 import type { FeedFrame } from './wire.js';
 
@@ -151,7 +151,7 @@ export class CardWatcher {
         if (!row || row.state === 'running') return null;
         return row.state === 'ready'
           ? { status: 'done', result: { characters: row.text.length } }
-          : { status: 'failed', code: 'knowledge_failed', text: row.error ?? 'the task did not write it' };
+          : { status: 'failed', code: 'knowledge_failed', ...(row.error ? knowledgeFailure(row) : { text: 'the task did not write it' }) };
       }
       case 'channel.scan': {
         const answer = await this.deps.call(ownerId, { method: 'GET', path: `/api/v1/channels/${encodeURIComponent(watch.channel)}/scan` });

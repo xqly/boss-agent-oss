@@ -142,7 +142,25 @@
       "max": "최대",
       "ultra": "최고 수준"
     },
-    "categoryLabel": "[{name}]"
+    "categoryLabel": "[{name}]",
+    "exitDetail": {
+      "status": "종료 코드 {status}",
+      "idle": "유휴 시간이 너무 길었습니다",
+      "capacity": "다른 인턴에게 자리를 내주었습니다",
+      "finished": "작업이 끝났습니다",
+      "startup_unconfirmed": "시작이 확인되지 않았습니다",
+      "input_unconfirmed": "메시지가 확인되지 않았습니다",
+      "deferred_input_unconfirmed": "대기 중인 메시지가 확인되지 않았습니다",
+      "input_hook_blocked": "메시지가 확인되지 않았습니다",
+      "interrupt_unconfirmed": "중지가 확인되지 않았습니다",
+      "settlement_unconfirmed": "턴 종료가 확인되지 않았습니다",
+      "request_unconfirmed": "요청에 더 이상 응답할 수 없었습니다",
+      "clear": "터미널에서 대화를 지웠습니다",
+      "resume": "터미널에서 다른 대화를 재개했습니다",
+      "logout": "로그아웃했습니다",
+      "prompt_input_exit": "터미널에서 종료했습니다",
+      "native_context_changed": "터미널에서 다른 대화를 열었습니다"
+    }
   },
   "serviceUpdate": {
     "usage": "사용법: ./scripts/update.mjs\n또는: pnpm update:services\norigin/main을 가져와 이 체크아웃을 fast-forward로 업데이트하고 의존성을 설치합니다. 빌드가 성공하면 설치된 모든 로컬 Boss Agent 서비스를 재시작합니다.\n서비스 소유 사용자로 작업 트리가 깨끗한 상태에서 실행하세요. 리더의 결재 요청 확인은 현재 BOSS_HOME 및 BOSS_CONFIG를 사용합니다. 설치된 서비스의 설정과 일치시켜 주세요.\n도움말: ./scripts/update.mjs --help",
@@ -545,7 +563,20 @@
       "knowledge_running": "이 프로젝트는 이미 초기화 중입니다.",
       "unknown_project": "그 리더에는 그런 프로젝트가 없습니다.",
       "page_only": "이 제안은 페이지에서 확인하세요.",
-      "too_large": "너무 깁니다. 본부는 한 번에 최대 64KB까지 받습니다. 줄인 뒤 다시 시도하세요."
+      "too_large": "너무 깁니다. 본부는 한 번에 최대 64KB까지 받습니다. 줄인 뒤 다시 시도하세요.",
+      "bad_request": "본부에서 이 요청을 읽지 못했습니다. 페이지를 새로 고친 뒤 다시 시도하세요.",
+      "not_found": "본부에 이 요청의 대상이 없습니다. 페이지를 새로 고친 뒤 다시 시도하세요.",
+      "wrong_decision": "그 요청은 이 답을 받지 않습니다.",
+      "category_not_on_surface": "이 종류는 그곳에 나타나지 않습니다. 페이지를 새로 고치세요.",
+      "admin_only": "관리자만 할 수 있습니다.",
+      "users_only": "관리자 계정으로는 할 수 없습니다.",
+      "update_finished": "그 업데이트는 이미 끝났습니다.",
+      "nothing_unread": "그 작업에는 새 보고가 없습니다.",
+      "unattended_mode": "작업을 그 모드로 바꿀 수 있는 사람은 당신뿐입니다.",
+      "unknown_action": "본부에서 이 변경을 할 수 없습니다.",
+      "step_failed": "그 단계가 시작되지 않았습니다.",
+      "knowledge_failed": "프로젝트를 초기화하지 못했습니다.",
+      "lost": "결과를 더 이상 확인할 수 없습니다."
     },
     "history": {
       "refresh": "새로고침"
@@ -751,7 +782,7 @@
       "lastSaid": "{ago} 마지막 보고",
       "elsewhere": "기타 위치",
       "notProject": "프로젝트 아님",
-      "notCurrent": "{node} 리더가 응답하지 않았습니다({error}). 마지막으로 보고된 프로젝트를 표시합니다.",
+      "notCurrent": "{node} 리더가 응답하지 않았습니다. 마지막으로 보고된 프로젝트를 표시합니다.",
       "offline": "{node} 리더가 오프라인입니다. 마지막으로 보고된 프로젝트를 표시합니다.",
       "remove": "프로젝트 삭제",
       "removeFrom": "{node}에서 삭제",
@@ -775,7 +806,16 @@
       "confirmReinitialize": "편집한 프로젝트 자료를 새 초기화 결과로 바꿀까요?",
       "saveKnowledge": "저장",
       "initializeOnAdd": "프로젝트 자료 초기화",
-      "knowledgeUnsupported": "이 리더에서는 프로젝트의 인턴이 묻지 않고 읽을 수 없습니다. 리더를 업데이트하세요."
+      "knowledgeUnsupported": "이 리더에서는 프로젝트의 인턴이 묻지 않고 읽을 수 없습니다. 리더를 업데이트하세요.",
+      "knowledgeFailure": {
+        "failed": "작업이 실패했습니다",
+        "stopped": "작업이 중지되었습니다",
+        "ended": "작업이 답하기 전에 끝났습니다",
+        "noAnswer": "작업이 답하지 않았습니다",
+        "gone": "작업이 더 이상 없습니다",
+        "offline": "{node} 리더가 오프라인입니다",
+        "timeout": "{node} 리더가 제때 응답하지 않았습니다"
+      }
     },
     "todos": {
       "title": "할 일",

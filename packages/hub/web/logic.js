@@ -1193,12 +1193,19 @@ export function lastTurnLine(session, now) {
  * agent has comes from its Node, in `modes` beside the Projects; this only names them.
  */
 
+/**
+ * The names a terminal agent's own hooks report its mode by, where they differ from the
+ * agent's Modes: Codex says only `default`, or `bypassPermissions` for Full Access.
+ */
+const NATIVE_MODES = { codex: { bypassPermissions: 'full-access' } };
+
 /** A Mode's name: the agent's own label, or its own id where the page has no word for it. Null is the agent's default. */
 export function modeLabel(agent, mode, defaultMode = null) {
   if (!mode) return defaultMode
     ? t('web.newTask.permissionDefault', { mode: modeLabel(agent, defaultMode) })
     : t('common.mode.default');
-  return agent ? known(`common.mode.${agent}.${mode}`, {}, mode) : mode;
+  const own = NATIVE_MODES[agent]?.[mode] ?? mode;
+  return agent ? known(`common.mode.${agent}.${own}`, {}, mode === 'default' ? t('common.mode.default') : mode) : mode;
 }
 
 /** A managed default, adjusted only when native metadata explicitly rejects it. */
@@ -1534,6 +1541,19 @@ function push(feed, item) {
   if (feed.items.length > FEED_LIMIT) feed.items.splice(0, feed.items.length - FEED_LIMIT);
 }
 
+/**
+ * Why an agent's process went, beyond its exit reason: a Leader sends a code (`idle`,
+ * `input_unconfirmed`, an agent's own `prompt_input_exit`), `exit <status>`, a signal's
+ * name or a start error's words. Codes and exit statuses are said in the page's language;
+ * the rest is as sent. `other` says nothing more than the reason does.
+ */
+export function exitDetail(detail) {
+  if (!detail || detail === 'other') return null;
+  const status = /^exit (\d+)$/.exec(detail);
+  if (status) return t('common.exitDetail.status', { status: status[1] });
+  return /^[a-z_]+$/.test(detail) ? known(`common.exitDetail.${detail}`, {}, detail) : detail;
+}
+
 /** One feed line for an event, or null for the ones that are not worth one. */
 export function describeEvent(event) {
   switch (event.type) {
@@ -1565,7 +1585,7 @@ export function describeEvent(event) {
     }
     case 'session.exited': {
       const reason = known(`common.exitReason.${event.reason}`, {}, event.reason);
-      return { tone: event.reason === 'crashed' ? 'error' : 'info', title: t('web.feed.exited', { reason }), body: event.detail };
+      return { tone: event.reason === 'crashed' ? 'error' : 'info', title: t('web.feed.exited', { reason }), body: exitDetail(event.detail) };
     }
     case 'session.archived':
     case 'session.unarchived':
