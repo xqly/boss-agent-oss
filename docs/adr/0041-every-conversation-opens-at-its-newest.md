@@ -65,6 +65,13 @@ it has one again once it is shown. A connecting page is replayed recent archive
 markers in one burst, so the tabs wait for the burst to end and take each Intern's
 last marker: one archived and restored since keeps its tab.
 
+On 2026-12-19 the Operator asked that Workspace show the Interns at work or waiting. It
+lists them under their Leader and Project (DESIGN.md, Components). An Intern's tab
+shows the same state as a dot between its Title and the close button, and none while
+the Intern stands by. A change of state never moves a tab or opens one. Opening an
+Intern no longer unfolds its Leader in the navigation, because an Intern at work or
+waiting is listed there either way.
+
 ## How it holds
 
 `packages/hub/web/threads.js` holds the rule. `createThread({ scroller, list, jump })` gives

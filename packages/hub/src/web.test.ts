@@ -974,3 +974,51 @@ it('shows recovery ahead of an old failure and records recovery history without 
   assert.equal(lines[0].role, 'event');
   assert.equal(lines[0].text, english.t('recovery.resumed'));
 });
+
+describe('web logic: Interns in the Workspace', () => {
+  const intern = (id: string, extra: Record<string, unknown> = {}) => ({
+    node: 'node-a', session_id: id, project: 'app', cwd: '/work/app', origin: 'daemon', state: 'settled', runtime_state: 'settled',
+    parked_on: [], waiting_on: [], unread_result: null, created_at: 10, last_activity_at: 10, ...extra,
+  });
+  const sessions = [
+    intern('busy-late', { state: 'working', runtime_state: 'working', created_at: 30, last_activity_at: 99 }),
+    intern('busy-early', { state: 'working', runtime_state: 'working', created_at: 20, last_activity_at: 98 }),
+    intern('reported', { state: 'parked', unread_result: 'r1', last_turn: { at: 40, outcome: 'completed' } }),
+    intern('asked'),
+    intern('side', { side_of: 'asked', state: 'parked', runtime_state: 'parked', waiting_on: ['approval'] }),
+    intern('subagents', { background: { known: true, tasks: 2, scheduled: 0 } }),
+    intern('cron', { background: { known: true, tasks: 0, scheduled: 1 } }),
+    intern('idle'),
+    intern('gone', { state: 'exited', runtime_state: 'exited' }),
+    intern('shelved', { unread_result: 'r2', archived_at: 5 }),
+    intern('scratch', { state: 'working', runtime_state: 'working', project: '/srv/scratch', cwd: '/srv/scratch' }),
+    intern('elsewhere', { node: 'node-b', state: 'working', runtime_state: 'working' }),
+  ];
+  const requests = [{ node: 'node-a', session_id: 'side', approval_id: 'a1', kind: 'approval', requested_at: 60 }];
+  const projects = [{ name: 'app', cwd: '/work/app' }];
+  const rows = (list: any[]) => list.map((entry) => [entry.session.session_id, entry.mark.tone]);
+
+  it('lists a request first, then a report, work and background work, with a side chat\'s request on its Intern', () => {
+    const listing = logic.workspaceInterns('node-a', sessions, requests, projects);
+    // Work keeps its creation order however much it says, so its row never jumps.
+    assert.deepEqual(rows(listing.byProject.get('app')), [
+      ['asked', 'waiting'], ['reported', 'unread'], ['busy-early', 'working'], ['busy-late', 'working'], ['subagents', 'settled'],
+    ]);
+    assert.deepEqual(listing.folders.map((folder: any) => [folder.name, rows(folder.interns)]), [['scratch', [['scratch', 'working']]]]);
+    assert.equal(listing.entries.length, 6);
+    const failed = logic.internMark(intern('broke', { state: 'parked', unread_result: 'r3', detail: 'failed', last_turn: { at: 41, outcome: 'failed' } }));
+    assert.deepEqual([failed.group, failed.tone], [1, 'error']);
+  });
+
+  it('keeps the open Intern where it was first listed, by its state, and greys an offline Leader\'s', () => {
+    const listing = logic.workspaceInterns('node-a', sessions, [], projects, { session_id: 'idle', group: 1, at: 41 });
+    const kept = listing.byProject.get('app').find((entry: any) => entry.session.session_id === 'idle');
+    assert.deepEqual(rows(listing.byProject.get('app')).slice(0, 2), [['reported', 'unread'], ['idle', 'settled']]);
+    assert.equal(kept.mark.resting, true);
+    assert.equal(kept.mark.word, english.t('common.state.settled'));
+    // An archived Intern is never kept, open or not.
+    assert.equal(logic.workspaceInterns('node-a', sessions, [], projects, { session_id: 'shelved', group: 1, at: 1 }).entries.length, 5);
+    const offline = logic.internMark(intern('away', { state: 'working', runtime_state: 'working', stale: true }));
+    assert.deepEqual([offline.group, offline.tone, offline.stale], [2, 'neutral', true]);
+  });
+});

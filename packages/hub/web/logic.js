@@ -1010,6 +1010,103 @@ export function backgroundLabel(session) {
   return t('web.background.active', { tasks: background.tasks, scheduled: background.scheduled });
 }
 
+/* ── Interns in the Workspace ───────────────────────────────────────────── */
+
+/** The groups a Project lists its Interns in, in this order. */
+const AWAITING = 0;
+const UNREAD = 1;
+const AT_WORK = 2;
+const BACKGROUND = 3;
+
+/**
+ * What an Intern shows beside its name in the Workspace, or null when it is not listed
+ * there: standing by, off duty, archived, or a side chat, whose requests count as its
+ * Intern's. `requests` are the open Approvals, questions and forms of the Intern and its
+ * side chats. `group` orders a Project's Interns; `at` orders a group, the longest wait
+ * first and work by creation, so a row never moves while its Intern only works.
+ */
+export function internMark(session, requests = []) {
+  if (!session || isSideChat(session) || isArchived(session) || sessionRuntimeState(session) === 'exited') return null;
+  const mark = internState(session, requests);
+  return mark && session.stale ? { ...mark, tone: 'neutral', stale: true } : mark;
+}
+
+function internState(session, requests) {
+  const runtime = sessionRuntimeState(session);
+  const plan = session.plan_confirmation?.state;
+  const recovery = session.recovery?.status;
+  const since = session.last_turn?.at ?? session.created_at;
+  const first = [...requests].sort((a, b) => a.requested_at - b.requested_at)[0];
+  if (first) return { group: AWAITING, at: first.requested_at, tone: 'waiting', word: known(`common.waitingOn.${first.kind}`, {}, t('common.state.parked')) };
+  if (plan === 'pending' || plan === 'editing') {
+    return { group: AWAITING, at: session.plan_confirmation.requested_at ?? since, tone: 'waiting', word: t('plan.ready') };
+  }
+  if (recovery === 'needs_confirmation' || recovery === 'blocked') {
+    return { group: AWAITING, at: since, tone: recovery === 'blocked' ? 'error' : 'waiting', word: t(`recovery.${recovery}`) };
+  }
+  if (runtime === 'parked' || session.parked_on?.length) return { group: AWAITING, at: since, tone: 'waiting', word: t('common.state.parked') };
+  if (session.unread_result) {
+    const trouble = isTrouble(session.detail);
+    return {
+      group: UNREAD, at: since, tone: trouble ? 'error' : 'unread',
+      word: trouble ? known(`common.detail.${session.detail}`, {}, session.detail) : t('web.sessions.unreadResult'),
+    };
+  }
+  if (recovery === 'recovering') return { group: AT_WORK, at: session.created_at, tone: 'working', word: t('recovery.recovering') };
+  if (runtime === 'working' || plan === 'submitting') return { group: AT_WORK, at: session.created_at, tone: 'working', word: t('common.state.working') };
+  // Scheduled wakeups alone are waiting for their time, not working.
+  if (runtime === 'settled' && session.background?.known && session.background.tasks > 0) {
+    return { group: BACKGROUND, at: session.created_at, tone: 'settled', word: t('web.navigation.background') };
+  }
+  return null;
+}
+
+/**
+ * A Leader's Interns as the Workspace lists them. `byProject` holds each configured
+ * Project's, by its id; `folders` the Interns in no Project, under the folder they run
+ * in, by its name; `entries` all of them. Each list is in its marks' order. `keep` is
+ * the open Intern `{session_id, group, at}`: it stays where it was first listed until it
+ * is closed, by its state, with a `resting` mark once it has nothing to show.
+ */
+export function workspaceInterns(node, sessions, requests, projects, keep = null) {
+  const own = sessions.filter((session) => session.node === node);
+  const parentOf = new Map(own.filter(isSideChat).map((session) => [session.session_id, session.side_of]));
+  const asked = new Map();
+  for (const request of requests) {
+    if (request.node !== node) continue;
+    const id = parentOf.get(request.session_id) ?? request.session_id;
+    asked.set(id, [...(asked.get(id) ?? []), request]);
+  }
+  const configured = new Set(projects.map((project) => project.name));
+  const byProject = new Map();
+  const folders = new Map();
+  for (const session of own) {
+    const mark = internMark(session, asked.get(session.session_id));
+    const kept = keep?.session_id === session.session_id && !isSideChat(session) && !isArchived(session);
+    if (!mark && !kept) continue;
+    const entry = {
+      session, group: kept ? keep.group : mark.group, at: kept ? keep.at : mark.at,
+      mark: mark ?? {
+        word: stateLabel(session),
+        tone: session.stale || sessionRuntimeState(session) === 'exited' ? 'neutral' : 'settled',
+        stale: !!session.stale,
+        resting: true,
+      },
+    };
+    if (configured.has(session.project)) byProject.set(session.project, [...(byProject.get(session.project) ?? []), entry]);
+    else {
+      const folder = folders.get(session.cwd) ?? { cwd: session.cwd, name: projectDisplayName(session.project, session.cwd), interns: [] };
+      folder.interns.push(entry);
+      folders.set(session.cwd, folder);
+    }
+  }
+  const order = (a, b) => a.group - b.group || a.at - b.at || (a.session.session_id < b.session.session_id ? -1 : 1);
+  for (const list of byProject.values()) list.sort(order);
+  const loose = [...folders.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.cwd < b.cwd ? -1 : 1));
+  for (const folder of loose) folder.interns.sort(order);
+  return { byProject, folders: loose, entries: [...byProject.values(), ...loose.map((folder) => folder.interns)].flat() };
+}
+
 const CHIP_STATES = SESSION_FILTERS.state;
 const CHIP_DETAILS = ['failed', 'crashed', 'interrupted', 'vanished', 'ended', 'killed'];
 
