@@ -715,6 +715,20 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 own key, so before installing a build signed elsewhere, uninstall the app. That
 also drops its sign-in.
 
+Signed in on the page, the app also shows HQ's pushes as the phone's own
+notifications, over a connection it holds to HQ's `GET /api/v1/push`
+([ADR-0046](./docs/adr/0046-the-android-app-holds-its-own-connection-for-push.md)).
+Update HQ first: an older HQ answers `404`, and the app then shows none. HQ
+writes to that connection every 45 seconds, so a proxy that closes idle
+answers after a minute keeps it. On the phone:
+
+- Allow notifications when the app asks (Android 13 and later).
+- Allow it to ignore battery optimisation when it asks, once; otherwise, in the
+  phone's battery settings for the app.
+- Where the phone's maker adds its own background limits (ColorOS, for one),
+  allow the app to start on its own and to run in the background, in that
+  maker's settings for the app.
+
 The app's versions are in `apps/android/gradle/libs.versions.toml`,
 `apps/android/app/build.gradle.kts` and the Gradle wrapper: Android Gradle Plugin
 9.5.2, Gradle 9.9.2, compileSdk 37, targetSdk 36 and minSdk 26. Its own words are
@@ -727,7 +741,9 @@ tasks and keeps the debug APK as the run's `boss-android-debug` artifact, and th
 lint and unit-test reports as `boss-android-reports`.
 
 **Check:** the Gradle run ends with `BUILD SUCCESSFUL`. Opened on the phone, the
-app asks for HQ's address, then shows HQ's sign-in page.
+app asks for HQ's address, then shows HQ's sign-in page. Once a User signs in,
+the notification shade shows *Connected to HQ*. With the app closed, an Approval
+on one of their Leaders pops up as a notification, and tapping it opens its task.
 
 ## 3. The CLI
 
@@ -1475,7 +1491,9 @@ them. Full task history remains on the Leader.
    one of them is refused.
    - Set `tls` in `hub.json`.
    - Put a TLS reverse proxy in front of `127.0.0.1:7878`. It must pass
-     WebSocket upgrades. Add the public origin to `allowedOrigins`.
+     WebSocket upgrades, and stream `text/event-stream` answers without
+     buffering them, for the Android app's pushes. Add the public origin to
+     `allowedOrigins`.
    - On a private network such as Tailscale, set `"insecure": true`.
 
    For a public domain, point its DNS record at this server and allow inbound
@@ -1485,7 +1503,8 @@ them. Full task history remains on the Leader.
 
    To serve only the domain with Caddy, keep HQ listening on loopback and
    use the following `/etc/caddy/Caddyfile`, replacing `hub.example.com` with
-   the chosen domain. Caddy passes WebSocket upgrades and manages certificates.
+   the chosen domain. Caddy passes WebSocket upgrades, streams event streams and
+manages certificates.
    Add `https://hub.example.com` to HQ's `allowedOrigins`, then restart
    HQ when safe so it reads that change.
 

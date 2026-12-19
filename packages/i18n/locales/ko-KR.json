@@ -1881,6 +1881,16 @@
       "unreachable": "본부에 연결할 수 없습니다. 네트워크를 확인한 후 다시 시도하세요.",
       "retry": "다시 시도",
       "downloadUnavailable": "앱에서는 파일을 다운로드할 수 없습니다. 브라우저에서 본부를 열어 다운로드하세요."
+    },
+    "notifications": {
+      "asks": "응답이 필요함",
+      "results": "작업 결과",
+      "connection": "본부 연결"
+    },
+    "push": {
+      "connected": "본부에 연결됨",
+      "connecting": "본부에 연결 중…",
+      "signedOut": "본부 로그인이 만료되었습니다. 앱을 열어 다시 로그인하세요."
     }
   }
 }

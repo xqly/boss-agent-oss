@@ -54,3 +54,6 @@ there are three channels to choose between. FCM needs Google services and a rout
 to Google. The phone maker's own channel needs an account with that maker. A
 connection the app holds open needs none of these, but costs battery and needs an
 exemption from the phone's background limits.
+
+*2026-12-19:* the Operator chose the connection the app holds open
+([ADR-0046](./0046-the-android-app-holds-its-own-connection-for-push.md)).
