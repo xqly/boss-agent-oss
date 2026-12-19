@@ -398,7 +398,6 @@
       "noOnlineNode": "沒有在線的 Leader，暫時無法建立對話。",
       "noNode": "還沒有 Leader 加入，暫時無法建立對話。",
       "scopeOffline": "{node} 已離線，待它重新連線後才能建立對話。",
-      "optional": "選填",
       "agent": "實習生",
       "mode": "模式",
       "agentDefault": "專案預設",
@@ -552,7 +551,6 @@
       "refresh": "重新整理"
     },
     "task": {
-      "back": "返回全部任務",
       "properties": "屬性",
       "debugId": "偵錯 ID",
       "copyDebugId": "複製偵錯 ID",
@@ -1137,7 +1135,6 @@
     "server": {
       "title": "伺服器詳細資訊",
       "details": "詳細資訊",
-      "back": "返回 Leader 清單",
       "loading": "正在讀取伺服器資訊…",
       "refreshFailed": "無法重新整理此伺服器，下方保留最近一次報告。",
       "stale": "此 Leader 已離線。以下是最近一次報告，目前狀態可能已變化。",
@@ -1196,7 +1193,6 @@
       "menu": "選單",
       "close": "關閉選單",
       "breadcrumb": "導覽路徑",
-      "clearScope": "顯示全部 Leader",
       "nodeProjects": "{node} 的專案",
       "nodeContents": "{node} 上的專案和終端",
       "projectScope": "{node} / {project}",
@@ -1284,7 +1280,6 @@
       "limit": "此 Leader 的終端數量已達上限，請先關閉一個。",
       "failed": "Leader 無法開啟終端。",
       "missing": "此終端已不存在。",
-      "back": "返回",
       "new": "新增終端",
       "opening": "正在開啟終端…",
       "untitled": "終端 {id}",

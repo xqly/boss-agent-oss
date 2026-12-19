@@ -25,7 +25,7 @@ function page(extra: string[] = []): { view: any; context: any; elements: Map<st
   const functions = source.statements.filter((statement) => ts.isFunctionDeclaration(statement) && names.includes(statement.name!.text));
   assert.equal(functions.length, names.length, 'all exercised handlers still exist in app.js');
   const context: any = {
-    sessionSettingsEditor: { render() {}, selection: () => ({}) },
+    sessionSettingsEditor: { render() {}, selection: () => ({}) }, renderCrumbs() {},
     ...logic, document,
     $: (id: string) => elements.get(id),
     timeOf: (at: number) => String(at),

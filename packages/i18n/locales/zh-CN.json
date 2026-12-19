@@ -398,7 +398,6 @@
       "noOnlineNode": "没有在线 Leader，暂时无法创建对话。",
       "noNode": "还没有 Leader 加入，暂时无法创建对话。",
       "scopeOffline": "{node} 已离线，待其重新连接后才能创建对话。",
-      "optional": "可选",
       "agent": "实习生",
       "mode": "模式",
       "agentDefault": "项目默认",
@@ -552,7 +551,6 @@
       "refresh": "刷新"
     },
     "task": {
-      "back": "返回全部任务",
       "properties": "属性",
       "debugId": "调试 ID",
       "copyDebugId": "复制调试 ID",
@@ -1137,7 +1135,6 @@
     "server": {
       "title": "服务器详情",
       "details": "详情",
-      "back": "返回 Leader 列表",
       "loading": "正在读取服务器信息…",
       "refreshFailed": "无法刷新此服务器，下方保留最近一次报告。",
       "stale": "此 Leader 已离线。以下是最近一次报告，当前状态可能已变化。",
@@ -1196,7 +1193,6 @@
       "menu": "菜单",
       "close": "关闭菜单",
       "breadcrumb": "导航路径",
-      "clearScope": "显示全部 Leader",
       "nodeProjects": "{node} 的项目",
       "nodeContents": "{node} 上的项目和终端",
       "projectScope": "{node} / {project}",
@@ -1284,7 +1280,6 @@
       "limit": "此 Leader 的终端数量已达上限，请先关闭一个。",
       "failed": "Leader 未能打开终端。",
       "missing": "此终端已不存在。",
-      "back": "返回",
       "new": "新建终端",
       "opening": "正在打开终端…",
       "untitled": "终端 {id}",

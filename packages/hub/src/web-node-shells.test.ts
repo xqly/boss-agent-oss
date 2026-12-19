@@ -33,7 +33,8 @@ class FakeSocket {
 function fixture(t: TestContext, options: { list?: unknown[]; status?: string; secure?: boolean } = {}) {
   logic.setTranslator(english);
   const { document } = parseHTML(readFileSync(new URL('../web/index.html', import.meta.url), 'utf8'));
-  const root: any = document.getElementById('shell');
+  // The page gives its whole frame: a Shell's state and buttons stand in the bar, its frames in the work.
+  const root: any = document.getElementById('app');
   const listeners: ((event: any) => void)[] = [];
   const copied: string[] = [];
   const win: any = {

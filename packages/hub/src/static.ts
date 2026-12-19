@@ -35,6 +35,7 @@ const FILES: Record<string, { file: string; type: string; headers?: Readonly<Rec
   '/todos.js': { file: 'todos.js', type: 'text/javascript; charset=utf-8' },
   '/assistant.js': { file: 'assistant.js', type: 'text/javascript; charset=utf-8' },
   '/notifications.js': { file: 'notifications.js', type: 'text/javascript; charset=utf-8' },
+  '/bars.js': { file: 'bars.js', type: 'text/javascript; charset=utf-8' },
   // A Shell's own document, framed by the page (ADR-0024), and what it loads.
   '/shell.html': { file: 'shell.html', type: 'text/html; charset=utf-8', headers: SHELL_DOCUMENT_HEADERS },
   '/shell-frame.js': { file: 'shell-frame.js', type: 'text/javascript; charset=utf-8' },
@@ -43,6 +44,12 @@ const FILES: Record<string, { file: string; type: string; headers?: Readonly<Rec
   '/app.css': { file: 'app.css', type: 'text/css; charset=utf-8' },
   '/favicon.svg': { file: 'favicon.svg', type: 'image/svg+xml' },
   '/favicon-lit.svg': { file: 'favicon-lit.svg', type: 'image/svg+xml' },
+  // Added to a phone's home screen, the page opens on its own, with this name and mark (ADR-0045).
+  '/manifest.webmanifest': { file: 'manifest.webmanifest', type: 'application/manifest+json; charset=utf-8' },
+  '/icon-192.png': { file: 'icon-192.png', type: 'image/png' },
+  '/icon-512.png': { file: 'icon-512.png', type: 'image/png' },
+  '/icon-maskable.png': { file: 'icon-maskable.png', type: 'image/png' },
+  '/apple-touch-icon.png': { file: 'apple-touch-icon.png', type: 'image/png' },
 };
 
 /** Installed modules served locally; the page never loads a CDN script. */

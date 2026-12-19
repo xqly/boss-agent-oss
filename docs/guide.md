@@ -253,6 +253,8 @@ HQ the task's address ends in `#task=<leader>/<intern>`, typed in chat as
 On HQ, the page's **Help** is this guide in every language, with what differs on
 Feishu, Telegram and DingTalk.
 
+**On a phone**, HQ's page gives the room to what you read. While you scroll a conversation or a list, the bar folds into a strip that names the page and the box to write in down to its words; a tap on either brings them back, and so does reaching the newest message. A task's Properties, and the overview's Activity, open over the screen from the bar's right-hand button or from the task's title. Added to the home screen (in the browser's menu, *Add to Home screen* or *Install app*), the page opens on its own, with none of the browser's bars ([ADR-0045](./adr/0045-the-work-takes-the-room.md)).
+
 **From the terminal**, `boss logs [intern-or-project] [-f]` shows what tasks did — prompts, output, tools, and every Approval with how it was decided — straight from the EventLog, with the Leader running or not.
 
 **When Boss Agent itself misbehaves**, `boss service-logs` shows what the Leader, the Desk and HQ logged — the debug tier included, which is always recorded — on the machine or, with `--hq`, for any of your Leaders without a shell on it. See [SETUP.md](../SETUP.md#service-logs).

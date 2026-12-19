@@ -402,7 +402,6 @@
       "noOnlineNode": "No Leader is online, so a conversation cannot be created yet.",
       "noNode": "No Leader has enrolled yet, so a conversation cannot be created yet.",
       "scopeOffline": "{node} is offline, so a conversation can be created there once it reconnects.",
-      "optional": "optional",
       "agent": "Intern",
       "mode": "Mode",
       "agentDefault": "Project default",
@@ -556,7 +555,6 @@
       "refresh": "Refresh"
     },
     "task": {
-      "back": "Back to all tasks",
       "properties": "Properties",
       "debugId": "Debug ID",
       "copyDebugId": "Copy debug ID",
@@ -1146,7 +1144,6 @@
     "server": {
       "title": "Server details",
       "details": "Details",
-      "back": "Back to your Leaders",
       "loading": "Reading server information…",
       "refreshFailed": "Could not refresh this server. Its last report is shown below.",
       "stale": "This Leader is offline. These readings are from its last report and may have changed.",
@@ -1205,7 +1202,6 @@
       "menu": "Menu",
       "close": "Close menu",
       "breadcrumb": "Breadcrumb",
-      "clearScope": "Show all Leaders",
       "nodeProjects": "Projects on {node}",
       "nodeContents": "Projects and terminals on {node}",
       "projectScope": "{node} / {project}",
@@ -1296,7 +1292,6 @@
       "limit": "This Leader has as many terminals as it allows. Close one first.",
       "failed": "The Leader could not open the terminal.",
       "missing": "This terminal no longer exists.",
-      "back": "Back",
       "new": "New terminal",
       "opening": "Opening a terminal…",
       "untitled": "Terminal {id}",

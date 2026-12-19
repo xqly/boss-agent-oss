@@ -29,7 +29,7 @@ function page() {
     t: (key: any, params?: any) => english.t(key, params), reportCells: () => [], chips: () => null,
     icon: () => document.createElement('span'), scheduleNodeLayout: () => {},
     formatAgo: () => '', setTimeout: () => 0, CSS: { escape: (s: string) => s }, enc: encodeURIComponent,
-    openServer: () => {}, errorText: () => 'failed', scheduleRefresh: () => {}, nodeUpdateLabel: logic.nodeUpdateLabel,
+    openServer: () => {}, errorText: () => 'failed', scheduleRefresh: () => {}, nodeUpdateLabel: logic.nodeUpdateLabel, renderAddNode: () => {},
     api: async (method: string) => {
       if (method === 'POST') { posts++; return new Promise((resolve) => { release = resolve; }); }
       return { status: 200, body: { nodes: state.nodes, hub_build: state.hubBuild } };

@@ -8,6 +8,11 @@
     <title>Boss Agent</title>
     <!-- Lit, in cobalt, while something can be answered; app.js swaps it. -->
     <link id="favicon" rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- Added to a phone's home screen, the page opens on its own, without the browser's bars. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#171717" />
     <link rel="stylesheet" href="/app.css" />
     <!-- No inline script or style anywhere: the CSP forbids both, and agent text is rendered here. -->
     <script type="module" src="/app.js"></script>
@@ -28,26 +33,65 @@
     </section>
 
     <div id="app" class="app" hidden>
-      <!-- The bar over the work: where you are, then the link, what waits on you and your account. -->
+      <!-- The bar over the work: where you are and the open view's own buttons, then the link, what waits on you and your account. -->
       <header id="app-topbar" class="topbar">
         <button id="navigation-open" type="button" class="ghost icon-button navigation-toggle" aria-controls="navigation" aria-expanded="false"><span class="icon" data-icon="menu"></span><span class="visually-hidden" data-i18n="web.navigation.menu">Menu</span></button>
         <button id="workspace-toggle" type="button" class="ghost icon-button workspace-toggle" aria-controls="navigation" aria-expanded="true"><span class="icon" data-icon="panel-left"></span><span id="workspace-toggle-label" class="visually-hidden" data-i18n="web.panel.hideWorkspace">Hide Workspace</span></button>
         <h1 class="visually-hidden">Boss Agent</h1>
         <nav class="crumbs" aria-label="Breadcrumb" data-i18n-aria-label="web.navigation.breadcrumb"><ol id="crumbs"></ol></nav>
+        <!-- The open view's own buttons stand after its title; on a phone they are a menu from ⋯ (renderBarActions). -->
+        <button id="view-menu-open" type="button" class="ghost icon-button view-menu-open" popovertarget="view-menu" data-i18n-aria-label="web.sessions.actions" aria-label="Actions" hidden><span class="icon" data-icon="ellipsis"></span></button>
+        <div id="view-menu" class="view-menu" popover>
+          <div class="bar-actions" data-view="overview">
+            <button id="files-open" type="button" class="ghost"><span class="icon" data-icon="folder-open"></span><span data-i18n="files.browse">Browse files</span></button>
+            <button id="shell-new" type="button" class="ghost" hidden><span class="icon" data-icon="terminal"></span><span data-i18n="web.shell.new">New terminal</span></button>
+          </div>
+          <div class="bar-actions" data-view="task">
+            <button id="task-side-open" type="button" class="ghost task-side-open" aria-controls="task-side" aria-expanded="false" hidden><span class="icon" data-icon="message-square"></span><span data-i18n="web.side.open">Side chats</span><span id="task-side-count" class="side-count"></span></button>
+          </div>
+          <div class="bar-actions" data-view="shell">
+            <span id="shell-state" data-shell="state" class="session-state" role="status"></span>
+            <button id="shell-copy" data-shell="copy" type="button" class="ghost"><span class="icon" data-icon="copy"></span><span data-i18n="web.once.copy">Copy</span></button>
+            <button id="shell-paste" data-shell="paste" type="button" class="ghost" hidden data-i18n="web.shell.paste">Paste</button>
+            <button id="shell-retry" data-shell="retry" type="button" class="ghost" hidden data-i18n="web.shell.retry">Retry</button>
+            <button id="shell-close" data-shell="close" type="button" class="ghost"><span class="icon" data-icon="x"></span><span data-i18n="web.shell.close">Close terminal</span></button>
+          </div>
+          <div class="bar-actions" data-view="manage">
+            <button id="add-node-open" type="button" aria-controls="add-node" aria-expanded="false" data-i18n="web.manage.add">Add Leader</button>
+          </div>
+          <div class="bar-actions" data-view="projects">
+            <button id="projects-add" type="button" data-i18n="web.projects.add">Add project</button>
+            <button id="projects-refresh" type="button" class="ghost" data-i18n="web.history.refresh">Refresh</button>
+          </div>
+          <div class="bar-actions" data-view="channels">
+            <button id="channels-help" type="button" class="ghost"><span class="icon" data-icon="circle-question-mark"></span><span data-i18n="web.help.fromChannels">How to use it from chat</span></button>
+            <button id="channels-refresh" type="button" class="ghost" data-i18n="web.history.refresh">Refresh</button>
+          </div>
+          <div class="bar-actions" data-view="notifications">
+            <button id="notifications-help" type="button" class="ghost"><span class="icon" data-icon="circle-question-mark"></span><span data-i18n="web.help.title">Help</span></button>
+          </div>
+          <div class="bar-actions" data-view="system">
+            <button id="system-refresh" type="button" class="ghost" data-i18n="web.history.refresh">Refresh</button>
+          </div>
+          <div class="bar-actions" data-view="server">
+            <button id="server-refresh" type="button" class="ghost" data-i18n="web.history.refresh">Refresh</button>
+          </div>
+        </div>
         <div class="toolbar">
           <span id="link-status" class="pill" role="status" data-i18n="web.topbar.connecting">connecting…</span>
           <button id="waiting-open" type="button" class="ghost waiting-open"><span class="icon" data-icon="inbox"></span><span class="waiting-open-label" data-i18n="web.waiting.title">Awaiting your call</span><span id="waiting-global-count" class="count" aria-hidden="true"></span><span id="waiting-global-label" class="visually-hidden"></span></button>
           <button id="sound-resume" type="button" class="ghost sound-resume" hidden><span class="icon" data-icon="volume-2"></span><span class="toolbar-action-label" data-i18n="web.sound.resume">Restore sound</span></button>
           <button id="hub-reload" type="button" class="ghost hub-reload" hidden><span class="icon" data-icon="refresh-cw"></span><span class="toolbar-action-label" data-i18n="web.hubUpdate.reload">Reload for the new version</span></button>
           <button id="account-menu-open" type="button" class="ghost icon-button account-menu-open" popovertarget="account-menu" data-i18n-aria-label="web.account.title" aria-label="Your account"><span class="icon" data-icon="user"></span></button>
-          <!-- Inline on a wide screen; a menu from the account button where the bar is narrow. -->
+          <!-- A menu from the account button; inline only where the browser has no popovers. -->
           <div id="account-menu" class="account-menu" popover>
             <span id="hub-version" class="version"></span>
             <button id="account-open" type="button" class="ghost account-name" data-i18n-aria-label="web.account.title" aria-label="Your account"></button>
             <button id="sign-out" type="button" class="ghost"><span class="icon" data-icon="log-out"></span><span data-i18n="web.topbar.signOut">Sign out</span></button>
           </div>
-          <!-- Folds the panel beside the work away and back; its dot stands for Activity that came while it was away. -->
-          <button id="panel-toggle" type="button" class="ghost icon-button panel-toggle" aria-controls="activity" aria-expanded="true"><span class="icon" data-icon="panel-right"></span><span id="panel-toggle-label" class="visually-hidden" data-i18n="web.panel.hideActivity">Hide Activity</span><span id="panel-unseen" class="panel-unseen" hidden><span class="visually-hidden" data-i18n="web.panel.unseen">New activity</span></span></button>
+          <!-- Folds the panel beside the work away and back, or, where there is no room beside it, opens it over the work.
+               Its dot stands for Activity that came while it was away; on a phone its count is the task's side chats. -->
+          <button id="panel-toggle" type="button" class="ghost icon-button panel-toggle" aria-controls="activity" aria-expanded="true"><span class="icon" data-icon="panel-right"></span><span id="panel-toggle-label" class="visually-hidden" data-i18n="web.panel.hideActivity">Hide Activity</span><span id="panel-unseen" class="panel-unseen" hidden><span class="visually-hidden" data-i18n="web.panel.unseen">New activity</span></span><span id="panel-side-count" class="side-count panel-side-count" aria-hidden="true"></span></button>
         </div>
       </header>
 
@@ -81,6 +125,8 @@
       </aside>
       <div id="workspace-handle" class="workspace-handle" role="separator" aria-orientation="vertical" aria-controls="navigation" tabindex="0" data-i18n-aria-label="web.panel.resizeWorkspace" aria-label="Resize Workspace"></div>
       <div id="navigation-backdrop" class="navigation-backdrop" hidden></div>
+      <!-- Under the panel while it lies over the work beside a narrow screen's work; a press on it closes the panel. -->
+      <div id="panel-backdrop" class="panel-backdrop" hidden></div>
 
       <main id="main-content" class="content">
         <section id="waiting" class="waiting" aria-labelledby="waiting-title">
@@ -99,16 +145,18 @@
 
         <!-- A task's conversation, as Paperclip's chat: oldest first, its own scroll, and the box to write in at the foot. -->
         <section id="task" class="task" aria-labelledby="task-title" hidden>
-          <div class="task-top">
-            <button id="task-back" type="button" class="ghost task-back"><span class="icon" data-icon="chevron-left"></span><span data-i18n="web.task.back">Back to all tasks</span></button>
-            <button id="task-side-open" type="button" class="ghost task-side-open" aria-controls="task-side" aria-expanded="false" hidden><span class="icon" data-icon="message-square"></span><span data-i18n="web.side.open">Side chats</span><span id="task-side-count" class="side-count"></span></button>
-          </div>
           <div class="thread-wrap">
-            <div id="task-thread" class="thread">
+            <div id="task-thread" class="thread" tabindex="-1">
               <div class="thread-column">
-                <!-- Beside the work on a wide screen; above the conversation, scrolling away with it, otherwise. -->
+                <!-- Beside the work on a wide screen; below that width, over the work from the bar's panel button.
+                     While side chats are open, it sits atop the conversation and scrolls away with it. -->
                 <div id="task-summary" class="session-summary task-summary">
-                  <p class="rail-title" data-i18n="web.task.properties">Properties</p>
+                  <div class="rail-head">
+                    <p class="rail-title" data-i18n="web.task.properties">Properties</p>
+                    <!-- A phone's bar has no room for Side chats; they open from here (renderTaskHead keeps it with the bar's). -->
+                    <button id="task-side-sheet" type="button" class="ghost rail-side-open" aria-controls="task-side" hidden><span class="icon" data-icon="message-square"></span><span data-i18n="web.side.open">Side chats</span><span id="task-side-sheet-count" class="side-count"></span></button>
+                    <button id="task-summary-close" type="button" class="ghost icon-button panel-close" aria-label="Hide Properties" data-i18n-aria-label="web.panel.hideProperties"><span class="icon" data-icon="x"></span></button>
+                  </div>
                   <div class="session-summary-head">
                     <div class="session-heading">
                       <p id="task-project" class="session-project"></p>
@@ -183,11 +231,8 @@
         </section>
 
         <section id="manage" class="view" aria-labelledby="manage-title" hidden>
-          <div class="view-head">
-            <button id="manage-back" type="button" class="ghost icon-button view-back"><span class="icon" data-icon="chevron-left"></span><span class="visually-hidden" data-i18n="web.task.back">Back to all tasks</span></button>
-            <h2 id="manage-title" data-i18n="web.manage.title">Your Leaders</h2>
-          </div>
-          <form id="add-node" class="new-task">
+          <h2 id="manage-title" class="visually-hidden" tabindex="-1" data-i18n="web.manage.title">Your Leaders</h2>
+          <form id="add-node" class="new-task" hidden>
             <label><span data-i18n="web.manage.name">Name</span> <input id="add-node-name" type="text" required maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false" /></label>
             <button type="submit" class="primary" data-i18n="web.manage.add">Add Leader</button>
             <p id="add-node-result" class="result" role="status"></p>
@@ -213,14 +258,7 @@
         </section>
 
         <section id="projects" class="view" aria-labelledby="projects-title" hidden>
-          <div class="view-head">
-            <button id="projects-back" type="button" class="ghost icon-button view-back"><span class="icon" data-icon="chevron-left"></span><span class="visually-hidden" data-i18n="web.task.back">Back to all tasks</span></button>
-            <h2 id="projects-title" data-i18n="web.projects.title">Projects</h2>
-            <div class="view-actions">
-              <button id="projects-add" type="button" data-i18n="web.projects.add">Add project</button>
-              <button id="projects-refresh" type="button" class="ghost" data-i18n="web.history.refresh">Refresh</button>
-            </div>
-          </div>
+          <h2 id="projects-title" class="visually-hidden" tabindex="-1" data-i18n="web.projects.title">Projects</h2>
           <div id="project-add-panel" hidden>
             <h3 data-i18n="web.projects.add">Add project</h3>
             <form id="add-project" class="new-task">
@@ -290,10 +328,7 @@
 
         <!-- The User's own Todos, which belong to no Node or Project (ADR-0026). Its rows are drawn by todos.js. -->
         <section id="assistant" class="view assistant" aria-labelledby="assistant-title" hidden>
-          <div class="view-head">
-            <button id="assistant-back" type="button" class="ghost icon-button view-back"><span class="icon" data-icon="chevron-left"></span><span class="visually-hidden" data-i18n="web.task.back">Back to all tasks</span></button>
-            <h2 id="assistant-title" data-i18n="web.assistant.title">Secretary</h2>
-          </div>
+          <h2 id="assistant-title" class="visually-hidden" tabindex="-1" data-i18n="web.assistant.title">Secretary</h2>
           <p id="assistant-unavailable" class="empty" data-i18n="web.assistant.unavailable" hidden>The Secretary is not set up on this Hub.</p>
           <!-- The conversation scrolls by itself between the head and the box, as a task's does (ADR-0041). -->
           <div class="thread-wrap">
@@ -313,24 +348,22 @@
             </section>
             <p id="assistant-status" class="assistant-status" role="status"></p>
             <p id="assistant-result" class="result" role="status"></p>
-            <form id="assistant-form" class="assistant-compose">
+            <!-- The box to write in, as a task's: the words, then the paperclip and, at the corner, Stop and Send. -->
+            <form id="assistant-form" class="composer assistant-compose">
               <ul id="assistant-attachments" class="composer-attachments" hidden data-i18n-aria-label="attachments.list" aria-label="Attachments"></ul>
-              <textarea id="assistant-input" rows="2" data-enter="send" placeholder="Message the Secretary" data-i18n-placeholder="web.assistant.placeholder" aria-label="Message the Secretary" data-i18n-aria-label="web.assistant.placeholder"></textarea>
-              <div class="actions">
+              <textarea id="assistant-input" rows="1" data-enter="send" placeholder="Message the Secretary" data-i18n-placeholder="web.assistant.placeholder" aria-label="Message the Secretary" data-i18n-aria-label="web.assistant.placeholder"></textarea>
+              <div class="composer-toolbar">
                 <button id="assistant-attach" type="button" class="ghost icon-button composer-attach"><span class="icon" data-icon="paperclip"></span><span class="visually-hidden" data-i18n="attachments.attach">Attach files</span></button>
                 <input id="assistant-attach-input" type="file" multiple hidden tabindex="-1" />
-                <button id="assistant-send" type="submit" class="primary" data-i18n="web.assistant.send">Send</button>
-                <button id="assistant-stop" type="button" class="ghost" data-i18n="web.assistant.stop" hidden>Stop</button>
+                <button id="assistant-stop" type="button" class="send stop" hidden><span class="icon" data-icon="square"></span><span class="visually-hidden" data-i18n="web.assistant.stop">Stop</span></button>
+                <button id="assistant-send" type="submit" class="send"><span class="icon" data-icon="arrow-up"></span><span class="visually-hidden" data-i18n="web.assistant.send">Send</span></button>
               </div>
             </form>
           </div>
         </section>
 
         <section id="todos" class="view" aria-labelledby="todos-title" hidden>
-          <div class="view-head">
-            <button id="todos-back" type="button" class="ghost icon-button view-back"><span class="icon" data-icon="chevron-left"></span><span class="visually-hidden" data-i18n="web.task.back">Back to all tasks</span></button>
-            <h2 id="todos-title" data-i18n="web.todos.title">Todos</h2>
-          </div>
+          <h2 id="todos-title" class="visually-hidden" tabindex="-1" data-i18n="web.todos.title">Todos</h2>
           <form id="todo-add" class="todo-add">
             <input id="todo-add-title" type="text" required maxlength="200" autocomplete="off" placeholder="New todo" data-i18n-placeholder="web.todos.new" aria-label="New todo" data-i18n-aria-label="web.todos.new" />
             <button id="todo-add-submit" type="submit" class="primary" data-i18n="web.todos.add">Add</button>
@@ -346,23 +379,13 @@
         </section>
 
         <section id="account" class="view" aria-labelledby="account-title" hidden>
-          <div class="view-head">
-            <button id="account-back" type="button" class="ghost icon-button view-back"><span class="icon" data-icon="chevron-left"></span><span class="visually-hidden" data-i18n="web.task.back">Back to all tasks</span></button>
-            <h2 id="account-title" data-i18n="web.account.title">Your account</h2>
-          </div>
+          <h2 id="account-title" class="visually-hidden" tabindex="-1" data-i18n="web.account.title">Your account</h2>
           <p id="account-who" class="aside"></p>
           <div id="account-password"></div>
         </section>
 
         <section id="channels" class="view" aria-labelledby="channels-title" hidden>
-          <div class="view-head">
-            <button id="channels-back" type="button" class="ghost icon-button view-back"><span class="icon" data-icon="chevron-left"></span><span class="visually-hidden" data-i18n="web.task.back">Back to all tasks</span></button>
-            <h2 id="channels-title" data-i18n="web.channels.title">Message channels</h2>
-            <div class="view-actions">
-              <button id="channels-help" type="button" class="ghost"><span class="icon" data-icon="circle-question-mark"></span><span data-i18n="web.help.fromChannels">How to use it from chat</span></button>
-              <button id="channels-refresh" type="button" class="ghost" data-i18n="web.history.refresh">Refresh</button>
-            </div>
-          </div>
+          <h2 id="channels-title" class="visually-hidden" tabindex="-1" data-i18n="web.channels.title">Message channels</h2>
           <p id="channels-result" class="result" role="status"></p>
           <div id="channel-options" class="channel-options"></div>
           <div id="channel-editor"></div>
@@ -370,22 +393,13 @@
 
         <!-- What the channels and phones send unasked, one switch per category (ADR-0029). -->
         <section id="notifications" class="view" aria-labelledby="notifications-title" hidden>
-          <div class="view-head">
-            <button id="notifications-back" type="button" class="ghost icon-button view-back"><span class="icon" data-icon="chevron-left"></span><span class="visually-hidden" data-i18n="web.task.back">Back to all tasks</span></button>
-            <h2 id="notifications-title" data-i18n="web.notifications.title">Notifications</h2>
-            <div class="view-actions">
-              <button id="notifications-help" type="button" class="ghost"><span class="icon" data-icon="circle-question-mark"></span><span data-i18n="web.help.title">Help</span></button>
-            </div>
-          </div>
+          <h2 id="notifications-title" class="visually-hidden" tabindex="-1" data-i18n="web.notifications.title">Notifications</h2>
           <p id="notifications-result" class="result" role="status"></p>
           <div id="notification-groups" class="groups"></div>
         </section>
 
         <section id="settings" class="view" aria-labelledby="settings-title" hidden>
-          <div class="view-head">
-            <button id="settings-back" type="button" class="ghost icon-button view-back"><span class="icon" data-icon="chevron-left"></span><span class="visually-hidden" data-i18n="web.task.back">Back to all tasks</span></button>
-            <h2 id="settings-title" data-i18n="web.settings.title">Settings</h2>
-          </div>
+          <h2 id="settings-title" class="visually-hidden" tabindex="-1" data-i18n="web.settings.title">Settings</h2>
           <p id="settings-result" class="result" role="status"></p>
           <div class="settings">
             <label class="setting"><span data-i18n="web.language">Language</span> <select id="language"></select></label>
@@ -399,28 +413,18 @@
 
         <!-- How to use the chat app once a channel is connected. Its words are catalog keys, set out by renderHelp. -->
         <section id="help" class="view" aria-labelledby="help-title" hidden>
-          <div class="view-head">
-            <button id="help-back" type="button" class="ghost icon-button view-back"><span class="icon" data-icon="chevron-left"></span><span class="visually-hidden" data-i18n="web.task.back">Back to all tasks</span></button>
-            <h2 id="help-title" data-i18n="web.help.title">Help</h2>
-          </div>
+          <h2 id="help-title" class="visually-hidden" tabindex="-1" data-i18n="web.help.title">Help</h2>
           <p class="aside" data-i18n="web.help.intro">Who is who, and how to start tasks, answer what interns ask and follow their work from the chat app connected to this HQ.</p>
           <div id="help-topics" class="help-topics"></div>
         </section>
 
         <section id="system" class="view" aria-label="System status" data-i18n-aria-label="web.status.title" hidden>
-          <button id="system-back" type="button" class="ghost icon-button view-back"><span class="icon" data-icon="chevron-left"></span><span class="visually-hidden" data-i18n="web.task.back">Back to all tasks</span></button>
           <section id="user-hub" class="hub-update" aria-label="HQ version" data-i18n-aria-label="web.hubUpdate.title" hidden></section>
           <div id="system-content"></div>
         </section>
 
         <section id="server" class="view" aria-labelledby="server-title" hidden>
-          <div class="view-head">
-            <button id="server-back" type="button" class="ghost icon-button view-back"><span class="icon" data-icon="chevron-left"></span><span class="visually-hidden" data-i18n="web.server.back">Back to your Leaders</span></button>
-            <h2 id="server-title" data-i18n="web.server.title">Server details</h2>
-            <div class="view-actions">
-              <button id="server-refresh" type="button" class="ghost" data-i18n="web.history.refresh">Refresh</button>
-            </div>
-          </div>
+          <h2 id="server-title" class="visually-hidden" tabindex="-1" data-i18n="web.server.title">Server details</h2>
           <p id="server-result" class="result" role="status"></p>
           <p id="server-note" class="note" role="status"></p>
           <div id="server-detail"></div>
@@ -428,19 +432,9 @@
 
         <!-- One Shell on a Node (ADR-0024): drawn in a frame of its own, connected while the page is open. -->
         <section id="shell" class="shell" aria-labelledby="shell-title" hidden>
-          <div class="shell-top">
-            <button id="shell-back" data-shell="back" type="button" class="ghost task-back"><span class="icon" data-icon="chevron-left"></span><span data-i18n="web.shell.back">Back</span></button>
-            <div class="shell-heading">
-              <p id="shell-node" data-shell="node" class="session-project"></p>
-              <h2 id="shell-title" data-shell="title" class="session-title"></h2>
-            </div>
-            <span id="shell-state" data-shell="state" class="session-state" role="status"></span>
-            <div class="shell-actions">
-              <button id="shell-copy" data-shell="copy" type="button"><span class="icon" data-icon="copy"></span><span data-i18n="web.once.copy">Copy</span></button>
-              <button id="shell-paste" data-shell="paste" type="button" hidden data-i18n="web.shell.paste">Paste</button>
-              <button id="shell-retry" data-shell="retry" type="button" hidden data-i18n="web.shell.retry">Retry</button>
-              <button id="shell-close" data-shell="close" type="button"><span class="icon" data-icon="x"></span><span data-i18n="web.shell.close">Close terminal</span></button>
-            </div>
+          <div class="shell-heading visually-hidden">
+            <p id="shell-node" data-shell="node"></p>
+            <h2 id="shell-title" data-shell="title"></h2>
           </div>
           <div id="shell-confirm" data-shell="confirm" hidden></div>
           <p id="shell-note" data-shell="note" class="note" role="status" hidden></p>
@@ -457,44 +451,41 @@
         </section>
 
         <div id="overview">
-        <div class="overview-heading">
-          <div><p class="aside" data-i18n="web.navigation.workspace">Workspace</p><h2 id="overview-title" tabindex="-1"></h2></div>
-          <button id="files-open" type="button" class="ghost"><span class="icon" data-icon="folder-open"></span><span data-i18n="files.browse">Browse files</span></button>
-          <button id="shell-new" type="button" class="ghost" hidden><span class="icon" data-icon="terminal"></span><span data-i18n="web.shell.new">New terminal</span></button>
-          <button id="scope-clear" type="button" class="ghost" hidden data-i18n="web.navigation.clearScope">Show all Leaders</button>
-        </div>
+        <!-- The scope's name is the bar's last crumb; here it is the heading a screen reader lands on. -->
+        <h2 id="overview-title" class="visually-hidden" tabindex="-1"></h2>
         <p id="shell-new-result" class="result" role="status"></p>
         <section id="setup-tip" class="setup-tip" hidden>
           <h2 data-i18n="web.channels.firstUse">Set up phone access</h2>
           <button id="setup-channels" type="button" data-i18n="web.channels.open">Message channels</button>
         </section>
-        <section aria-labelledby="new-title">
-          <h2 id="new-title" data-i18n="web.newTask.title">New conversation</h2>
-          <form id="new-task" class="new-task">
-            <label id="new-node-field" class="wide"><span data-i18n="web.newTask.node">Leader</span> <select id="new-node" required></select></label>
-            <label id="new-project-field" class="wide"><span data-i18n="web.newTask.project">Project</span> <select id="new-project" required disabled></select></label>
-            <p id="new-project-path" class="aside project-path" hidden></p>
-            <p id="new-project-result" class="result" role="status"></p>
-            <label id="new-agent-field"><span data-i18n="web.newTask.agent">Intern</span> <select id="new-agent"></select></label>
-            <label id="new-model-field" hidden><span data-i18n="web.newTask.model">Model</span> <select id="new-model"></select></label>
-            <label id="new-model-id-field" hidden><span data-i18n="web.newTask.modelId">Model ID</span> <input id="new-model-id" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="2000" data-i18n-placeholder="web.newTask.modelPlaceholder" placeholder="Enter a model ID" /></label>
-            <p id="new-model-hint" class="aside hint" hidden></p>
-            <label id="new-effort-field" hidden><span data-i18n="web.newTask.reasoningEffort">Reasoning effort</span> <select id="new-effort"></select></label>
-            <p id="new-effort-hint" class="aside hint" hidden></p>
-            <label id="new-work-mode-field" hidden><span data-i18n="web.newTask.mode">Mode</span> <select id="new-work-mode"></select></label>
-            <label id="new-mode-field" hidden><span id="new-mode-label" data-i18n="web.newTask.mode">Mode</span> <select id="new-mode"></select></label>
-            <p id="new-mode-hint" class="aside hint" hidden></p>
-            <div id="new-options-status" class="wide options-status" hidden>
-              <p id="new-options-hint" class="aside" role="status"></p>
-              <button id="new-options-refresh" type="button" class="ghost" data-i18n="web.newTask.refreshOptions">Refresh options</button>
-            </div>
-            <label class="wide"><span><span data-i18n="web.newTask.prompt">Prompt</span> <span class="optional" data-i18n="web.newTask.optional">optional</span></span> <textarea id="new-prompt" rows="3" data-enter="send" placeholder="What should the intern do?" data-i18n-placeholder="web.newTask.promptPlaceholder"></textarea></label>
-            <ul id="new-attachments" class="composer-attachments wide" hidden data-i18n-aria-label="attachments.list" aria-label="Attachments"></ul>
-            <div class="wide new-task-actions">
+        <!-- A new conversation is written as a task's next message is: its words, then one row of choices, then Send. -->
+        <section class="new-conversation" aria-labelledby="new-title">
+          <h2 id="new-title" class="visually-hidden" data-i18n="web.newTask.title">New conversation</h2>
+          <form id="new-task" class="composer new-composer">
+            <ul id="new-attachments" class="composer-attachments" hidden data-i18n-aria-label="attachments.list" aria-label="Attachments"></ul>
+            <textarea id="new-prompt" rows="1" data-enter="send" placeholder="What should the intern do?" data-i18n-placeholder="web.newTask.promptPlaceholder" aria-label="Prompt" data-i18n-aria-label="web.newTask.prompt"></textarea>
+            <div class="composer-toolbar">
               <button id="new-attach" type="button" class="ghost icon-button composer-attach" hidden><span class="icon" data-icon="paperclip"></span><span class="visually-hidden" data-i18n="attachments.attach">Attach files</span></button>
               <input id="new-attach-input" type="file" multiple hidden tabindex="-1" />
-              <button id="new-start" type="submit" class="primary" data-i18n="web.newTask.start" disabled>Create conversation</button>
+              <div class="composer-options">
+                <label id="new-node-field" class="composer-field"><span data-i18n="web.newTask.node">Leader</span><select id="new-node" required></select></label>
+                <label id="new-project-field" class="composer-field"><span data-i18n="web.newTask.project">Project</span><select id="new-project" required disabled></select></label>
+                <label id="new-agent-field" class="composer-field"><span data-i18n="web.newTask.agent">Intern</span><select id="new-agent"></select></label>
+                <label id="new-model-field" class="composer-field" hidden><span data-i18n="web.newTask.model">Model</span><select id="new-model"></select></label>
+                <label id="new-model-id-field" class="composer-model-id-field" hidden><span class="visually-hidden" data-i18n="web.newTask.modelId">Model ID</span><input id="new-model-id" class="composer-model-id" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="2000" data-i18n-placeholder="web.newTask.modelPlaceholder" placeholder="Enter a model ID" /></label>
+                <label id="new-effort-field" class="composer-field" hidden><span data-i18n="web.newTask.reasoningEffort">Reasoning effort</span><select id="new-effort"></select></label>
+                <label id="new-work-mode-field" class="composer-field" hidden><span data-i18n="web.newTask.mode">Mode</span><select id="new-work-mode"></select></label>
+                <label id="new-mode-field" class="composer-field" hidden><span id="new-mode-label" data-i18n="web.newTask.mode">Mode</span><select id="new-mode"></select></label>
+                <button id="new-options-refresh" type="button" class="ghost icon-button" hidden><span class="icon" data-icon="refresh-cw"></span><span class="visually-hidden" data-i18n="web.newTask.refreshOptions">Refresh options</span></button>
+              </div>
+              <button id="new-start" type="submit" class="send" disabled><span class="icon" data-icon="arrow-up"></span><span class="visually-hidden" data-i18n="web.newTask.start">Create conversation</span></button>
             </div>
+            <p id="new-project-path" class="aside project-path" hidden></p>
+            <p id="new-project-result" class="result" role="status"></p>
+            <p id="new-model-hint" class="aside hint" hidden></p>
+            <p id="new-effort-hint" class="aside hint" hidden></p>
+            <p id="new-mode-hint" class="aside hint" hidden></p>
+            <div id="new-options-status" class="options-status" hidden><p id="new-options-hint" class="aside" role="status"></p></div>
             <p id="new-nowhere" class="aside" hidden></p>
             <p id="new-result" class="result" role="status"></p>
           </form>
@@ -528,9 +519,12 @@
         </section>
         </div>
 
-        <!-- Beside the work on a wide screen, below it otherwise. -->
+        <!-- Beside the work on a wide screen; below that width, over the work from the bar's panel button. -->
         <section id="activity" class="activity" aria-labelledby="feed-title">
-          <h2 id="feed-title" data-i18n="web.feed.title">Activity</h2>
+          <div class="rail-head">
+            <h2 id="feed-title" data-i18n="web.feed.title">Activity</h2>
+            <button id="activity-close" type="button" class="ghost icon-button panel-close" aria-label="Hide Activity" data-i18n-aria-label="web.panel.hideActivity"><span class="icon" data-icon="x"></span></button>
+          </div>
           <p id="feed-empty" class="muted feed-empty" data-i18n="web.feed.empty">No recent activity yet.</p>
           <ol id="feed" class="feed" reversed></ol>
         </section>
@@ -637,11 +631,11 @@
           <div class="dock assistant-dock">
             <p id="admin-assistant-status" class="assistant-status" role="status"></p>
             <p id="admin-assistant-result" class="result" role="status"></p>
-            <form id="admin-assistant-form" class="assistant-compose">
-              <textarea id="admin-assistant-input" rows="2" data-enter="send" placeholder="Message the Secretary" data-i18n-placeholder="web.assistant.placeholder" aria-label="Message the Secretary" data-i18n-aria-label="web.assistant.placeholder"></textarea>
-              <div class="actions">
-                <button id="admin-assistant-send" type="submit" class="primary" data-i18n="web.assistant.send">Send</button>
-                <button id="admin-assistant-stop" type="button" class="ghost" data-i18n="web.assistant.stop" hidden>Stop</button>
+            <form id="admin-assistant-form" class="composer assistant-compose">
+              <textarea id="admin-assistant-input" rows="1" data-enter="send" placeholder="Message the Secretary" data-i18n-placeholder="web.assistant.placeholder" aria-label="Message the Secretary" data-i18n-aria-label="web.assistant.placeholder"></textarea>
+              <div class="composer-toolbar">
+                <button id="admin-assistant-stop" type="button" class="send stop" hidden><span class="icon" data-icon="square"></span><span class="visually-hidden" data-i18n="web.assistant.stop">Stop</span></button>
+                <button id="admin-assistant-send" type="submit" class="send"><span class="icon" data-icon="arrow-up"></span><span class="visually-hidden" data-i18n="web.assistant.send">Send</span></button>
               </div>
             </form>
           </div>
