@@ -155,6 +155,7 @@
       "input_unconfirmed": "A message was not confirmed",
       "deferred_input_unconfirmed": "A queued message was not confirmed",
       "input_hook_blocked": "A message was not confirmed",
+      "input_not_taken": "A message did not reach the message box",
       "interrupt_unconfirmed": "A stop was not confirmed",
       "settlement_unconfirmed": "The end of its turn was not confirmed",
       "request_unconfirmed": "A request could no longer be answered",

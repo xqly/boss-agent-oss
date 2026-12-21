@@ -48,6 +48,8 @@ describe('interactive Claude PTY + hooks', () => {
     const settings = JSON.parse(args[args.indexOf('--settings') + 1]!);
     assert.equal('permissions' in settings, false);
     for (const event of ['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'MessageDisplay', 'PreToolUse', 'SubagentStart', 'SubagentStop', 'Stop', 'StopFailure', 'PermissionRequest', 'Elicitation']) assert.ok(settings.hooks[event]);
+    // Without it, Claude Code's auto-mode setup question took the next message's Enter.
+    assert.equal(settings.skillOverrides['auto-mode-setup'], 'off');
   });
 
   it('lets the hooks that wait on the Operator outlast the native ten minutes, and says so', () => {
@@ -503,6 +505,36 @@ describe('interactive Claude PTY + hooks', () => {
       assert.equal(r.events.some((event) => event.type === 'agent.notice'), false);
     });
   }
+
+  // Claude Code asks whether to teach auto mode its environment at the end of a Turn, over
+  // its box and with Yes chosen. The next message's Enter answered it, a setup wizard took
+  // the screen, and the message was lost with the agent's background work (gpu-box,
+  // 2026-12-21). What Claude wrote as it was stopped then kept the message from going again.
+  it('presses no Enter for a message its box did not take, and hands the message to a fresh agent', async (t) => {
+    const r = rig(t, { PTY_FIXTURE_BOX: '1', PTY_FIXTURE_OFFER: '1' }, { boxWaitMs: 300 });
+    await r.adapter.start(); r.adapter.submit('background login');
+    await until(() => r.completed()[0]);
+    r.adapter.submit('how is it going?');
+    const exited = await until(() => r.events.find((event) => event.type === 'agent.exited'), 5000);
+    assert.equal(r.records().some((entry) => entry.type === 'offer-accepted'), false, 'the question was not answered');
+    assert.equal(exited.type === 'agent.exited' && exited.stop_reason, 'input_not_taken');
+    assert.ok(r.events.some((event) => event.type === 'agent.input_undelivered'));
+    assert.equal(r.completed().length, 1);
+    assert.equal(r.events.some((event) => event.type === 'agent.notice'), false);
+  });
+
+  it('hands over again a message whose Enter a question took, past what Claude records of it', async (t) => {
+    // No box is drawn, so the Enter goes unread, as on a screen this code cannot read.
+    const r = rig(t, { PTY_FIXTURE_OFFER: '1' }, { inputTimeoutMs: 800 });
+    await r.adapter.start(); r.adapter.submit('background login');
+    await until(() => r.completed()[0]);
+    r.adapter.submit('how is it going?');
+    const exited = await until(() => r.events.find((event) => event.type === 'agent.exited'), 5000);
+    assert.ok(r.records().some((entry) => entry.type === 'offer-accepted'));
+    assert.equal(exited.type === 'agent.exited' && exited.stop_reason, 'input_unconfirmed');
+    assert.ok(r.events.some((event) => event.type === 'agent.input_undelivered'), 'neither the wizard\'s command nor the killed task\'s notification is the message');
+    assert.equal(r.events.some((event) => event.type === 'agent.notice'), false);
+  });
 
   // A message Claude's transcript or history shows as taken may already be at work:
   // handing it over again could run it twice.

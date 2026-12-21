@@ -117,8 +117,25 @@ function setupDialog(kind) {
   dialog = kind;
   process.stdout.write('\x1b[2J\x1b[H' + content[kind] + '\r\n');
 }
+// Claude Code's question at the end of a Turn, once auto mode has blocked five actions:
+// it stands over the box with Yes chosen, takes no paste, and its Yes starts a setup wizard.
+function renderOffer() {
+  const rule = '─'.repeat(60);
+  process.stdout.write('\x1b[2J\x1b[H' + rule + '\r\n  Teach auto mode about your environment?\r\n  ❯ 1. Yes\r\n    2. Not now\r\n  Enter to confirm · Esc to cancel\r\n'
+    + (process.env.PTY_FIXTURE_BOX ? rule + '\r\n❯ ' + draft + '\r\n' + rule + '\r\n' : ''));
+}
 function dialogKey(key) {
   log({ type: 'dialog-key', dialog, key, rendered });
+  if (dialog === 'offer') {
+    if (key !== '\r') return;
+    log({ type: 'offer-accepted' });
+    fs.mkdirSync(process.env.CLAUDE_CONFIG_DIR, { recursive: true });
+    fs.appendFileSync(process.env.CLAUDE_CONFIG_DIR + '/history.jsonl', JSON.stringify({ display: '/auto-mode-setup', pastedContents: {}, timestamp: Date.now(), project: process.cwd(), sessionId: id }) + '\n');
+    dialog = 'wizard';
+    process.stdout.write('\x1b[2J\x1b[H' + '▔'.repeat(60) + '\r\n  Teach auto mode about your environment?\r\n  ❯ Continue\r\n  Enter to continue · Esc to cancel\r\n');
+    return;
+  }
+  if (dialog === 'wizard') return;
   if (dialog === 'auto') {
     if (key !== '\r') return;
     log({ type: 'auto-enabled' });
@@ -286,7 +303,9 @@ async function submit(prompt, dequeued = false) {
     background = { tasks: [{ id: 'login', type: 'shell', status: 'running' }], crons: [] };
     await say('Send the authorization code');
     await hook('Stop', { last_assistant_message: 'Send the authorization code' });
-    summary(); busy = false; return;
+    summary(); busy = false;
+    if (process.env.PTY_FIXTURE_OFFER) { dialog = 'offer'; renderOffer(); }
+    return;
   }
   if (prompt === 'start resident listener') {
     const service = spawn(process.execPath, ['-e', [
@@ -399,6 +418,12 @@ process.stdin.on('data', (data) => {
       else { draft += key; renderBox(); }
     }
   }
+});
+// Stopped, Claude Code 2.1.321 queues a notification for each background task the stop kills.
+if (process.env.PTY_FIXTURE_OFFER) process.on('SIGTERM', () => {
+  if (background?.tasks.length) fs.appendFileSync(transcript, JSON.stringify({ type: 'queue-operation', operation: 'enqueue', timestamp: new Date().toISOString(), sessionId: id,
+    content: '<task-notification>\n<task-id>' + background.tasks[0].id + '</task-id>\n<status>killed</status>\n</task-notification>' }) + '\n');
+  process.exit(143);
 });
 if (dialog?.startsWith('trust-')) renderTrust(dialog === 'trust-fragmented');
 else if (dialog) setupDialog(dialog);

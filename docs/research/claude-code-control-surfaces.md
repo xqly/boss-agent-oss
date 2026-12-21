@@ -813,6 +813,9 @@ background subagent keeping the process, had no input hook within 10 s. The adap
 stopped the process, and the subagent with it. Idle compaction is the only busy state
 found that queues a message without a hook.
 
+**Corrected 2026-12-21.** That case was not compaction but the question of §19: Claude's
+`history.jsonl` recorded `/auto-mode-setup` at the moment of the paste.
+
 **The same Esc case in use.** A Stop 14 s after a prompt, before any output, left a
 transcript holding the prompt and its request and nothing after them. The adapter's
 unconfirmed-interrupt stop ended the agent 15 s later. §15 covers that case.
@@ -975,3 +978,75 @@ ended without a report. Replayed against that transcript, cut where the agent wa
 stopped, the old reader found no outcome, and a reader that skips `queueTranscriptOnly`
 entries returns `completed`. The interrupt mark reader skips them too: a Stop waits
 for that mark the same way, and would end the agent after its grace.
+
+## 19. A question at the end of a Turn (2.1.321) ✅
+
+Read on 2026-12-21 from the 2.1.321 binary, then measured against Claude Code
+**2.1.321** through Boss Agent's PTY adapter, with the sandbox and local Messages stub
+of §12. A background `sleep` kept the process. Used by
+[ADR-0019](../adr/0019-claude-tasks-via-pty-hooks.md) for a message's Enter and for a
+message never taken.
+
+**When Claude asks.** "Teach auto mode about your environment?" comes up at the end of
+each Turn while all of these hold:
+- The session is in auto mode, and was when the terminal started: whether a process
+  may ask is settled then.
+- The `auto-mode-setup` command is available. It needs a classifier model and the
+  auto-mode config's `envOnboarding`, which is on by default, and
+  `skillOverrides["auto-mode-setup"]` must not be `"off"`.
+- The settings name no auto-mode `environment`.
+- `~/.claude.json` has a `numStartups` of at least 5 and an `autoModeEnvSetup.denials`
+  of at least 5. Each action auto mode blocks adds one, up to 5, in that one file for
+  the whole machine.
+- The auto-mode entry warning has been seen (`hasSeenAutoModeEntryWarning`), and the
+  question was never turned down, nor put off in the last 7 days.
+
+**The question.** It is drawn over the message box, which stays on screen, empty:
+
+```
+────────────────────────────────────────
+  Teach auto mode about your environment?
+  Auto mode works better when it knows your environment. Takes about a minute.
+  ❯ 1. Yes
+    2. Not now
+    3. Don't show again
+  Enter to confirm · Esc to cancel
+────────────────────────────────────────
+❯
+────────────────────────────────────────
+```
+
+| Input | Result |
+|---|---|
+| A bracketed paste of two lines, with no Enter | Nothing. The question stayed, the box stayed empty, and `history.jsonl` did not change. |
+| Enter | Yes. `history.jsonl` recorded `/auto-mode-setup` as a submission, and its wizard took the screen, with no message box. No input hook ran. `autoModeEnvSetup` was deleted from `~/.claude.json`, so the count starts again. |
+| Not now, or Esc (read from the binary) | `autoModeEnvSetup.dismissedAt`: not asked again for 7 days. |
+| Don't show again (read from the binary) | `autoModeEnvSetup.dismissed: true`, until a Yes deletes it. |
+
+**Turning it off.** With `"skillOverrides": {"auto-mode-setup": "off"}` in the
+`--settings` JSON, the same conditions asked nothing. The next message, two lines of
+Chinese, was confirmed 315 ms after it was sent. The check reads the merged settings,
+and Claude Code merges each source's objects, so a user's own `skillOverrides` keep
+their other entries. The same check is in the 2.1.246, 2.1.263, 2.1.266, 2.1.283,
+2.1.285 and 2.1.322 binaries.
+
+**When it is stopped.** On SIGTERM with a background shell running, Claude queued a
+`<task-notification>` with `<status>killed</status>` for the shell, as a
+`queue-operation` `enqueue` in the transcript, about 20 ms after the signal. A later
+`--resume` records another, "didn't finish before the previous session ended", as an
+entry Claude only records (§18).
+
+**In use.** On one machine, `history.jsonl` held five `/auto-mode-setup` entries in six
+weeks that nobody typed. Each came at the moment Boss Agent pasted a message into a
+process kept for its background work; the case in §14 was one. Each time the Enter
+answered the question, the adapter stopped the agent 10 s later, and the history entry
+or the killed task's notification kept the message from being delivered again.
+
+**Through the adapter.** On main, the run reproduced it: `message_box: absent` at the
+deadline, a stop for `input_unconfirmed`, "Send it again", and the `sleep` killed. With
+the question forced on after this change, the box never showed the paste, so no Enter
+went (`terminal input not taken`, `message_box: empty`, `enter_sent: false`). The agent
+was stopped as `input_not_taken`. Claude queued the killed `sleep`'s notification as
+before, and the message was handed over again. A persistent terminal pasted and sent
+Enter the same way, 100 ms apart, and its check for an empty box before the paste took
+the box under the question for one.

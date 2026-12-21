@@ -78,3 +78,12 @@ export function boxHoldsMessage(box: string, message: string): boolean {
   if (!sent) return pictureMarks(box) > 0;
   return held.includes(sent.slice(-24));
 }
+
+/**
+ * Whether the box shows a message just pasted into it, so its Enter can go. A message of
+ * pictures alone shows as their marks, or as the paths of the ones Claude could not read:
+ * anything in the box. A paste the box does not show went to whatever holds the keys.
+ */
+export function boxShows(box: string, message: string): boolean {
+  return boxHoldsMessage(box, message) || (!messageWords(message) && box.trim() !== '');
+}
