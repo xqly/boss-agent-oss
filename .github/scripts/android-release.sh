@@ -46,8 +46,21 @@ wanted() {
 case "${1:-}" in
   package)
     apk=$2 dir=$3
-    tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
-    "$tools/apksigner" verify --print-certs "$apk" | grep -E '^Signer #1 certificate (DN|SHA-256 digest):'
+    apksigner=$(find "$ANDROID_HOME/build-tools" -mindepth 2 -maxdepth 2 -name apksigner -type f | sort -V | tail -n 1)
+    if [ -z "$apksigner" ]; then
+      echo "There is no apksigner in $ANDROID_HOME/build-tools." >&2
+      exit 1
+    fi
+    if ! certs=$("$apksigner" verify --print-certs "$apk" 2>&1); then
+      printf '%s\n' "$certs" >&2
+      echo "$apk is not signed." >&2
+      exit 1
+    fi
+    printf '%s\n' "$certs"
+    if ! grep -q 'certificate DN: ' <<< "$certs"; then
+      echo "apksigner names no signer of $apk." >&2
+      exit 1
+    fi
     code=$(git rev-list --count HEAD)
     name="0.$code"
     content=$({

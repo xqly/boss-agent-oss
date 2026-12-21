@@ -59,6 +59,12 @@ jobs:
           ./gradlew --no-daemon --warning-mode all -Pboss.versionCode="$(git rev-list --count HEAD)"
           assembleDebug assembleRelease testDebugUnitTest lintDebug
 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: boss-android-debug
+          path: apps/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
       # Signed with the release key, and whether main would publish it. On a pull
       # request this only proves the key; the package is not kept.
       - name: Release package
@@ -69,12 +75,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: .github/scripts/android-release.sh package apps/android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/release"
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: boss-android-debug
-          path: apps/android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
 
       - uses: actions/upload-artifact@v7
         if: github.event_name == 'push' && steps.release.outputs.signed == 'true'
