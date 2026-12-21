@@ -21,7 +21,7 @@ HQ has accounts ([ADR-0012](./adr/0012-users-own-nodes.md)):
 - a **User** owns Leaders, and sees and steers those Leaders alone;
 - the **Admin** keeps the accounts, and steers no Leader.
 
-Sign in with `POST /api/v1/signin` (below) to get a **sign-in token** (`bau_…`). Every endpoint except `/api/v1/health` and `/api/v1/signin` requires one:
+Sign in with `POST /api/v1/signin` (below) to get a **sign-in token** (`bau_…`). Every endpoint except `/api/v1/health`, `/api/v1/signin` and `/api/v1/android/app.apk` requires one:
 
 ```
 Authorization: Bearer bau_…
@@ -130,6 +130,24 @@ which changes when they do, with or without a restart. HQ writes the same value 
 the page as it serves it, in `<meta name="boss-page">`; a page whose own value differs
 is out of date ([ADR-0047](./adr/0047-an-open-page-follows-the-files-hq-serves.md)).
 An older HQ leaves it out.
+
+`android` is the release of the Android app HQ offers, when it offers one
+([ADR-0048](./adr/0048-the-android-app-updates-itself-from-hq.md)):
+
+```json
+{ "android": { "code": 61, "name": "0.61", "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "size": 6291456 } }
+```
+
+`code` is the app's versionCode and `name` its versionName; `sha256` and `size` are the
+package's. An app whose own versionCode is lower can update to it. An older HQ, or one
+that offers no app, leaves it out.
+
+### `GET /api/v1/android/app.apk`
+Needs no authentication. The package `android` in health describes, as
+`application/vnd.android.package-archive`, with `Content-Disposition: attachment;
+filename="boss-<name>.apk"`; `HEAD` gives its headers alone. `404 not_found` when HQ
+offers no app. It is the package the repository publishes as a GitHub Release: HQ
+fetches it once, checks it, and serves it so that a phone needs no route to GitHub.
 
 ### System status and resource history
 

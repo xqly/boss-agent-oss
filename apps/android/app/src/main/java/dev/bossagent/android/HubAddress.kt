@@ -15,6 +15,9 @@ class HubAddress private constructor(val origin: String) {
     /** The app's own connection for its pushes (ADR-0046). */
     val push: String get() = "$origin/api/v1/push"
 
+    /** The release of this app HQ offers, which health describes (ADR-0048). */
+    val appPackage: String get() = "$origin/api/v1/android/app.apk"
+
     /**
      * Whether [url] is one of the Hub's own pages. Anything else opens in the browser,
      * so no other site can ever stand in the app's frame and ask for the Hub's password.

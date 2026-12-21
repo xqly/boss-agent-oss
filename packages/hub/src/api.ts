@@ -4,6 +4,8 @@ import { nodeFiles, serveFiles } from './files.js';
 import { AttachmentUploadError, readUpload, requestAttachments, storeAttachment } from './attachments.js';
 import { notificationsView, storedNotifications } from './notifications.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { open } from 'node:fs/promises';
+import { pipeline } from 'node:stream/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { EXEC_COMMAND_LIMIT, EXEC_DEFAULT_TIMEOUT_MS, EXEC_MAX_TIMEOUT_MS, validExecRun } from '@boss/protocol';
 import { COMMIT_ID, command, describeError, UNKNOWN_BUILD, validUpdateProgress, updateFinished, newRequestId, newSessionId, logsQuery, readServiceLog } from '@boss/protocol';
@@ -40,14 +42,15 @@ import { internalAccount } from './api-internal.js';
 import { AssistantFileError } from './assistant-files.js';
 import type { AssistantFiles } from './assistant-files.js';
 import type { PushStreams } from './push-stream.js';
+import type { AndroidOffer, AndroidPackage } from './android-app.js';
 import type { InternalAnswer, InternalCall } from './api-internal.js';
 
 /**
  * The Client API, v1: what the web page uses and what the phone apps will.
  *
  * `docs/hub-api.md` is its specification and must move with it. Every route but
- * `/health` and `/signin` needs a sign-in token; a Node token is refused here, as a
- * sign-in token is refused on the Node link.
+ * `/health`, `/signin` and the Android app's package needs a sign-in token; a Node token
+ * is refused here, as a sign-in token is refused on the Node link.
  *
  * Users own Nodes (ADR-0012). A User sees and steers their own Nodes and nothing of
  * anyone else's: another User's Node answers exactly as a Node that does not exist.
@@ -102,6 +105,8 @@ export interface ApiContext {
   assistantFiles?: AssistantFiles;
   /** The connections the phone apps hold for their pushes (ADR-0046); absent from fixtures that hold none. */
   pushStreams?: PushStreams;
+  /** The release of the Android app HQ offers its phones (ADR-0048); absent from fixtures that offer none. */
+  android?: AndroidOffer;
 }
 
 /** Bodies are commands and short answers. Nothing legitimate comes near this. */
@@ -192,7 +197,21 @@ async function route(req: IncomingMessage, res: ServerResponse, url: URL, ctx: A
   if (url.pathname === '/api/v1/health') {
     allow(method, ['GET']);
     const page = ctx.pageVersion ? await ctx.pageVersion() : null;
-    return sendJson(res, 200, { ok: true, version: ctx.version, api: API_VERSION, ...(ctx.build ? { build: ctx.build } : {}), ...(page ? { page } : {}), now: Date.now() });
+    const android = ctx.android?.offer();
+    return sendJson(res, 200, {
+      ok: true, version: ctx.version, api: API_VERSION, ...(ctx.build ? { build: ctx.build } : {}), ...(page ? { page } : {}),
+      ...(android ? { android: { code: android.code, name: android.name, sha256: android.sha256, size: android.size } } : {}),
+      now: Date.now(),
+    });
+  }
+
+  // The Android app HQ offers (ADR-0048), with no sign-in, as health: it is the package GitHub
+  // publishes for anyone, and a phone downloads it before the app is there to sign in with.
+  if (url.pathname === '/api/v1/android/app.apk') {
+    allow(method, ['GET', 'HEAD']);
+    const android = ctx.android?.offer();
+    if (!android) throw new HttpError(404, 'not_found', 'HQ offers no Android app');
+    return sendPackage(req, res, android);
   }
 
   if (parts[0] === 'node' && parts[1] === 'v1' && parts[2] === 'updates') {
@@ -2178,6 +2197,25 @@ async function readJsonObject(req: IncomingMessage): Promise<Record<string, unkn
   }
   if (!isRecord(value)) throw new HttpError(400, 'bad_request', 'the body must be a JSON object');
   return value;
+}
+
+/** The package itself, as it was when offered: a newer one replacing it on disk leaves an open download as it was. */
+async function sendPackage(req: IncomingMessage, res: ServerResponse, android: AndroidPackage): Promise<void> {
+  const file = await open(android.path).catch(() => null);
+  if (!file) throw new HttpError(404, 'not_found', 'HQ offers no Android app');
+  res.writeHead(200, {
+    'Content-Type': 'application/vnd.android.package-archive',
+    'Content-Length': android.size,
+    'Content-Disposition': `attachment; filename="boss-${android.name}.apk"`,
+    'X-Content-Type-Options': 'nosniff',
+  });
+  if (req.method === 'HEAD') {
+    await file.close();
+    res.end();
+    return;
+  }
+  // A phone that goes away mid-download is no error of HQ's.
+  await pipeline(file.createReadStream(), res).catch(() => res.destroy());
 }
 
 export function sendJson(res: ServerResponse, status: number, body: unknown): void {

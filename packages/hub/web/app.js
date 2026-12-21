@@ -37,6 +37,7 @@ import {
   activityStep,
   agentLabel,
   agentModelOption,
+  appUpdateView,
   backoff,
   backgroundView,
   SHELL_HASH,
@@ -202,6 +203,13 @@ const state = {
   updateErrors: new Map(),
   /** Moves on with every read and change of the settings HQ keeps, so an older read cannot undo a change. */
   settingsRequest: 0,
+  /**
+   * What the Android app said of itself (ADR-0048), null in a browser and in an app too old to
+   * say; where its own update is; and the release of it HQ offers, from HQ's health.
+   */
+  app: null,
+  appUpdate: null,
+  androidOffer: null,
   updatePollAt: 0,
   updatePolling: false,
   /** The Admin's list of accounts, and the one whose reset or disable awaits confirming. */
@@ -507,7 +515,10 @@ const hubUpdates = createHubUpdateReader((method, path, body) => api(method, pat
 /** The page HQ served this one as; HQ's health says which it serves now (ADR-0047). */
 const pageFreshness = createPageFreshness(
   document.querySelector('meta[name="boss-page"]')?.getAttribute('content') || null,
-  (method, path) => api(method, path),
+  (method, path) => api(method, path).then((answer) => {
+    if (answer.status === 200) noteHealth(answer.body);
+    return answer;
+  }),
   () => renderHubReload(),
   { busy: pageBusy },
 );
@@ -611,6 +622,70 @@ function tellApp(message) {
   } catch {
     // An app that cannot take it shows the page all the same.
   }
+}
+
+/**
+ * What the Android app says back (ADR-0048): which release it is, `{t:'app'}`, and where an
+ * update it was asked for is, `{t:'update'}`. An app too old to say leaves `state.app` null.
+ */
+function listenToApp() {
+  const app = globalThis.bossApp;
+  if (!app) return;
+  const hear = (event) => {
+    let said;
+    try {
+      said = JSON.parse(event.data);
+    } catch {
+      return;
+    }
+    if (said?.t === 'app' && Number.isSafeInteger(said.code)) {
+      state.app = { code: said.code, name: String(said.name ?? ''), updates: said.updates === true };
+    } else if (said?.t === 'update' && typeof said.step === 'string') {
+      state.appUpdate = { step: said.step, percent: Number(said.percent) || 0, reason: typeof said.reason === 'string' ? said.reason : null };
+    } else return;
+    renderAppUpdate();
+  };
+  if (typeof app.addEventListener === 'function') app.addEventListener('message', hear);
+  else app.onmessage = hear;
+  tellApp({ t: 'app' });
+}
+
+/** The release of the Android app HQ offers now, from its health (ADR-0048). */
+function noteHealth(body) {
+  const android = body?.android;
+  const offer = android && Number.isSafeInteger(android.code) ? { code: android.code, name: String(android.name ?? '') } : null;
+  if (offer?.code === state.androidOffer?.code) return;
+  state.androidOffer = offer;
+  renderAppUpdate();
+}
+
+/** The Update button in the bar and the app's row in Settings. */
+function renderAppUpdate() {
+  const view = appUpdateView(state.app, state.androidOffer, state.appUpdate);
+  for (const button of document.querySelectorAll('.app-update-open')) button.hidden = !view.update;
+  for (const row of document.querySelectorAll('.app-setting')) {
+    row.hidden = view.row === null;
+    const name = row.querySelector('.app-setting-name');
+    name.dataset.i18n = view.row === 'download' ? 'web.settings.androidApp' : 'web.settings.app';
+    name.textContent = t(name.dataset.i18n);
+    row.querySelector('.app-setting-version').textContent = view.version;
+    const update = row.querySelector('.app-setting-update');
+    update.hidden = !view.update;
+    update.disabled = view.underway;
+    update.dataset.i18n = `web.appUpdate.${view.label}`;
+    update.textContent = t(update.dataset.i18n, { percent: state.appUpdate?.percent ?? 0 });
+    row.querySelector('.app-setting-download').hidden = view.row !== 'download';
+    const result = row.closest('.view')?.querySelector('.app-setting-result');
+    if (result) setResult(result, view.error ? 'error' : null, view.error ? t(`web.appUpdate.errors.${view.error}`) : '');
+  }
+}
+
+/** Has the app download the release HQ offers and install it over itself (ADR-0048). */
+function updateApp() {
+  if (appUpdateView(state.app, state.androidOffer, state.appUpdate).underway) return;
+  state.appUpdate = { step: 'downloading', percent: 0, reason: null };
+  renderAppUpdate();
+  tellApp({ t: 'update' });
 }
 
 /**
@@ -725,6 +800,7 @@ function start() {
   history.replaceState(overviewState(), '');
   void api('GET', '/api/v1/health').then(({ body }) => {
     if (body?.version) $('hub-version').textContent = `v${body.version}`;
+    noteHealth(body);
   });
   renderNodes();
   void refreshAll();
@@ -5464,6 +5540,7 @@ function mountPasswordForm(slot) {
 function startAdmin() {
   void api('GET', '/api/v1/health').then(({ body }) => {
     if (body?.version) $('admin-version').textContent = `v${body.version}`;
+    noteHealth(body);
   });
   hubUpdates.open();
   renderHubUpdate();
@@ -5851,6 +5928,7 @@ async function switchLanguage(language) {
   await setLanguage(language);
   renderSendKeys();
   if (state.link) setLink(state.link.tone, state.link.key);
+  renderAppUpdate();
   if (!$('admin').hidden) {
     renderUsers();
     renderHubUpdate();
@@ -6250,6 +6328,15 @@ $('sound-toggle').addEventListener('click', () => {
 });
 $('sound-resume').addEventListener('click', () => state.sound?.enable());
 $('hub-reload').addEventListener('click', () => location.reload());
+// The bar's button opens Settings, where the update says how far it got and what failed.
+for (const button of document.querySelectorAll('.app-update-open')) {
+  button.addEventListener('click', () => {
+    if ($('admin').hidden) openPanel('settings');
+    else showAdminSettings(true);
+    updateApp();
+  });
+}
+for (const button of document.querySelectorAll('.app-setting-update')) button.addEventListener('click', () => updateApp());
 $('admin-sign-out').addEventListener('click', () => void signOut(null));
 $('manage-open').addEventListener('click', () => openPanel('manage'));
 $('channels-open').addEventListener('click', () => openPanel('channels'));
@@ -6654,6 +6741,7 @@ addEventListener('pageshow', (event) => { if (event.persisted) void pageFreshnes
 document.addEventListener('visibilitychange', () => { if (!document.hidden) void pageFreshness.check(true); });
 setInterval(() => { if (!document.hidden) void pageFreshness.check(); }, 60_000);
 void pageFreshness.check(true);
+listenToApp();
 
 const reason = sessionStorage.getItem('boss.hub.reason');
 sessionStorage.removeItem('boss.hub.reason');

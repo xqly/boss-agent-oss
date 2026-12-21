@@ -311,7 +311,10 @@
       "sendKeyEnter": "Enter",
       "sendKeyCtrl": "Ctrl+Enter",
       "sendKeyCommand": "⌘+Enter",
-      "autoUpdate": "总部更新后自动更新 Leader"
+      "autoUpdate": "总部更新后自动更新 Leader",
+      "app": "应用",
+      "androidApp": "Android 应用",
+      "download": "下载"
     },
     "topbar": {
       "connecting": "连接中……",
@@ -1305,6 +1308,21 @@
         "other": "随后自动更新 {count} 台 Leader。"
       }
     },
+    "appUpdate": {
+      "update": "更新应用",
+      "downloading": "正在下载 {percent}%",
+      "permission": "等待允许安装",
+      "installing": "正在安装",
+      "retry": "重试更新",
+      "errors": {
+        "unavailable": "总部现在没有更新的应用，请稍后重试。",
+        "network": "下载失败。请检查网络后重试。",
+        "checksum": "下载的安装包已损坏，请重试。",
+        "signature": "安装包与此应用的签名不同。请卸载此应用，再从浏览器下载安装。",
+        "permission": "此应用没有安装更新的权限。请在手机设置中允许后重试。",
+        "install": "更新未安装，请重试。"
+      }
+    },
     "background": {
       "active": "后台：{tasks} 个任务 · {scheduled} 个定时任务",
       "unknown": "后台状态待确认"
@@ -1907,6 +1925,7 @@
   },
   "app": {
     "name": "Boss Agent",
+    "nameDebug": "Boss Agent 调试版",
     "address": {
       "label": "总部地址",
       "placeholder": "https://hub.example.com",

@@ -25,7 +25,7 @@
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  *
  * Of these, arrow-down, arrow-up, check, chevron-left, chevron-right, circle-question-mark,
- * ellipsis, info, log-out, search, server, square, terminal and x derive from
+ * download, ellipsis, info, log-out, search, server, square, terminal and x derive from
  * Feather, under the MIT License:
  *
  * Copyright (c) 2013-present Cole Bemis
@@ -69,6 +69,7 @@ const PATHS = {
     ['rect', { width: '14', height: '14', x: '8', y: '8', rx: '2', ry: '2' }],
     ['path', { d: 'M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2' }],
   ],
+  download: [['path', { d: 'M12 15V3' }], ['path', { d: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4' }], ['path', { d: 'm7 10 5 5 5-5' }]],
   'file-pen': [
     ['path', { d: 'M12.659 22H18a2 2 0 0 0 2-2V8a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 14 2H6a2 2 0 0 0-2 2v9.34' }],
     ['path', { d: 'M14 2v5a1 1 0 0 0 1 1h5' }],

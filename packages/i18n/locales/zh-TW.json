@@ -311,7 +311,10 @@
       "sendKeyEnter": "Enter",
       "sendKeyCtrl": "Ctrl+Enter",
       "sendKeyCommand": "⌘+Enter",
-      "autoUpdate": "總部更新後自動更新 Leader"
+      "autoUpdate": "總部更新後自動更新 Leader",
+      "app": "應用程式",
+      "androidApp": "Android 應用程式",
+      "download": "下載"
     },
     "topbar": {
       "connecting": "連線中…",
@@ -1305,6 +1308,21 @@
         "other": "隨後自動更新 {count} 台 Leader。"
       }
     },
+    "appUpdate": {
+      "update": "更新應用程式",
+      "downloading": "正在下載 {percent}%",
+      "permission": "等待允許安裝",
+      "installing": "正在安裝",
+      "retry": "重試更新",
+      "errors": {
+        "unavailable": "總部目前沒有更新的應用程式，請稍後重試。",
+        "network": "下載失敗。請檢查網路後重試。",
+        "checksum": "下載的安裝套件已損毀，請重試。",
+        "signature": "安裝套件與此應用程式的簽章不同。請解除安裝此應用程式，再從瀏覽器下載安裝。",
+        "permission": "此應用程式沒有安裝更新的權限。請在手機設定中允許後重試。",
+        "install": "更新未安裝，請重試。"
+      }
+    },
     "background": {
       "active": "背景：{tasks} 個任務 · {scheduled} 個排程任務",
       "unknown": "背景狀態待確認"
@@ -1907,6 +1925,7 @@
   },
   "app": {
     "name": "Boss Agent",
+    "nameDebug": "Boss Agent 偵錯版",
     "address": {
       "label": "總部網址",
       "placeholder": "https://hub.example.com",

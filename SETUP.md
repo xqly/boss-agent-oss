@@ -700,8 +700,26 @@ HQ's own page. It is a Gradle project outside the pnpm workspace:
 `pnpm build`, `pnpm test`, the installer and HQ's and Leaders' updates neither
 build it nor need its toolchain.
 
-Build it on macOS, Windows or x86_64 Linux with JDK 17 or newer and the Android
-SDK. Android Studio bundles both: open `apps/android/` in it and run the `app`
+**Install it** from HQ: open HQ's page in the phone's browser, sign in, open
+**Settings** and tap **Download** beside *Android app*, then open the downloaded
+package and allow the browser to install it. The same package is on the
+repository's GitHub Releases as `android-0.<n>`. An app installed before
+[ADR-0048](./docs/adr/0048-the-android-app-updates-itself-from-hq.md) was signed
+with another key: uninstall it first, which drops its HQ address and sign-in.
+
+**Updates** come from HQ. When HQ offers a newer release of the app than the one
+installed, the app's bar shows **Update app**; it opens Settings, downloads the
+package from HQ, checks it and installs it over the app. The first time, Android
+asks to let the app install apps: allow it, then come back. Where the phone allows
+it, the app installs without asking again; otherwise the phone asks once more.
+The app closes when it is replaced; open it again. Its HQ address, sign-in and
+notifications stay.
+
+The release CI publishes is signed with the project's release key, so each
+installs over the last. Debug builds install beside it as a separate app,
+*Boss Agent Debug*, with the package name `dev.bossagent.android.debug`. Build
+one on macOS, Windows or x86_64 Linux with JDK 17 or newer and the Android SDK.
+Android Studio bundles both: open `apps/android/` in it and run the `app`
 configuration on a phone or an emulator. Google publishes no Android build tools
 for ARM64 Linux, so an ARM64 Linux HQ cannot build it. From a shell:
 
@@ -712,8 +730,15 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 `adb` needs USB debugging on the phone. Each computer signs debug builds with its
-own key, so before installing a build signed elsewhere, uninstall the app. That
-also drops its sign-in.
+own key, so before installing a debug build made elsewhere, uninstall the debug
+app; the release app is not touched.
+
+A signed release build needs the release key, a PKCS12 file whose key is named
+`boss`, and its password, in `ANDROID_RELEASE_KEYSTORE_FILE` and
+`ANDROID_RELEASE_PASSWORD`. Without them `assembleRelease` leaves the package
+unsigned. The app's version comes from `-Pboss.versionCode=<n>`, the number of
+commits on main, which CI passes; its name is `0.<n>`. A build without it is
+version 1, older than any release.
 
 Signed in on the page, the app also shows HQ's pushes as the phone's own
 notifications, over a connection it holds to HQ's `GET /api/v1/push`
@@ -736,14 +761,48 @@ the `app` group of `packages/i18n/locales/`. The build turns each catalog's grou
 into Android string resources, so add or change them there, in every catalog.
 
 CI builds it in `.github/workflows/android.yml`, with Temurin JDK 17, whenever
-`apps/android/`, the catalogs or that workflow change. It runs the same Gradle
-tasks and keeps the debug APK as the run's `boss-android-debug` artifact, and the
-lint and unit-test reports as `boss-android-reports`.
+`apps/android/`, the catalogs, that workflow or `.github/scripts/android-release.sh`
+change. It runs the same Gradle tasks, builds the release package too, and keeps
+the debug APK as the run's `boss-android-debug` artifact, and the lint and
+unit-test reports as `boss-android-reports`. The release key is two of the
+repository's Actions secrets: `ANDROID_RELEASE_KEYSTORE`, the PKCS12 file in
+base64, and `ANDROID_RELEASE_PASSWORD`. With them, CI checks the release package's
+signature on every run. On main, `.github/scripts/android-release.sh` then
+publishes it as the Release `android-0.<n>`, holding `boss-0.<n>.apk` and
+`boss-android.json`, unless the newest Release has the same app: the same
+`apps/android/` and the same `app` groups in the catalogs. A change elsewhere,
+the page's words included, makes no new release. A fork without the secrets
+builds unsigned and publishes nothing. Keep a copy of the key: without it, the
+next release cannot install over the app, and every phone has to uninstall once.
+
+To make a key for a fork, without a JDK:
+
+```bash
+openssl rand -base64 33 | tr -d '\n' > android-release.password
+openssl req -x509 -newkey rsa:4096 -sha256 -days 10950 -nodes -subj "/CN=Boss Agent" -keyout key.pem -out cert.pem
+openssl pkcs12 -export -name boss -inkey key.pem -in cert.pem -out android-release.p12 -passout file:android-release.password
+rm key.pem
+base64 -w0 android-release.p12 | gh secret set ANDROID_RELEASE_KEYSTORE
+gh secret set ANDROID_RELEASE_PASSWORD < android-release.password
+```
+
+HQ fetches the app from the GitHub repository its checkout's `origin` names: at
+start, then every 10 minutes. It offers the newest Release built from a commit in
+its own history, so the app follows HQ's updates and never runs ahead of the HQ it
+talks to. It keeps that package in `android/` beside its `databasePath`, reports
+it as `android` in `GET /api/v1/health`, and serves it, with no sign-in, at
+`GET /api/v1/android/app.apk` ([docs/hub-api.md](./docs/hub-api.md)). HQ needs to
+reach `api.github.com` and `github.com` for this; the phone needs only HQ. A
+failure is written to HQ's log, and HQ goes on offering what it has. An HQ whose
+checkout is not from GitHub, or that runs no known commit, offers no app.
 
 **Check:** the Gradle run ends with `BUILD SUCCESSFUL`. Opened on the phone, the
 app asks for HQ's address, then shows HQ's sign-in page. Once a User signs in,
 the notification shade shows *Connected to HQ*. With the app closed, an Approval
 on one of their Leaders pops up as a notification, and tapping it opens its task.
+Settings in the app shows *App* with the app's version. After an app change is
+merged, its Release published and HQ updated, the bar shows **Update app**, and
+tapping it installs the new version.
 
 ## 3. The CLI
 
@@ -2260,6 +2319,7 @@ tests.
 | `assistant-files/` | On HQ: files the Boss sent their Secretary on the page ([ADR-0038](./docs/adr/0038-the-secretary-runs-commands-and-hands-on-files.md)), one mode-`0700` folder per file, named by its id, holding the file under the name it was sent with, mode `0600`. Each is removed 7 days after it arrived; a User keeps at most 200 MB. A Proposal hands a file to the Leader of the intern it is for when it starts or is sent. |
 | `logs/` | The services' own logs, a mode-`0700` directory of mode-`0600` files: `node`, `runtime` and `hub`, each with `.info.log` and `.debug.log` and one rotated `.1` generation, at most 1 MiB per file. Read them with `boss service-logs` ([Service logs](#service-logs)). A Leader keeps the directory in its `home`; an HQ keeps it beside its `databasePath`. |
 | `terminal-<socket-hash>/` | The terminal host's private directory, mode `0700`, beside `daemon.sock`: its tmux socket and config, the persistent Claude terminals' records, and `terminfo/`, where the Leader compiles the `xterm-boss` terminal type that Terminals are drawn with. See [Optional persistent Claude terminals](#optional-persistent-claude-terminals-linux) and [Terminals on HQ's page](#terminals-on-hqs-page-linux). |
+| `android/` | On HQ, beside its `databasePath`: the release of the Android app HQ offers its phones, `boss-0.<n>.apk`, and `android.json`, which describes it; a mode-`0700` directory of mode-`0600` files, holding only the current release ([ADR-0048](./docs/adr/0048-the-android-app-updates-itself-from-hq.md)). |
 | `updates/` | Update jobs, a mode-`0700` directory of mode-`0600` files. A Leader keeps its latest remote update in `updates/<config-hash>/` under its home; an HQ keeps its own in `updates/hub/` beside its `databasePath`. See [Update HQ from its page](#update-hq-from-its-page). |
 | `daemon.log`, `hub.log` | The service manager's stderr capture on macOS. On Linux, use `journalctl --user -u boss-leader` and `journalctl --user -u boss-hq`. |
 

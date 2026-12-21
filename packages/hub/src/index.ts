@@ -16,6 +16,7 @@ export * from './store.js';
 export * from './accounts.js';
 export * from './channels.js';
 export * from './self-update.js';
+export * from './android-app.js';
 export * from './config.js';
 export * from './feed.js';
 export * from './state.js';

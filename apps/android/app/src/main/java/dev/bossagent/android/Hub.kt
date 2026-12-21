@@ -53,7 +53,7 @@ fun probe(hub: HubAddress): Probe {
 private const val TIMEOUT_MS = 10_000
 
 /** The whole of [stream] as UTF-8, or null past 64 KiB: a health answer is a few bytes. */
-private fun readSmall(stream: InputStream): String? = stream.use {
+internal fun readSmall(stream: InputStream): String? = stream.use {
     val out = ByteArrayOutputStream()
     val buffer = ByteArray(8 * 1024)
     while (true) {
