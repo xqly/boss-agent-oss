@@ -8,7 +8,7 @@ import { COMMIT_ID } from '@boss/protocol';
 const git = promisify(execFile);
 
 /** HQ's own checkout, which its build came from. */
-function checkoutRoot(): string {
+export function checkoutRoot(): string {
   return fileURLToPath(new URL('../../../', import.meta.url));
 }
 

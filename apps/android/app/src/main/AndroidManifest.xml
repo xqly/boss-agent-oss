@@ -17,6 +17,11 @@
         android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
         tools:ignore="BatteryLife" />
 
+    <!-- The app installs the newer release HQ offers over itself, when the Boss taps Update
+         (ADR-0048); from Android 12 without the phone asking again, where it allows that. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+
     <!-- The page keeps its sign-in in the WebView's storage: keep it out of backups and transfers. -->
     <application
         android:allowBackup="false"
@@ -66,5 +71,10 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- Where the phone's installer says how an update went. -->
+        <receiver
+            android:name=".InstallReceiver"
+            android:exported="false" />
     </application>
 </manifest>

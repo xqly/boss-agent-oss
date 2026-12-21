@@ -1682,6 +1682,32 @@ export function statusIssues(info, admin = false) {
   return issues;
 }
 
+/** The steps of the Android app's own update while it runs, and why one can fail (ADR-0048). */
+const APP_UPDATE_UNDERWAY = new Set(['downloading', 'permission', 'installing']);
+const APP_UPDATE_ERRORS = new Set(['unavailable', 'network', 'checksum', 'signature', 'permission', 'install']);
+
+/**
+ * What the page shows of the Android app (ADR-0048). `app` is what the app said of itself,
+ * `{code, name, updates}`, or null in a browser and in an app too old to say; `offer` is
+ * the release HQ offers, from its health; `update` is where the app's own update is.
+ * Settings shows the app's version inside it, and elsewhere HQ's package to install; the
+ * Update button shows inside an app that updates itself while HQ offers a newer release.
+ */
+export function appUpdateView(app, offer, update) {
+  const underway = APP_UPDATE_UNDERWAY.has(update?.step);
+  const failed = !underway && update?.step === 'failed';
+  return {
+    row: app ? 'app' : offer ? 'download' : null,
+    version: (app ? app.name : offer?.name) ?? '',
+    update: underway || !!(app?.updates && offer && offer.code > app.code),
+    underway,
+    /** The Update button's word: `web.appUpdate.<label>`. */
+    label: underway ? update.step : failed ? 'retry' : 'update',
+    /** Why the last update failed: `web.appUpdate.errors.<error>`. */
+    error: failed ? (APP_UPDATE_ERRORS.has(update.reason) ? update.reason : 'install') : null,
+  };
+}
+
 /** In this tab, the version a reload was last made for: one that brought this page back is not tried again. */
 const PAGE_RELOAD_KEY = 'boss.hub.pageReload';
 

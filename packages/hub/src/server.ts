@@ -25,6 +25,7 @@ import type { ModelClient } from '@boss/assistant';
 import type { HubServerConfig } from './config.js';
 import type { ChannelSetup } from './channels.js';
 import type { HubSelfUpdate } from './self-update.js';
+import type { AndroidOffer } from './android-app.js';
 import { HubMetrics } from './hub-metrics.js';
 import { LeaderFollow } from './leader-follow.js';
 import { EventFeed } from './feed.js';
@@ -92,6 +93,8 @@ export interface HubServerOptions {
   selfUpdate?: HubSelfUpdate;
   /** Test seam: the Assistant's model, instead of DeepSeek. */
   assistantClient?: ModelClient;
+  /** The release of the Android app HQ offers its phones (ADR-0048), installed by the composer. */
+  android?: AndroidOffer;
 }
 
 
@@ -244,6 +247,7 @@ export class HubServer {
     this.knowledge.start();
     this.metrics.start();
     this.follow.start();
+    this.options.android?.start();
     this.clientPing = setInterval(() => this.pingClients(), this.options.pingIntervalMs ?? 30_000);
     this.clientPing.unref();
     const shownHost = address.family === 'IPv6' ? `[${address.address}]` : address.address;
@@ -260,6 +264,7 @@ export class HubServer {
     this.knowledge.stop();
     this.metrics.stop();
     this.follow.stop();
+    this.options.android?.stop();
     const nodesClosed = this.registry.close();
     for (const client of this.clients) client.socket.close(1001, 'hub shutting down');
     this.pushStreams.close();
@@ -370,6 +375,7 @@ export class HubServer {
       assistant: this.assistant,
       knowledge: this.knowledge,
       pushStreams: this.pushStreams,
+      ...(this.options.android ? { android: this.options.android } : {}),
       call: (accountId, call) => this.call(accountId, call),
       watchCards: () => this.cardWatcher.poke(),
       assistantFiles: this.files,

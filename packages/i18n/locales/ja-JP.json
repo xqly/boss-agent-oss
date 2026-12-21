@@ -311,7 +311,10 @@
       "sendKeyEnter": "Enter",
       "sendKeyCtrl": "Ctrl+Enter",
       "sendKeyCommand": "⌘+Enter",
-      "autoUpdate": "本部の更新後にリーダーを自動更新"
+      "autoUpdate": "本部の更新後にリーダーを自動更新",
+      "app": "アプリ",
+      "androidApp": "Android アプリ",
+      "download": "ダウンロード"
     },
     "topbar": {
       "connecting": "接続中…",
@@ -1305,6 +1308,21 @@
         "other": "続けてリーダー {count} 台を自動更新します。"
       }
     },
+    "appUpdate": {
+      "update": "アプリを更新",
+      "downloading": "ダウンロード中 {percent}%",
+      "permission": "インストールの許可を待っています",
+      "installing": "インストール中",
+      "retry": "更新を再試行",
+      "errors": {
+        "unavailable": "本部には新しいアプリがまだありません。しばらくしてから再試行してください。",
+        "network": "ダウンロードに失敗しました。接続を確認してから再試行してください。",
+        "checksum": "ダウンロードしたパッケージが壊れています。再試行してください。",
+        "signature": "パッケージの署名がこのアプリと異なります。アプリをアンインストールし、ブラウザーからインストールしてください。",
+        "permission": "このアプリには更新をインストールする権限がありません。スマートフォンの設定で許可してから再試行してください。",
+        "install": "更新はインストールされませんでした。再試行してください。"
+      }
+    },
     "background": {
       "active": "バックグラウンド：{tasks} 件 · 予定：{scheduled} 件",
       "unknown": "バックグラウンドの状態は未確認"
@@ -1907,6 +1925,7 @@
   },
   "app": {
     "name": "Boss Agent",
+    "nameDebug": "Boss Agent デバッグ版",
     "address": {
       "label": "本部のアドレス",
       "placeholder": "https://hub.example.com",

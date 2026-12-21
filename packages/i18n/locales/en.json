@@ -315,7 +315,10 @@
       "sendKeyEnter": "Enter",
       "sendKeyCtrl": "Ctrl+Enter",
       "sendKeyCommand": "⌘+Enter",
-      "autoUpdate": "Update Leaders after HQ updates"
+      "autoUpdate": "Update Leaders after HQ updates",
+      "app": "App",
+      "androidApp": "Android app",
+      "download": "Download"
     },
     "topbar": {
       "connecting": "connecting…",
@@ -1317,6 +1320,21 @@
         "other": "Then updates {count} Leaders automatically."
       }
     },
+    "appUpdate": {
+      "update": "Update app",
+      "downloading": "Downloading {percent}%",
+      "permission": "Waiting for install permission",
+      "installing": "Installing",
+      "retry": "Retry update",
+      "errors": {
+        "unavailable": "HQ offers no newer app now. Retry later.",
+        "network": "The download failed. Check your connection, then retry.",
+        "checksum": "The downloaded package was damaged. Retry.",
+        "signature": "The package is signed differently from this app. Uninstall it, then install from a browser.",
+        "permission": "The app may not install updates. Allow it in the phone's settings, then retry.",
+        "install": "The update was not installed. Retry."
+      }
+    },
     "background": {
       "active": "Background: {tasks} tasks · {scheduled} scheduled",
       "unknown": "Background status unconfirmed"
@@ -1919,6 +1937,7 @@
   },
   "app": {
     "name": "Boss Agent",
+    "nameDebug": "Boss Agent Debug",
     "address": {
       "label": "HQ address",
       "placeholder": "https://hub.example.com",

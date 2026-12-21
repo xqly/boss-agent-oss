@@ -28,6 +28,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.net.toUri
+import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONException
@@ -37,7 +38,8 @@ import org.json.JSONObject
  * The Hub's own page, full screen. The page signs in, keeps its token and talks to the
  * Client API itself; the app only frames it, and sends every other site to the browser.
  * The page hands the app its sign-in, for the app's own connection to HQ's pushes
- * (ADR-0046); a tapped push opens its task here.
+ * (ADR-0046); a tapped push opens its task here. The page's Update button has the app
+ * install the newer release HQ offers over itself (ADR-0048).
  */
 class MainActivity : ComponentActivity() {
     private lateinit var hub: HubAddress
@@ -45,6 +47,26 @@ class MainActivity : ComponentActivity() {
     private lateinit var unreachable: View
     private var web: WebView? = null
     private var pendingFiles: ValueCallback<Array<Uri>>? = null
+
+    /** Where the page that last spoke to the app hears back from it. */
+    private var page: JavaScriptReplyProxy? = null
+
+    /** Between onResume and onPause: the lifecycle only says RESUMED once onResume has returned. */
+    private var inFront = false
+
+    private val update = object : AppUpdate.Watcher {
+        override fun updated(state: AppUpdate.State) = tellPage(state.message())
+
+        override fun show(intent: Intent): Boolean {
+            if (!inFront) return false
+            try {
+                startActivity(intent)
+            } catch (_: ActivityNotFoundException) {
+                AppUpdate.unshowable()
+            }
+            return true
+        }
+    }
 
     /** Back steps through the page's own history first, and leaves the app once there is none. */
     private val back = object : OnBackPressedCallback(false) {
@@ -74,6 +96,8 @@ class MainActivity : ComponentActivity() {
             return
         }
         hub = saved
+        AppUpdate.clean(this)
+        AppUpdate.attach(update)
         setContentView(R.layout.activity_main)
         fitSystemBars(findViewById(R.id.root))
         frame = findViewById(R.id.page)
@@ -108,14 +132,19 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         web?.onResume()
+        inFront = true
+        AppUpdate.resumed(this)
     }
 
     override fun onPause() {
+        inFront = false
         web?.onPause()
         super.onPause()
     }
 
     override fun onDestroy() {
+        AppUpdate.detach(update)
+        page = null
         pendingFiles?.onReceiveValue(null)
         pendingFiles = null
         web?.let {
@@ -141,10 +170,10 @@ class MainActivity : ComponentActivity() {
         keepKeyboardOut(view)
         view.webViewClient = PageClient()
         view.webChromeClient = Chrome()
-        // Only HQ's own page, in its top frame, can hand over a sign-in.
+        // Only HQ's own page, in its top frame, can hand over a sign-in or ask for an update.
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-            WebViewCompat.addWebMessageListener(view, "bossApp", setOf(hub.origin)) { _, message, sourceOrigin, isMainFrame, _ ->
-                if (isMainFrame && hub.owns(sourceOrigin.toString())) fromPage(message.data)
+            WebViewCompat.addWebMessageListener(view, "bossApp", setOf(hub.origin)) { _, message, sourceOrigin, isMainFrame, reply ->
+                if (isMainFrame && hub.owns(sourceOrigin.toString())) fromPage(message.data, reply)
             }
         }
         // The page downloads a file through a blob: address, which only the page itself can read.
@@ -165,14 +194,26 @@ class MainActivity : ComponentActivity() {
         return "#task=${Uri.encode(node)}/${Uri.encode(session)}"
     }
 
-    /** The page says who is signed in: `{"t":"signin","token":…}` or `{"t":"signout"}`. */
-    private fun fromPage(message: String?) {
+    /**
+     * The page says who is signed in, `{"t":"signin","token":…}` or `{"t":"signout"}`; asks
+     * which release the app is, `{"t":"app"}`; or has it update itself, `{"t":"update"}`.
+     */
+    private fun fromPage(message: String?, reply: JavaScriptReplyProxy) {
         val said = try {
             JSONObject(message ?: return)
         } catch (_: JSONException) {
             return
         }
         when (said.optString("t")) {
+            "app" -> {
+                page = reply
+                tellPage(AppUpdate.describe(this))
+                tellPage(AppUpdate.state.message())
+            }
+            "update" -> {
+                page = reply
+                AppUpdate.start(this, hub)
+            }
             "signin" -> {
                 val token = said.optString("token")
                 if (token.isEmpty()) return
@@ -183,6 +224,14 @@ class MainActivity : ComponentActivity() {
                 PushService.stop(this)
                 Notices.clear(this)
             }
+        }
+    }
+
+    private fun tellPage(message: String) {
+        try {
+            page?.postMessage(message)
+        } catch (_: IllegalStateException) {
+            // That page has gone; the next one asks again.
         }
     }
 

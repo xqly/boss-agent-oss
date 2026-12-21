@@ -77,6 +77,8 @@ export interface StartHubOptions {
   assistantClient?: import('@boss/assistant').ModelClient;
   /** Where files sent to the Secretary are kept; a fresh folder under TMPDIR when a model is scripted. */
   assistantFilesDir?: string;
+  /** The Android app HQ offers; none by default. */
+  android?: import('./android-app.js').AndroidOffer;
 }
 
 export async function startHub(options: StartHubOptions = {}): Promise<TestHub> {
@@ -109,6 +111,7 @@ export async function startHub(options: StartHubOptions = {}): Promise<TestHub> 
     ...(options.shellAttachTimeoutMs !== undefined ? { shellAttachTimeoutMs: options.shellAttachTimeoutMs } : {}),
     ...(options.shellBacklogBytes !== undefined ? { shellBacklogBytes: options.shellBacklogBytes } : {}),
     ...(options.assistantClient ? { assistantClient: options.assistantClient } : {}),
+    ...(options.android ? { android: options.android } : {}),
     ...(options.assistantFilesDir || options.assistantClient ? { assistantFilesDir: options.assistantFilesDir ?? mkdtempSync(join(tmpdir(), 'boss-secretary-files-')) } : {}),
   });
   const { port } = await server.start();

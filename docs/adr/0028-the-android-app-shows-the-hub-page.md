@@ -61,3 +61,7 @@ exemption from the phone's background limits.
 *2026-12-19:* the app has no reload of its own, so its page could stay days behind the
 browser's. An open page now moves to the one HQ serves by itself
 ([ADR-0047](./0047-an-open-page-follows-the-files-hq-serves.md)).
+
+*2026-12-20:* the app's own parts change only with a new package. Releases are now signed
+with one key, published by CI and offered by HQ, and the app installs them itself
+([ADR-0048](./0048-the-android-app-updates-itself-from-hq.md)).

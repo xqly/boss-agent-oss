@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
+  AndroidApp,
   DEFAULT_HUB_PORT,
   HubConfigError,
   HubServer,
@@ -137,8 +138,10 @@ export async function runHubStart(options: HubStartOptions = {}): Promise<void> 
     nodeUpdating: () => store.activeNodeUpdates().length > 0,
     localNode: (tokenHash, source) => server.registry.localDeployment(tokenHash, source),
   });
+  // Beside the database too: the release of the Android app HQ offers its phones (ADR-0048).
+  const android = new AndroidApp({ dir: join(dirname(config.databasePath), 'android'), build: buildInfo, logger });
   const server: HubServer = new HubServer({
-    config, store, logger, version: BOSS_VERSION, build: buildInfo, channels, logDirectory, selfUpdate,
+    config, store, logger, version: BOSS_VERSION, build: buildInfo, channels, logDirectory, selfUpdate, android,
     assistantFilesDir: join(dirname(config.databasePath), 'assistant-files'),
   });
   const stop = async () => {

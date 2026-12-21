@@ -14,8 +14,36 @@ android {
         // Not 37 yet: targeting Android 17 needs the local-network permission for a Hub on
         // the LAN, and stops the page's sounds while the app is in the background.
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        // CI passes the number of commits on main, so each build HQ offers is newer than the
+        // one before it (ADR-0048). A build made elsewhere is 1, older than any of them.
+        versionCode = providers.gradleProperty("boss.versionCode").map(String::toInt).getOrElse(1)
+        versionName = "0.$versionCode"
+    }
+
+    // One key for every release build is what lets each install over the last. It is the
+    // repository's Actions secret; without it, as in a fork, a release build stays unsigned.
+    val releaseKeystore = providers.environmentVariable("ANDROID_RELEASE_KEYSTORE_FILE").orNull
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storeType = "pkcs12"
+                storePassword = providers.environmentVariable("ANDROID_RELEASE_PASSWORD").get()
+                keyAlias = "boss"
+                keyPassword = storePassword
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            // Beside the release app rather than in its place: a debug build is signed with the
+            // key of the computer that built it, so it could not install over the release app.
+            applicationIdSuffix = ".debug"
+        }
+        release {
+            signingConfig = signingConfigs.findByName("release")
+        }
     }
 
     compileOptions {

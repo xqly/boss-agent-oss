@@ -62,6 +62,7 @@ function page(language = 'en') {
     loadHistory: async () => {},
     loadOverview: async () => {},
     loadChannels: async () => {},
+    noteHealth: () => {},
     todos: { load: async () => {}, schedule: () => {} },
     notifications: { load: async () => {} },
     connect: () => {},

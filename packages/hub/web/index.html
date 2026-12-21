@@ -84,6 +84,8 @@
           <button id="waiting-open" type="button" class="ghost waiting-open"><span class="icon" data-icon="inbox"></span><span class="waiting-open-label" data-i18n="web.waiting.title">Awaiting your call</span><span id="waiting-global-count" class="count" aria-hidden="true"></span><span id="waiting-global-label" class="visually-hidden"></span></button>
           <button id="sound-resume" type="button" class="ghost sound-resume" hidden><span class="icon" data-icon="volume-2"></span><span class="toolbar-action-label" data-i18n="web.sound.resume">Restore sound</span></button>
           <button id="hub-reload" type="button" class="ghost hub-reload" hidden><span class="icon" data-icon="refresh-cw"></span><span class="toolbar-action-label" data-i18n="web.hubUpdate.reload">Reload for the new version</span></button>
+          <!-- Inside the Android app only, when HQ offers a newer release of it (ADR-0048): opens Settings, where it updates. -->
+          <button id="app-update-open" type="button" class="ghost app-update-open" hidden><span class="icon" data-icon="download"></span><span class="toolbar-action-label" data-i18n="web.appUpdate.update">Update app</span></button>
           <button id="account-menu-open" type="button" class="ghost icon-button account-menu-open" popovertarget="account-menu" data-i18n-aria-label="web.account.title" aria-label="Your account"><span class="icon" data-icon="user"></span></button>
           <!-- A menu from the account button; inline only where the browser has no popovers. -->
           <div id="account-menu" class="account-menu" popover>
@@ -410,7 +412,9 @@
             </div>
             <label class="setting send-key-setting"><span data-i18n="web.settings.sendKey">Send key</span> <select id="send-key"></select></label>
             <label class="setting"><span data-i18n="web.settings.autoUpdate">Update Leaders after HQ updates</span> <input id="auto-update" type="checkbox" disabled></label>
+            <div class="setting app-setting" hidden><span class="app-setting-name" data-i18n="web.settings.app">App</span> <span class="app-setting-value"><span class="app-setting-version version"></span> <button type="button" class="ghost app-setting-update" hidden data-i18n="web.appUpdate.update">Update app</button> <a class="app-setting-download" href="/api/v1/android/app.apk" download hidden data-i18n="web.settings.download">Download</a></span></div>
           </div>
+          <p class="result app-setting-result" role="status"></p>
         </section>
 
         <!-- How to use the chat app once a channel is connected. Its words are catalog keys, set out by renderHelp. -->
@@ -599,6 +603,7 @@
         <span class="pill" data-i18n="web.admin.badge">Admin</span>
         <span class="spacer"></span>
         <span id="admin-version" class="version"></span>
+        <button id="admin-app-update-open" type="button" class="ghost app-update-open" hidden><span class="icon" data-icon="download"></span><span data-i18n="web.appUpdate.update">Update app</span></button>
         <button id="admin-sign-out" type="button" class="ghost"><span class="icon" data-icon="log-out"></span><span data-i18n="web.topbar.signOut">Sign out</span></button>
       </header>
       <main class="content">
@@ -615,7 +620,9 @@
           <div class="settings">
             <label class="setting"><span data-i18n="web.language">Language</span> <select id="admin-language"></select></label>
             <label class="setting send-key-setting"><span data-i18n="web.settings.sendKey">Send key</span> <select id="admin-send-key"></select></label>
+            <div class="setting app-setting" hidden><span class="app-setting-name" data-i18n="web.settings.app">App</span> <span class="app-setting-value"><span class="app-setting-version version"></span> <button type="button" class="ghost app-setting-update" hidden data-i18n="web.appUpdate.update">Update app</button> <a class="app-setting-download" href="/api/v1/android/app.apk" download hidden data-i18n="web.settings.download">Download</a></span></div>
           </div>
+          <p class="result app-setting-result" role="status"></p>
         </section>
         <section id="admin-assistant" class="view assistant" aria-labelledby="admin-assistant-title" hidden>
           <div class="view-head">

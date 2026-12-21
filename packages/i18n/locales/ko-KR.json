@@ -311,7 +311,10 @@
       "sendKeyEnter": "Enter",
       "sendKeyCtrl": "Ctrl+Enter",
       "sendKeyCommand": "⌘+Enter",
-      "autoUpdate": "본부 업데이트 후 리더 자동 업데이트"
+      "autoUpdate": "본부 업데이트 후 리더 자동 업데이트",
+      "app": "앱",
+      "androidApp": "Android 앱",
+      "download": "다운로드"
     },
     "topbar": {
       "connecting": "연결 중…",
@@ -1305,6 +1308,21 @@
         "other": "이어서 리더 {count}대를 자동 업데이트합니다."
       }
     },
+    "appUpdate": {
+      "update": "앱 업데이트",
+      "downloading": "다운로드 중 {percent}%",
+      "permission": "설치 허용 대기 중",
+      "installing": "설치 중",
+      "retry": "업데이트 다시 시도",
+      "errors": {
+        "unavailable": "본부에 아직 새 앱이 없습니다. 잠시 후 다시 시도하세요.",
+        "network": "다운로드에 실패했습니다. 연결을 확인한 뒤 다시 시도하세요.",
+        "checksum": "다운로드한 패키지가 손상되었습니다. 다시 시도하세요.",
+        "signature": "패키지 서명이 이 앱과 다릅니다. 앱을 삭제한 뒤 브라우저에서 설치하세요.",
+        "permission": "이 앱에는 업데이트를 설치할 권한이 없습니다. 휴대폰 설정에서 허용한 뒤 다시 시도하세요.",
+        "install": "업데이트가 설치되지 않았습니다. 다시 시도하세요."
+      }
+    },
     "background": {
       "active": "백그라운드: 작업 {tasks}개 · 예약 {scheduled}개",
       "unknown": "백그라운드 상태 확인 필요"
@@ -1907,6 +1925,7 @@
   },
   "app": {
     "name": "Boss Agent",
+    "nameDebug": "Boss Agent 디버그",
     "address": {
       "label": "본부 주소",
       "placeholder": "https://hub.example.com",

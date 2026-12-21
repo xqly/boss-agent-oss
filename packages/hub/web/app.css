@@ -795,6 +795,8 @@ fieldset > p { margin-bottom: 4px; }
 .setting > .sound-toggle, .setting > input[type=checkbox] { justify-self: start; }
 /* A phone's keyboard always starts a line with Enter, so there is no send key to choose there. */
 @media (hover: none) and (pointer: coarse) { .send-key-setting { display: none; } }
+/* The Android app (ADR-0048): its version, and its Update button or, in a browser, its package. */
+.app-setting-value { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 
 /* ── New task ───────────────────────────────────────────────────────────── */
 
@@ -1431,7 +1433,7 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
 /* ── A bar narrower than its controls: the account controls become a menu ── */
 
 @media (max-width: 1279px) {
-  .sound-resume, .hub-reload { width: var(--control-size); min-width: var(--control-size); height: var(--control-size); padding: 0; }
+  .sound-resume, .hub-reload, .app-update-open { width: var(--control-size); min-width: var(--control-size); height: var(--control-size); padding: 0; }
   .toolbar-action-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 
@@ -1474,7 +1476,7 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
   #link-status { width: 28px; height: 28px; justify-content: center; gap: 0; padding: 0; font-size: 0; }
   .waiting-open { padding: 0 8px; }
   .waiting-open .waiting-open-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .sound-resume, .hub-reload { padding: 0 8px; }
+  .sound-resume, .hub-reload, .app-update-open { padding: 0 8px; }
   .sidebar { position: fixed; z-index: 30; inset: 0 auto 0 0; width: min(85vw, 280px); height: 100dvh; box-shadow: var(--shadow-md); }
   .navigation-backdrop { display: block; position: fixed; z-index: 20; inset: 0; background: rgb(0 0 0 / .5); }
   body.navigation-open { overflow: hidden; }

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The release app's shortcut, for the debug build's own package (ADR-0048): a shortcut may only open its own app. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:shortcutId="address"
+        android:shortcutLongLabel="@string/app_address_change"
+        android:shortcutShortLabel="@string/app_address_label">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="dev.bossagent.android.AddressActivity"
+            android:targetPackage="dev.bossagent.android.debug" />
+    </shortcut>
+</shortcuts>
