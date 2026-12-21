@@ -86,6 +86,32 @@ the persistent terminal's delivery check and the box check behind a second Enter
 read both sides without spacing, controls or invisible characters, in NFC; see
 [the research note](../research/claude-code-control-surfaces.md#17-what-claude-does-to-a-pasted-message-21321-).
 
+As of 2026-12-21, a message's Enter goes only to a box that shows the message, and owned
+terminals turn off Claude Code's `/auto-mode-setup`. Once auto mode has blocked five
+actions on a machine, Claude Code asks "Teach auto mode about your environment?" at the
+end of each Turn. The question stands over the message box with Yes chosen, and it takes
+no paste. A process kept for its background work met the next message with it: the
+message's Enter answered Yes, a setup wizard took the screen, and no input hook ran. The
+adapter then stopped the agent as unconfirmed, ending its background work, and the
+Operator was asked to send the message again. This happened five times on one machine
+before it was found.
+
+The inline settings now carry `skillOverrides: {"auto-mode-setup": "off"}`, which turns the
+question off with its command; Claude Code merges it into the user's own entries. After a
+paste, the adapter waits up to three seconds for the box to show the message before its
+Enter. If the box does not show it, or the screen no longer shows the box, something else
+holds the keys. No Enter goes, the agent is stopped as `input_not_taken`, and the Daemon
+hands the message to a fresh agent once, as for a message Claude never took. A screen
+that has never shown a box gets its Enter as before. A persistent terminal's remote
+message waits the same way; there, a withheld Enter leaves the delivery uncertain, which
+asks the Operator to go to the terminal, as an unconfirmed delivery always has.
+
+That evidence of a message never taken now leaves out what Claude writes after the
+adapter's own stop, such as the notification it queues for each background task the stop
+kills. It also leaves out a history entry that is a slash command when the message is
+not one. Either had kept every such message from being delivered again; see
+[the research note](../research/claude-code-control-surfaces.md#19-a-question-at-the-end-of-a-turn-21321-).
+
 A Stop callback proposes completion; another Operator hook may continue work.
 The adapter waits for the native transcript's aggregate Stop outcome, reading
 only bounded new bytes. Feedback keeps the same Turn active. An unfamiliar or
@@ -172,8 +198,10 @@ Hooks installed for Terminal-origin Sessions keep the default.
   confirmations, remain manual; readiness and input confirmation have bounded
   waits. Native gateway or sandbox setup dialogs may also occur before a
   permission hook; the current chat cannot answer them, and the adapter never
-  accepts them. The exact Auto opt-in exception is defined by ADR-0022. A message
-  Claude's transcript shows queued is the one input wait with no deadline.
+  accepts them. The exact Auto opt-in exception is defined by ADR-0022. No Enter
+  goes while a dialog holds the keys after startup either; the one such question
+  known, Claude's offer to set up auto mode, is turned off in the inline settings. A
+  message Claude's transcript shows queued is the one input wait with no deadline.
 - Stop sends the native interrupt key but requires a hook or a new transcript
   interruption marker as completion evidence, or, before the first reply, the
   message back in Claude's box. An unconfirmed interrupt ends the process and

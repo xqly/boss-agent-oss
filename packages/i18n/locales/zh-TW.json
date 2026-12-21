@@ -152,6 +152,7 @@
       "input_unconfirmed": "訊息未獲確認",
       "deferred_input_unconfirmed": "排隊的訊息未獲確認",
       "input_hook_blocked": "訊息未獲確認",
+      "input_not_taken": "訊息沒能進入輸入框",
       "interrupt_unconfirmed": "叫停未獲確認",
       "settlement_unconfirmed": "本輪結束未獲確認",
       "request_unconfirmed": "請求已無法回覆",

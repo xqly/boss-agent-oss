@@ -92,6 +92,17 @@ export function serialiseInlineSettings(spec: InlineSettingsSpec): string {
  */
 export const CLAUDE_PTY_REQUEST_TIMEOUT_S = 7 * 24 * 60 * 60;
 
+/**
+ * What an owned terminal turns off of Claude Code's own: `/auto-mode-setup`, and with it
+ * the offer to run it. Once auto mode has blocked five actions on a machine, Claude Code
+ * (2.1.246 to 2.1.322 at least) asks "Teach auto mode about your environment?" at the end
+ * of each Turn. The question stands over the message box with Yes chosen, so the
+ * next message's Enter answered it and started a setup wizard nobody at the phone can
+ * see; the message itself was lost. User settings keep their own entries: Claude Code
+ * merges this into them (docs/research/claude-code-control-surfaces.md §19).
+ */
+export const CLAUDE_PTY_SKILL_OVERRIDES: Readonly<Record<string, 'off'>> = { 'auto-mode-setup': 'off' };
+
 /** Interactive Sessions report semantic progress; raw terminal output stays local. */
 export function serialisePtySettings(spec: InlineSettingsSpec): string {
   const settings = buildInlineSettings(spec);
@@ -102,5 +113,5 @@ export function serialisePtySettings(spec: InlineSettingsSpec): string {
     const waits = name === 'PermissionRequest' || name === 'Elicitation';
     hooks[name] = [{ ...(name === 'PermissionRequest' || name === 'PreToolUse' ? { matcher: '*' } : {}), hooks: [{ type: 'command', command, ...(waits ? { timeout: CLAUDE_PTY_REQUEST_TIMEOUT_S } : {}) }] }];
   }
-  return JSON.stringify({ ...settings, hooks });
+  return JSON.stringify({ ...settings, skillOverrides: CLAUDE_PTY_SKILL_OVERRIDES, hooks });
 }

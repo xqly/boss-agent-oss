@@ -83,4 +83,22 @@ describe('persistent terminal input', () => {
     assert.equal(stored.deliveries[0]!.phase, 'accepted');
     assert.equal(stored.input.attention, false);
   });
+
+  // Claude Code stands a question over its box at the end of a Turn, with Yes chosen, and
+  // the question takes no paste. The Enter of a message sent from the phone answered it.
+  it('presses no Enter for a remote message the box does not show', async (t) => {
+    const { terminals, row, nativeId } = host();
+    terminals.store.write({ ...row, nativeId, pane: '%1', server: 'fixture', input: { ...row.input, owner: 'remote' } });
+    t.mock.method(terminals, 'live', () => true);
+    const rule = '─'.repeat(40);
+    const question = `${rule}\n  Teach auto mode about your environment?\n  ❯ 1. Yes\n    2. Not now\n  Enter to confirm · Esc to cancel\n${rule}\n❯ \n${rule}\n`;
+    const keys: string[][] = [];
+    t.mock.method(terminals, 'command', (args: string[]) => {
+      if (args[0] === 'send-keys') keys.push(args);
+      return args[0] === 'capture-pane' ? question : '';
+    });
+    assert.equal(await terminals.submit(nativeId, 'how is it going?', 'c1'), true);
+    assert.deepEqual(keys, []);
+    assert.equal(terminals.delivery(nativeId, 'c1'), 'dispatching');
+  });
 });

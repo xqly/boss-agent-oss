@@ -929,10 +929,12 @@ agent`, `signalling terminal agent` and `terminal agent exited` preserve the rea
 signal and exit result; the stop record names the transcript and input byte offset.
 `terminal input not confirmed` records what Claude's screen showed at the deadline:
 whether the message box was absent, empty, held the message or held other text,
-and whether Enter was sent and sent again. `pressing Enter again` marks the
-second Enter, `terminal input never arrived` the evidence for delivering again,
-and `delivering an unconfirmed message again` the new attempt. Diagnostics stay
-out of the conversation and contain no prompt text.
+and whether Enter was sent and sent again. `terminal input not taken` records the
+same when a paste never showed in a box the screen had shown before, as when a
+dialog held the keys: no Enter was sent, and the stop reason is `input_not_taken`.
+`pressing Enter again` marks the second Enter, `terminal input never arrived` the
+evidence for delivering again, and `delivering an unconfirmed message again` the
+new attempt. Diagnostics stay out of the conversation and contain no prompt text.
 
 The hook's local `hook-audit.log` records `report_completed` for each lifecycle
 exchange, with its actual `outcome`, native session/turn IDs, hook executable path,

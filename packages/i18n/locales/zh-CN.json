@@ -152,6 +152,7 @@
       "input_unconfirmed": "消息未得到确认",
       "deferred_input_unconfirmed": "排队的消息未得到确认",
       "input_hook_blocked": "消息未得到确认",
+      "input_not_taken": "消息没能进入输入框",
       "interrupt_unconfirmed": "叫停未得到确认",
       "settlement_unconfirmed": "本轮结束未得到确认",
       "request_unconfirmed": "请求已无法答复",

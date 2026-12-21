@@ -199,13 +199,15 @@ export async function readClaudeStopOutcome(path: string, since: number): Promis
   } catch { return null; }
 }
 
-async function readNewLines(path: string, since: number): Promise<string[]> {
+/** The lines written from `since` on, and before `until` when that is given. */
+async function readNewLines(path: string, since: number, until = Number.POSITIVE_INFINITY): Promise<string[]> {
   const handle = await open(path, 'r');
   try {
     const { size } = await handle.stat();
-    const start = Math.max(0, since, size - TAIL_BYTES);
-    if (start >= size) return [];
-    const buffer = Buffer.alloc(size - start);
+    const end = Math.min(size, until);
+    const start = Math.max(0, since, end - TAIL_BYTES);
+    if (start >= end) return [];
+    const buffer = Buffer.alloc(end - start);
     await handle.read(buffer, 0, buffer.length, start);
     const lines = buffer.toString('utf8').split('\n');
     if (start > since) lines.shift();
@@ -242,12 +244,16 @@ const INPUT_ENTRY_TYPES = new Set(['user', 'assistant', 'system', 'attachment', 
  * Whether anything shows Claude taking input since `since`: a user, assistant, system or
  * attachment entry, a model request or a queued message. Bookkeeping such as `mode` is
  * not. Null when the transcript cannot be read; a transcript not yet written is empty.
+ *
+ * `until` leaves out what came after it. What Claude writes once it is told to stop is
+ * not input: as it ends, it queues a notification for each background task the stop
+ * killed, and that entry hid every message it never took from being delivered again.
  */
-export async function readClaudeInputArrived(path: string, since: number): Promise<boolean | null> {
+export async function readClaudeInputArrived(path: string, since: number, until?: number): Promise<boolean | null> {
   try {
     return await withTimeout((async () => {
       let lines: string[];
-      try { lines = await readNewLines(path, since); }
+      try { lines = await readNewLines(path, since, until); }
       catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error; }
       for (const line of lines) {
         let entry: unknown;
@@ -309,10 +315,13 @@ const HISTORY_TAIL_BYTES = 1024 * 1024;
 
 /**
  * Whether Claude Code's prompt history (`history.jsonl`, written as a message is
- * submitted) holds an entry for this conversation from `since` on. Null when it cannot
- * be read; a history not yet written is empty.
+ * submitted) holds an entry for this conversation from `since` on that can be this
+ * message. Claude records a command it was made to run as the command: a dialog's Yes
+ * that starts one is recorded so, and a slash command is never a message that does not
+ * start with one. Null when it cannot be read; a history not yet written is empty.
  */
-export async function readClaudeHistorySince(path: string, sessionId: string, since: number): Promise<boolean | null> {
+export async function readClaudeHistorySince(path: string, sessionId: string, since: number, message?: string): Promise<boolean | null> {
+  const command = (display: unknown) => typeof display === 'string' && display.startsWith('/');
   try {
     return await withTimeout((async () => {
       let lines: string[];
@@ -322,7 +331,9 @@ export async function readClaudeHistorySince(path: string, sessionId: string, si
         let entry: unknown;
         try { entry = JSON.parse(line); } catch { continue; }
         // A second's slack for a clock read on each side of the paste.
-        if (isRecord(entry) && entry.sessionId === sessionId && typeof entry.timestamp === 'number' && entry.timestamp >= since - 1000) return true;
+        if (!isRecord(entry) || entry.sessionId !== sessionId || typeof entry.timestamp !== 'number' || entry.timestamp < since - 1000) continue;
+        if (message !== undefined && command(entry.display) && !command(message.trimStart())) continue;
+        return true;
       }
       return false;
     })(), READ_TIMEOUT_MS);

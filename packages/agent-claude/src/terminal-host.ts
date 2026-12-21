@@ -1,5 +1,5 @@
 import { claudePromptSupported } from './skills.js';
-import { sameMessage } from './message-box.js';
+import { boxShows, messageBoxText, sameMessage } from './message-box.js';
 import { NAMES, type AgentSkill, type Names } from '@boss/protocol';
 import { claudeBackground, claudeLaunch } from '@boss/hook';
 import { backgroundGone, keepBackgroundDetails, normalizeSessionState, recordBackgroundLaunch, retainsBackground, withBackgroundLaunches, type BackgroundLaunches, type SessionBackground, type SessionState } from '@boss/protocol';
@@ -149,6 +149,9 @@ export class TerminalStore {
   }
 
 }
+
+/** How long a remote message's paste may take to show in Claude's box before its Enter is withheld. */
+const BOX_WAIT_MS = 3_000;
 
 /** Screen recognition is only an input interlock, never the conversation transcript. */
 export function emptyClaudePrompt(screen: string): boolean {
@@ -360,6 +363,12 @@ export class ClaudeTerminalHost implements TerminalSessionController {
     }).then(async (written) => {
       if (written && fresh && this.delivery(id, commandId) === 'dispatching') {
         await delay(100);
+        for (const end = Date.now() + BOX_WAIT_MS; ; await delay(100)) {
+          const row = this.store.read(known.id);
+          if (!row || !this.live(row) || this.boxTook(row, normalized)) break;
+          // Something else took the paste: no Enter, and the delivery turns uncertain.
+          if (Date.now() >= end) return written;
+        }
         await this.store.locked(known.id, (row) => {
           if (row.input.owner !== 'remote' || !this.live(row)) return;
           const delivery = row.deliveries.find((d) => d.id === commandId);
@@ -368,6 +377,19 @@ export class ClaudeTerminalHost implements TerminalSessionController {
       }
       return written;
     });
+  }
+  /**
+   * Whether the Enter for a message just pasted may go: Claude's box shows it, or the
+   * screen shows no box this code can read, which gets its Enter as before. A box that
+   * stands without the message means something else took the paste, such as the question
+   * Claude Code stands over its box at the end of a Turn with Yes chosen; an Enter would
+   * answer that for the Operator (ADR-0019).
+   */
+  private boxTook(row: TerminalBinding, message: string): boolean {
+    let screen: string;
+    try { screen = this.command(['capture-pane', '-p', '-t', row.pane!]); } catch { return true; }
+    const box = messageBoxText(screen.split('\n'));
+    return box === null || boxShows(box, message);
   }
   async interrupt(id: string): Promise<boolean> {
     await this.refresh(id);

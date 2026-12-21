@@ -23,7 +23,7 @@ import { CLAUDE_HOOK_PARK_CAP_MS, stableKey } from './adapter.js';
 import { autoModeKey } from './auto-mode.js';
 import { CLAUDE_PTY_REQUEST_TIMEOUT_S, serialisePtySettings } from './settings.js';
 import { readClaudeHistorySince, readClaudeInputArrived, readClaudeInputBlocked, readClaudeQueuedInputs, readClaudeStopOutcome, readClaudeTranscriptInterrupted, readClaudeTranscriptModel, readClaudeTranscriptTitle, readClaudeTurnReplied } from './transcript.js';
-import { boxHoldsMessage, messageBoxText, pictureMarks, sameMessage, screenLines } from './message-box.js';
+import { boxHoldsMessage, boxShows, messageBoxText, pictureMarks, sameMessage, screenLines } from './message-box.js';
 import { claudeTitleUsable, requestClaudeTitle, type ClaudeTitler } from './title.js';
 import { workspaceTrustKey } from './workspace-trust.js';
 import { claudeConfigDirOf } from './native-sessions.js';
@@ -54,6 +54,8 @@ export interface ClaudePtyAdapterOptions {
   enterRetryMs?: number;
   /** How long the screen must stand still before that second Enter. */
   screenSettleMs?: number;
+  /** How long a paste may take to show in Claude's box before its Enter is withheld. */
+  boxWaitMs?: number;
 }
 
 interface PendingRequest {
@@ -110,6 +112,8 @@ export interface ClaudePtyHandover {
     background: SessionBackground | undefined; tasks: string[]; launches: BackgroundLaunches | undefined;
     completedNativeTurns: string[]; conversationStarted: boolean; lastText: string | null;
     transcriptTitled: boolean; titleState: 'off' | 'idle' | 'running' | 'done'; turn: number;
+    /** Absent from an earlier release's handover: the successor reads the screen instead. */
+    boxSeen?: boolean;
   };
   /** Gives everything back to the adapter that handed it over, when its successor cannot take it. */
   restore(): void;
@@ -189,6 +193,13 @@ export class ClaudePtyAdapter implements AgentAdapter {
   private pumpTimer: NodeJS.Timeout | null = null;
   /** The message on its way into Claude's box until a hook confirms it, checked against the screen. */
   private delivery: Delivery | null = null;
+  /**
+   * This screen has shown Claude's message box. Until it has, the box is not looked for:
+   * a screen this code cannot read gets its Enter as it always did (`enterWhenTaken`).
+   */
+  private boxSeen = false;
+  /** How much of the transcript was written when the adapter stopped the agent itself. */
+  private stopBaseline: number | null = null;
   private deliveryPoll: NodeJS.Timeout | null = null;
   private resolveReady: (() => void) | null = null;
   private rejectReady: ((error: Error) => void) | null = null;
@@ -236,6 +247,7 @@ export class ClaudePtyAdapter implements AgentAdapter {
       nativeTitleWaitMs: options.nativeTitleWaitMs ?? 30_000,
       enterRetryMs: options.enterRetryMs ?? 2_000,
       screenSettleMs: options.screenSettleMs ?? 1_000,
+      boxWaitMs: options.boxWaitMs ?? 3_000,
     };
     this.titleState = this.options.titleTasks && !(spec.titled ?? spec.resumeSessionId !== null) ? 'idle' : 'off';
     this.finalized = new Promise((resolve) => { this.resolveFinalized = resolve; });
@@ -381,6 +393,7 @@ export class ClaudePtyAdapter implements AgentAdapter {
         background: this.backgroundState, tasks: [...this.tasks], launches: this.launches,
         completedNativeTurns: [...this.completedNativeTurns], conversationStarted: this.conversationStarted,
         lastText: this.lastText, transcriptTitled: this.transcriptTitled, titleState: this.titleState, turn: this.turn,
+        boxSeen: this.boxSeen,
       },
       restore: () => {
         if (!this.handedOver) return;
@@ -437,6 +450,9 @@ export class ClaudePtyAdapter implements AgentAdapter {
     this.transcriptTitled = state.transcriptTitled;
     this.titleState = state.titleState;
     this.turn = state.turn;
+    // An earlier release does not say whether it saw the box; the screen it hands over does.
+    this.boxSeen = state.boxSeen === true;
+    this.readBox();
     try { this.inputBaseline = this.transcript ? statSync(this.transcript).size : 0; } catch { this.inputBaseline = 0; }
     this.probation = true;
     this.server.on('connection', this.connection);
@@ -598,7 +614,7 @@ export class ClaudePtyAdapter implements AgentAdapter {
     const now = Date.now();
     if (screen !== this.restoreScreen) { this.restoreScreen = screen; this.restoreScreenAt = now; return; }
     if (now - this.restoreScreenAt < this.options.screenSettleMs) return;
-    const box = messageBoxText(lines);
+    const box = this.readBox(lines);
     if (box === null || !boxHoldsMessage(box, message)) return;
     this.clearingDraft = true;
     void this.clearRestored(message).finally(() => { this.clearingDraft = false; });
@@ -620,7 +636,7 @@ export class ClaudePtyAdapter implements AgentAdapter {
     while (Date.now() < deadline && current()) {
       await new Promise((resolve) => setTimeout(resolve, 50));
       // An empty box may show a suggestion of Claude's own, so only the message going counts.
-      const box = this.terminal ? messageBoxText(screenLines(this.terminal)) : null;
+      const box = this.readBox();
       if (box === null || boxHoldsMessage(box, message)) continue;
       this.interrupting = true;
       await this.complete(null, false);
@@ -634,7 +650,11 @@ export class ClaudePtyAdapter implements AgentAdapter {
     if (this.handedOver) return;
     if (!this.stopping) {
       this.stopReason = reason;
-      if (reason !== 'requested' && this.running) this.safetyStop = reason;
+      if (reason !== 'requested' && this.running) {
+        this.safetyStop = reason;
+        // What Claude writes from here on is its answer to being stopped, not input.
+        try { this.stopBaseline = this.transcript ? statSync(this.transcript).size : null; } catch { this.stopBaseline = null; }
+      }
       this.diagnostic('stopping terminal agent', { stop_reason: reason, agent_pid: this.pid,
         agent_turn_id: this.nativeTurnId, input_accepted: this.accepted,
         transcript_path: this.transcript, input_baseline: this.inputBaseline }, reason !== 'requested');
@@ -696,19 +716,42 @@ export class ClaudePtyAdapter implements AgentAdapter {
     } else {
       this.child!.write(`\x1b[200~${prompt}\x1b[201~`);
       this.watchDelivery(prompt, Date.now());
-      this.enterAfterPaste();
+      this.enterWhenTaken(prompt, Date.now());
     }
     // The pictures are read before the Enter goes, so their wait comes before the deadline's.
     this.armSubmission('input_unconfirmed', UNCONFIRMED, images.length ? PICTURE_READ_WAIT_MS + this.options.inputTimeoutMs : this.options.inputTimeoutMs);
   }
 
-  /** A pasted Enter is part of a paste in the native CLI: it goes separately, after paste processing has had an event-loop turn. */
-  private enterAfterPaste(): void {
+  /**
+   * The Enter for a paste goes once Claude's box shows the message. A pasted Enter is part
+   * of a paste in the native CLI, so it goes separately, after paste processing has had an
+   * event-loop turn.
+   *
+   * A paste the box does not show went to whatever else holds the keys, such as a question
+   * Claude stands over its box: an Enter would answer that for the Operator. Claude Code
+   * asks one at the end of a Turn, with Yes chosen, and the Enter of the next message
+   * started a setup wizard in place of the message (gpu-box, 2026-12-21). So no Enter goes:
+   * the agent is stopped, and the message goes to a fresh one. A screen that has never
+   * shown this code a box gets its Enter as before, since there is nothing to read it by.
+   */
+  private enterWhenTaken(message: string, pastedAt: number): void {
     this.pasteTimer = setTimeout(() => {
       this.pasteTimer = null;
-      if (!this.running || this.stopping || this.interrupting) return;
-      this.pressEnter();
+      if (!this.running || this.stopping || this.interrupting || this.currentInput !== message) return;
+      const box = this.readBox();
+      if ((box !== null && boxShows(box, message)) || !this.boxSeen) { this.pressEnter(); return; }
+      if (Date.now() - pastedAt < this.options.boxWaitMs) { this.enterWhenTaken(message, pastedAt); return; }
+      this.diagnostic('terminal input not taken', this.screenState(), true);
+      this.error(NOT_TAKEN);
+      void this.giveUp('input_not_taken', null);
     }, this.options.pasteDelayMs);
+  }
+
+  /** Claude's box as the screen shows it now, or null; a box read once is remembered. */
+  private readBox(lines = this.terminal ? screenLines(this.terminal) : null): string | null {
+    const box = lines ? messageBoxText(lines) : null;
+    if (box !== null) this.boxSeen = true;
+    return box;
   }
 
   /**
@@ -722,13 +765,13 @@ export class ClaudePtyAdapter implements AgentAdapter {
       this.pasteTimer = null;
       if (!this.running || this.stopping || this.interrupting || this.currentInput !== message) return;
       const now = Date.now();
-      const current = this.terminal ? messageBoxText(screenLines(this.terminal)) : null;
+      const current = this.readBox();
       if (current !== box) { box = current; boxAt = now; }
       const taken = current !== null && pictureMarks(current) >= pictures;
       const stood = !!current && now - boxAt >= this.options.screenSettleMs;
       if (!taken && !stood && now - pastedAt < PICTURE_READ_WAIT_MS) { this.wordsWhenTaken(message, pictures, pastedAt, box, boxAt); return; }
       if (message) this.child!.write(`\x1b[200~${taken ? '' : '\n'}${message}\x1b[201~`);
-      this.enterAfterPaste();
+      this.enterWhenTaken(message, Date.now());
       // The deadline runs from here: reading the pictures was not waiting for Claude to confirm.
       this.armSubmission('input_unconfirmed', UNCONFIRMED, this.options.inputTimeoutMs);
     }, this.options.pasteDelayMs);
@@ -804,7 +847,7 @@ export class ClaudePtyAdapter implements AgentAdapter {
     const screen = lines.join('\n');
     if (screen !== delivery.screen) { delivery.screen = screen; delivery.screenAt = now; }
     if (delivery.enterAt === 0 || delivery.retried || now - delivery.enterAt < this.options.enterRetryMs || now - delivery.screenAt < this.options.screenSettleMs) return;
-    const box = messageBoxText(lines);
+    const box = this.readBox(lines);
     if (box === null || !boxHoldsMessage(box, delivery.message)) return;
     delivery.retried = true;
     this.diagnostic('pressing Enter again', { agent_pid: this.pid, since_enter_ms: now - delivery.enterAt }, true);
@@ -815,12 +858,14 @@ export class ClaudePtyAdapter implements AgentAdapter {
    * Whether the transcript written since the paste, and Claude's own history, both show
    * that no message reached this conversation. Anything unreadable counts as arrived.
    */
-  private async inputNeverArrived(pastedAt: number): Promise<boolean> {
+  private async inputNeverArrived(pastedAt: number, message: string): Promise<boolean> {
     if (!this.transcript) return false;
-    const arrived = await readClaudeInputArrived(this.transcript, this.inputBaseline);
+    // A transcript shorter at the stop than at the paste is not the one pasted into: read it all.
+    const stopped = this.stopBaseline !== null && this.stopBaseline >= this.inputBaseline ? this.stopBaseline : undefined;
+    const arrived = await readClaudeInputArrived(this.transcript, this.inputBaseline, stopped);
     if (arrived !== false) return false;
     const configDir = this.spec.env.CLAUDE_CONFIG_DIR?.trim() || process.env.CLAUDE_CONFIG_DIR?.trim() || join(homedir(), '.claude');
-    return await readClaudeHistorySince(join(configDir, 'history.jsonl'), this.id, pastedAt) === false;
+    return await readClaudeHistorySince(join(configDir, 'history.jsonl'), this.id, pastedAt, message) === false;
   }
 
   /** Forgets the message in flight without a Turn result: it goes back to whoever sent it. */
@@ -842,8 +887,7 @@ export class ClaudePtyAdapter implements AgentAdapter {
   /** What the screen showed when a message went unconfirmed, without its text. */
   private screenState(): Record<string, unknown> {
     if (!this.terminal) return { agent_pid: this.pid, screen: 'none' };
-    const lines = screenLines(this.terminal);
-    const box = messageBoxText(lines);
+    const box = this.readBox();
     const message = this.delivery?.message ?? this.currentInput ?? '';
     return {
       agent_pid: this.pid,
@@ -1388,8 +1432,8 @@ export class ClaudePtyAdapter implements AgentAdapter {
     if (this.currentInput !== null) {
       // A message the agent never took, as its transcript and history both show now that
       // it has exited, is the caller's to deliver again; anything else is a failed Turn.
-      const unconfirmed = this.safetyStop === 'input_unconfirmed' || this.safetyStop === 'deferred_input_unconfirmed';
-      if (unconfirmed && !this.accepted && delivery?.hookSeen !== true && await this.inputNeverArrived(delivery?.pastedAt ?? this.turnStartedAt)) {
+      const unconfirmed = this.safetyStop === 'input_unconfirmed' || this.safetyStop === 'deferred_input_unconfirmed' || this.safetyStop === 'input_not_taken';
+      if (unconfirmed && !this.accepted && delivery?.hookSeen !== true && await this.inputNeverArrived(delivery?.pastedAt ?? this.turnStartedAt, this.currentInput)) {
         this.diagnostic('terminal input never arrived', { agent_pid: this.child?.pid ?? null, stop_reason: this.safetyStop }, true);
         this.dropInput();
         this.emit({ type: 'agent.input_undelivered' });
@@ -1504,6 +1548,7 @@ function isInput(reported: string | undefined, message: string): boolean {
 /** The longest an Enter waits for Claude to read a message's pictures. */
 const PICTURE_READ_WAIT_MS = 30_000;
 const UNCONFIRMED = 'Claude did not confirm the submitted prompt; stopping instead of pasting it again';
+const NOT_TAKEN = 'Claude\'s message box did not take the pasted prompt; stopping without pressing Enter';
 /** Claude's placeholder for a long paste, which can stand for the message in its queue. */
 const PASTED_TEXT = /\[Pasted text #\d+/;
 function signalName(signal: number | undefined): string | null {

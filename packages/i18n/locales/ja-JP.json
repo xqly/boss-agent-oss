@@ -152,6 +152,7 @@
       "input_unconfirmed": "メッセージが確認されませんでした",
       "deferred_input_unconfirmed": "待機中のメッセージが確認されませんでした",
       "input_hook_blocked": "メッセージが確認されませんでした",
+      "input_not_taken": "メッセージが入力欄に入りませんでした",
       "interrupt_unconfirmed": "中止が確認されませんでした",
       "settlement_unconfirmed": "ターンの終了が確認されませんでした",
       "request_unconfirmed": "リクエストに回答できなくなりました",

@@ -152,6 +152,7 @@
       "input_unconfirmed": "메시지가 확인되지 않았습니다",
       "deferred_input_unconfirmed": "대기 중인 메시지가 확인되지 않았습니다",
       "input_hook_blocked": "메시지가 확인되지 않았습니다",
+      "input_not_taken": "메시지가 입력창에 들어가지 않았습니다",
       "interrupt_unconfirmed": "중지가 확인되지 않았습니다",
       "settlement_unconfirmed": "턴 종료가 확인되지 않았습니다",
       "request_unconfirmed": "요청에 더 이상 응답할 수 없었습니다",
