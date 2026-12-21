@@ -228,6 +228,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun tellPage(message: String) {
+        // Only a page heard through the listener has a reply, and only where the listener exists.
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
         try {
             page?.postMessage(message)
         } catch (_: IllegalStateException) {
