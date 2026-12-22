@@ -1850,7 +1850,9 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
 .assistant-step { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-lg); counter-increment: step; }
 .assistant-step::before { content: counter(step); font: 600 12px var(--mono); color: var(--muted); }
 .assistant-step-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 8px; }
-.assistant-step-prompt { width: 100%; resize: vertical; font-size: var(--field-font-size); }
+/* A card's boxes show all their words, which the Boss reads before Start (fitToText where field-sizing is missing). */
+.assistant-card textarea { resize: none; field-sizing: content; min-height: calc(2lh + 14px); }
+.assistant-card .assistant-step-prompt { width: 100%; min-height: calc(3lh + 14px); font-size: var(--field-font-size); }
 .assistant-step > button { justify-self: start; }
 .todo-steps { grid-column: 2 / -1; list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; }
 .todo-step { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 8px; padding: 8px 0 0; border-top: 1px dashed var(--line); }

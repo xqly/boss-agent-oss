@@ -85,11 +85,15 @@ export function listKey(event) {
   return LIST_KEYS[event.key] ?? null;
 }
 
-/** Fits a box to its words where the browser cannot (no `field-sizing`), up to a share of the window. */
-export function fitToText(box, view = box.ownerDocument?.defaultView ?? globalThis) {
+/**
+ * Fits a box to its words where the browser cannot (no `field-sizing`), up to `limit`, a
+ * share of the window: `Infinity` for a box whose words are all shown, such as a card's.
+ */
+export function fitToText(box, limit = GROW_LIMIT) {
+  const view = box.ownerDocument?.defaultView ?? globalThis;
   if (view.CSS?.supports?.('field-sizing', 'content')) return;
   box.style.height = 'auto';
-  box.style.height = `${Math.min(box.scrollHeight + 2, Math.round((view.innerHeight ?? 800) * GROW_LIMIT))}px`;
+  box.style.height = `${Math.min(box.scrollHeight + 2, Math.round((view.innerHeight ?? 800) * limit))}px`;
 }
 
 /** The words of a message that did not go, put back ahead of any written since. */

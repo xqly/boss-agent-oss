@@ -294,6 +294,12 @@ it: `boss/thread-scroll` fails a statement that reads `scrollHeight` and sets
 conversation, a side chat and both Secretaries go through `createThread`, so each
 opens at its newest end and follows, keeps its place and jumps back alike.
 
+One more page rule there, `boss/no-null-append`, fails a call to `append`, `prepend`,
+`replaceChildren`, `before`, `after` or `replaceWith` handed `null`, `undefined` or
+`false`, or a `?:`, `&&`, `||` or `??` that can give one. Those methods write such a
+value as text, and a Secretary card once showed the word "null". Each page script's
+`el()` skips them; a native call leaves one out with `...(test ? [node] : [])` or an `if`.
+
 Every message a channel sends names its category, in `scripts/eslint-messages.mjs`
 ([ADR-0044](./docs/adr/0044-every-message-names-its-category.md)). Only a Connector's
 `src/outbox.ts` may call a platform's sending methods, such as Feishu's `sendCard` or

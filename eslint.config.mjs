@@ -48,6 +48,12 @@ export default defineConfig(
     rules: { 'boss/thread-scroll': 'error' },
   },
   {
+    // A native DOM insertion writes null and false as text, as "null" on a Secretary card once.
+    files: ['packages/hub/web/**/*.js'],
+    plugins: { boss },
+    rules: { 'boss/no-null-append': 'error' },
+  },
+  {
     files: ['packages/hub/web/**/*.html'],
     plugins: { boss },
     languageOptions: { parser: page.parsers.html },

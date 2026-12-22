@@ -416,7 +416,7 @@ export function createAssistant({ elements, api, t, errorText, markdown, nodes, 
       fields,
       step.files?.length ? el('ul', { class: 'composer-attachments', 'aria-label': t('attachments.list') }, step.files.map((id) => el('li', { class: 'attachment ready' }, el('span', { class: 'attachment-name' }, fileName(id))))) : null,
       el('textarea', { class: 'assistant-step-prompt', 'data-enter': 'newline', rows: 3, maxLength: 8000, value: step.prompt, readOnly: busy, 'aria-label': t('web.assistant.stepPrompt'),
-        on: { input: (event) => { step.prompt = event.target.value; } } }),
+        on: { input: (event) => { step.prompt = event.target.value; fitToText(event.target, Infinity); } } }),
       el('button', { type: 'button', class: 'ghost', disabled: busy || edit.steps.length === 1, on: { click: () => { edit.steps.splice(index, 1); render(); } } }, t('web.assistant.stepRemove')));
   }
 
@@ -454,13 +454,14 @@ export function createAssistant({ elements, api, t, errorText, markdown, nodes, 
         ? el('p', { class: 'assistant-card-summary' }, t('web.assistant.addsTo', { title: card.todo_title ?? card.body.summary ?? '' }))
         : el('label', { class: 'assistant-field wide' }, el('span', {}, t('web.todos.titleField')),
           el('input', { type: 'text', maxLength: 200, value: edit.title, readOnly: busy, on: { input: (event) => { edit.title = event.target.value; } } })),
-      el('ol', { class: 'assistant-steps' }, edit.steps.map((step, index) => stepEditor(card, edit, step, index))),
-      continues ? null : el('label', { class: 'assistant-field wide' }, el('span', {}, t('web.todos.notes')),
-        el('textarea', { 'data-enter': 'newline', rows: 2, maxLength: 4000, value: edit.notes, readOnly: busy, on: { input: (event) => { edit.notes = event.target.value; } } })),
-      el('div', { class: 'actions' },
-        el('button', { type: 'button', class: 'primary', disabled: busy, on: { click: () => void start(card) } }, t(busy ? 'web.assistant.starting' : 'web.assistant.start')),
-        el('button', { type: 'button', class: 'ghost', disabled: busy, on: { click: () => void act(card, 'dismiss') } }, t('web.assistant.dismiss'))),
-    );
+      el('ol', { class: 'assistant-steps' }, edit.steps.map((step, index) => stepEditor(card, edit, step, index))));
+    if (!continues) {
+      root.append(el('label', { class: 'assistant-field wide' }, el('span', {}, t('web.todos.notes')),
+        el('textarea', { 'data-enter': 'newline', rows: 2, maxLength: 4000, value: edit.notes, readOnly: busy, on: { input: (event) => { edit.notes = event.target.value; fitToText(event.target, Infinity); } } })));
+    }
+    root.append(el('div', { class: 'actions' },
+      el('button', { type: 'button', class: 'primary', disabled: busy, on: { click: () => void start(card) } }, t(busy ? 'web.assistant.starting' : 'web.assistant.start')),
+      el('button', { type: 'button', class: 'ghost', disabled: busy, on: { click: () => void act(card, 'dismiss') } }, t('web.assistant.dismiss'))));
     return root;
   }
 
@@ -755,6 +756,8 @@ export function createAssistant({ elements, api, t, errorText, markdown, nodes, 
       });
       for (const child of [...list.children].slice(nodes.length)) if (child !== draft) child.remove();
       if (draft) list.append(draft);
+      // A card's boxes show all their words, read before Start.
+      for (const box of list.querySelectorAll('.assistant-card textarea')) fitToText(box, Infinity);
       renderDraft();
       restore(focus);
     });
