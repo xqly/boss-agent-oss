@@ -1311,6 +1311,14 @@ export function historyLines(entries, mine = null) {
           text: t('web.feed.exited', { reason: known(`common.exitReason.${entry.reason}`, {}, entry.reason) }),
         };
         break;
+      case 'problem':
+        // Its agent could not start: what is wrong, with the one thing that puts it right (ADR-0050).
+        line = {
+          role: 'event', at: entry.at, tone: 'error',
+          text: localise({ text: entry.key, key: entry.key, params: entry.params }),
+          remedy: AGENT_REMEDIES[entry.key] && typeof entry.params?.kind === 'string' ? { action: AGENT_REMEDIES[entry.key], kind: entry.params.kind } : null,
+        };
+        break;
     }
     if (!line) continue;
     // Identity survives a history reload, a translated label or a decided Approval.
@@ -1321,6 +1329,9 @@ export function historyLines(entries, mine = null) {
   }
   return lines;
 }
+
+/** What puts each agent problem right, as a button beside it says (ADR-0050). */
+export const AGENT_REMEDIES = { 'notice.agentMissing': 'install', 'notice.agentOutdated': 'update', 'notice.agentSignedOut': 'login' };
 
 /* ── what a Turn in progress is doing ───────────────────────────────────── */
 
@@ -2126,7 +2137,33 @@ export function serverMetrics(info) {
  * never has, including one too old to say. `reported` is how old it is, shown when the
  * Node is offline and it may no longer be true.
  */
-export function reportSummary(node, now) {
+/**
+ * One agent in a Leader's row: its version, or what is under way or wrong. A Leader from
+ * before agents were kept from HQ (ADR-0050) says only its version or why it has none.
+ */
+export function agentSummary(agent, mode = 'remind') {
+  const version = /\d+(?:\.\d+)+/.exec(agent.version ?? '')?.[0] ?? agent.version ?? '';
+  if (!('source' in agent)) {
+    return {
+      ok: agent.available,
+      text: agent.available ? `${agent.kind} ${version}`.trim()
+        : t('common.node.agentMissing', { kind: agent.kind, reason: agent.error ? known(`common.agentError.${agent.error}`, {}, agent.error) : '?' }),
+      title: agent.version,
+    };
+  }
+  const name = agentLabel(agent.kind);
+  if (agent.job) return { ok: true, text: t('web.agents.summary.working', { agent: name, stage: t(`web.agents.stage.${agent.job}`) }), title: agent.version };
+  if (!agent.source || !agent.available) return { ok: false, text: t('web.agents.summary.missing', { agent: name }), title: agent.version };
+  const latest = /^\d+\.\d+\.\d+$/.test(agent.latest ?? '') ? agent.latest : null;
+  const newer = latest && /^\d+\.\d+\.\d+$/.test(version) && latest.split('.').map(Number).some((part, i, all) => {
+    const mine = version.split('.').map(Number);
+    return all.slice(0, i).every((before, j) => before === mine[j]) && part > mine[i];
+  });
+  const key = agent.below_minimum ? 'web.agents.summary.outdated' : newer && mode !== 'off' ? 'web.agents.summary.update' : agent.enabled === false ? 'web.agents.summary.off' : 'web.agents.summary.version';
+  return { ok: !agent.below_minimum, text: t(key, { agent: name, version }), title: agent.version };
+}
+
+export function reportSummary(node, now, mode = 'remind') {
   const report = node.report;
   if (!report) return null;
   const { host, resources } = report;
@@ -2151,13 +2188,7 @@ export function reportSummary(node, now) {
     uptime: t('common.node.uptime', { uptime: formatUptime(host.uptime_s) }),
     room,
     // The version number alone fits a cell; the agent's whole answer is its title.
-    agents: report.agents.map((agent) => ({
-      ok: agent.available,
-      text: agent.available
-        ? `${agent.kind} ${/\d+(?:\.\d+)+/.exec(agent.version ?? '')?.[0] ?? agent.version ?? ''}`.trim()
-        : t('common.node.agentMissing', { kind: agent.kind, reason: agent.error ? known(`common.agentError.${agent.error}`, {}, agent.error) : '?' }),
-      title: agent.version,
-    })),
+    agents: report.agents.map((agent) => agentSummary(agent, mode)),
     reported: node.report_at ? t('web.manage.reported', { ago: formatAgo(now - node.report_at) }) : null,
   };
 }

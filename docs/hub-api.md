@@ -1166,8 +1166,8 @@ Every message belongs to one category ([ADR-0029](./adr/0029-a-user-chooses-whic
 
 The settings HQ keeps for you rather than your browser. The Admin gets `403 users_only`, except for the Secretary's below, which every account has.
 
-- `GET /api/v1/settings` returns `{"auto_update_leaders": false}`. `auto_update_leaders` says whether HQ updates your Leaders itself after its own updates ([ADR-0042](./adr/0042-leaders-follow-hq-updates.md)); it starts off.
-- `PUT /api/v1/settings {"auto_update_leaders": true | false}` switches it and returns the same view. The body holds that field and nothing else (`400 bad_request`). Switching it on updates nothing at once: your Leaders follow from the next build HQ runs, and switching it on again keeps that starting point.
+- `GET /api/v1/settings` returns `{"auto_update_leaders": false, "agent_updates": "remind"}`. `auto_update_leaders` says whether HQ updates your Leaders itself after its own updates ([ADR-0042](./adr/0042-leaders-follow-hq-updates.md)); it starts off. `agent_updates` is how your agents are kept updated ([ADR-0050](./adr/0050-a-leaders-agents-are-kept-from-hq-as-orca-keeps-them.md)): `off`, `remind` (the default: newer releases are offered on each Leader's Agents page) or `auto` (HQ updates each agent itself when no intern on it is at work, and sends a notice in the `auto_update` category when that fails).
+- `PUT /api/v1/settings {"auto_update_leaders": true | false}` switches it and returns the same view. Switching it on updates nothing at once: your Leaders follow from the next build HQ runs, and switching it on again keeps that starting point. `PUT /api/v1/settings {"agent_updates": "off" | "remind" | "auto"}` sets the other. A body holds one of the two fields and nothing else (`400 bad_request`).
 - `GET /api/v1/settings/assistant?tz=<IANA zone>` returns your own Secretary ([ADR-0049](./adr/0049-each-account-runs-its-secretary-on-its-own-key.md)), the Admin's included: `{"enabled", "key", "model": {"current", "default", "picked", "options": [{"id", "name"}]}, "balance", "usage": {"today", "month", "all", "currency", "prices_at"}}`. `enabled` is false, and nothing else is sent, when HQ runs no Secretary. `key` says whether you have one. `options` are the models DeepSeek lists for your key, read when it is saved and every 24 hours, with HQ's `default` first when DeepSeek did not list it. `balance` is read from DeepSeek now: `{"status": "ok", "available", "balances": [{"currency", "total"}]}`, or `{"status": "refused" | "unreachable" | "none"}`; `?balance=0` skips that read. Each usage period is `{"turns", "hit", "miss", "output", "costs": [{"currency", "amount", "unpriced"}]}`: input tokens DeepSeek had cached and had not, output tokens, and the estimated cost per currency, where `unpriced` counts the requests it leaves out for want of a price. Days and months fall in `tz`, UTC by default. `prices_at` is when HQ last read DeepSeek's prices, null before it has. Reachable from inside HQ, so the Secretary can read its own.
 - `PUT /api/v1/settings/assistant {"model": "<id>" | null}` picks the model your Secretary's next turn runs on; null, or HQ's default, goes back to the default. It returns the view above without a balance. A model your key does not list is `409 unknown_model` (`web.secretary.modelGone`).
 
@@ -1599,6 +1599,22 @@ flow retains the destination. HQ's optional `publicUrl` supplies the origin
 for links sent by upstream surfaces.
 
 
+## A Leader's agents
+
+Which of Claude Code and Codex a Leader has, from where and at which version, and the
+changes its Boss makes to them ([ADR-0050](./adr/0050-a-leaders-agents-are-kept-from-hq-as-orca-keeps-them.md)).
+HQ stores none of it: each request goes to the Leader, and a variable's value set here
+passes through to the Leader's own configuration and is never sent back. The Leader must
+announce `agents.manage`; an older one gets `409 agents_unsupported` (`web.agents.unsupported`).
+
+| Route | Response |
+|---|---|
+| `GET /api/v1/nodes/:node/agents` | `200 {node, state, login, now}`. `state` is `{default, default_kind, agents, checked_at}`: `default` is `auto`, `claude` or `codex`, `default_kind` what a new task gets now (null when none can run). Each agent is `{kind, source, path, version, available, error, enabled, minimum, below_minimum, latest, updatable, update_blocked, boss_copy, command, env, download_bytes, job}`: `source` is `command` (the Boss's Command), `own` (one they installed), `boss` (Boss Agent's copy) or null (none); `error` `not_installed`, `timed_out`, `damaged` or the agent's own words; `update_blocked` `{directory, command}` where this account cannot write the install; `env` the names of its variables, never their values; `job` the install, update or removal under way or last finished, `{id, action, stage, done_bytes, total_bytes, version, error, started_at, finished_at, automatic}`. `login` says whether the Leader can open a sign-in Terminal. `?refresh=1` looks again for every agent, its login shell's path and its maker's newest release, which takes longer. |
+| `POST /api/v1/nodes/:node/agents` | One change, answered with the state it leaves: `{action: "install" \| "reinstall" \| "update" \| "remove" \| "cancel", kind}`, `{action: "default", value: "auto" \| "claude" \| "codex"}`, `{action: "enabled", kind, value: true \| false}`, `{action: "command", kind, value: "<path>" \| null}` or `{action: "env", kind, set: {"NAME": "value"}, unset: ["NAME"]}`. An install or update answers once started; read `job` for its progress. `400 bad_request` for a body that is not one of these; a refusal is `409 agents_refused` with the state and `error: {key, params}`, such as `agentJob.busy`, `agentJob.notWritable` or `agentJob.notOwned`. |
+
+The Leader link carries `agents.query` and `agents.change`, each answered by
+`agents.result`. Neither is journaled, on HQ or in the Leader's Desk.
+
 ## Terminals
 
 A Terminal is an interactive login shell the Boss runs on a Leader from the page
@@ -1614,12 +1630,13 @@ another User's Leader answers as a missing one. The IM bots cannot open or type 
 Terminal, and the Secretary's packages never name these routes. The Leader must announce
 the `shell` feature, which its gateway answers itself; an older one gets
 `409 shell_unsupported` and nothing is sent. `GET /api/v1/nodes` adds
-`shell_supported` for capability discovery.
+`shell_supported` for capability discovery, and `shell_login` when a Terminal there can start
+an agent's own sign-in (`login`, below).
 
 | Route | Response |
 |---|---|
 | `GET /api/v1/nodes/:node/shells` | `{node, status, shells, limit, now}`, answered even when no Terminal can be opened. `status` is `ready`, `disabled` (the Leader's config sets `shells: false`), `unsupported` (not Linux), `tmux_missing` (no tmux 3.4 or newer) or `host_stopped` (its `boss-terminal` host is not running). Each Terminal is `{shell_id, created_at, activity_at, attached, command, cwd}`: `command` is what runs in it now and `cwd` where, as the Leader reads them, and `attached` counts the clients showing it. |
-| `POST /api/v1/nodes/:node/shells` | Body `{cwd?, cols?, rows?}`: a starting folder (absolute or `~/…`; the Leader account's home without one) and a size, 120×32 without one. `201 {node, shell, created: true, status, shells, limit}`; with the same `Idempotency-Key` as a request that already opened one, `200` and `created: false` for that Terminal, so a retry opens nothing twice. Refusals: `409 shell_unavailable` with `status`, `409 shell_limit` (16 per Leader), `422 directory_unavailable`, `500 shell_failed`. |
+| `POST /api/v1/nodes/:node/shells` | Body `{cwd?, cols?, rows?, login?}`: a starting folder (absolute or `~/…`; the Leader account's home without one) and a size, 120×32 without one. `login`, `claude` or `codex`, types that agent's own sign-in into the new Terminal, as the Boss would ([ADR-0050](./adr/0050-a-leaders-agents-are-kept-from-hq-as-orca-keeps-them.md)); a Leader without the `shell.login` feature is `409 login_unsupported`. `201 {node, shell, created: true, status, shells, limit}`; with the same `Idempotency-Key` as a request that already opened one, `200` and `created: false` for that Terminal, so a retry opens nothing twice. Refusals: `409 shell_unavailable` with `status`, `409 shell_limit` (16 per Leader), `422 directory_unavailable`, `500 shell_failed`. |
 | `DELETE /api/v1/nodes/:node/shells/:shell_id` | Ends the Terminal and everything running in it, as closing a terminal window does, and returns `204`. Its page connections close with **4410**. `404 unknown_shell` when there is none. |
 
 The Leader link carries `shells.query`, `shell.open` and `shell.close`, each answered by

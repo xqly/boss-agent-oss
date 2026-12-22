@@ -1,16 +1,17 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { ClaudeTerminalHost, TerminalHostError, readClaudeSessionRegistry, terminalRoot, terminalProcessStart, type TerminalBinding } from '@boss/agent-claude';
-import { agentBinFor, loadConfig, type DaemonConfig } from '@boss/daemon';
+import { loadConfig, type DaemonConfig } from '@boss/daemon';
 import { translator } from '@boss/i18n';
 import { NAMES, OWNER_SENTINEL } from '@boss/protocol';
 import { resolveHookEntry, shellQuote } from './hook-command.js';
 import { collectStatus } from './status.js';
+import { agentPaths, isClaudeWrapper, locateAgent } from './agent-locate.js';
 
 const entry = fileURLToPath(new URL('./main.js', import.meta.url));
 /** Whether a `claude` wrapper is the one `boss terminal install` writes. */
@@ -41,19 +42,20 @@ export function isManagedClaudeInvocation(args: string[], tty: boolean): boolean
   return !['auth', 'mcp', 'plugin', 'plugins', 'install', 'update', 'doctor', 'setup-token', 'remote-control', 'rc', 'agents'].includes(args[0] ?? '');
 }
 
-function executable(bin: string): string {
-  const candidates = bin.includes('/') ? [resolve(bin)] : (process.env.PATH ?? '').split(':').map((dir) => join(dir, bin));
-  for (const candidate of candidates) {
-    if (!existsSync(candidate)) continue;
-    try {
-      const fd = openSync(candidate, 'r');
-      const prefix = Buffer.alloc(300);
-      try { readSync(fd, prefix, 0, prefix.length, 0); } finally { closeSync(fd); }
-      if (isOurWrapper(prefix.toString('utf8'))) continue;
-      return candidate;
-    } catch { /* Try another executable. */ }
-  }
-  throw new TerminalHostError('binaryMissing');
+/**
+ * The Claude the wrapper runs: the one tasks run (ADR-0050), the Boss's command first,
+ * then their own install, then Boss Agent's copy, never this wrapper itself.
+ */
+export function claudeExecutable(config: DaemonConfig, env: NodeJS.ProcessEnv = process.env): string {
+  const command = config.agent.perKind.claude?.bin ?? (config.agent.kind === 'claude' && config.agent.bin !== 'claude' ? config.agent.bin : null);
+  const located = locateAgent({ kind: 'claude', command, paths: agentPaths(env, config.home), pathDirs: (env.PATH ?? '').split(':').filter(Boolean) });
+  if (!located || !existsSync(located.path) || isClaudeWrapper(located.path)) throw new TerminalHostError('binaryMissing');
+  return resolve(located.path);
+}
+
+/** What Claude runs with in a terminal too: the Boss's variables for it, and its own updater off. */
+function claudeEnvironment(config: DaemonConfig, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return { ...env, DISABLE_AUTOUPDATER: '1', ...(config.agent.perKind.claude?.env ?? {}) };
 }
 
 /** Only Boss Agent's own generated wrapper is replaced or removed. The native file stays. */
@@ -64,16 +66,9 @@ export function installTerminalWrapper(config: DaemonConfig, install: boolean): 
   if (existsSync(wrapper) && !isOurWrapper(readFileSync(wrapper, 'utf8'))) throw new TerminalHostError('foreignWrapper');
   if (!install) { rmSync(wrapper, { force: true }); return wrapper; }
   requireTerminalTools();
-  const bin = executable(agentBinFor(config, 'claude'));
+  // Found at each launch, as tasks find it: an executable recorded here would become the Boss's command.
+  claudeExecutable(config);
   if (!config.configPath) throw new TerminalHostError('unavailable');
-  const raw = JSON.parse(readFileSync(config.configPath, 'utf8'));
-  raw.agent ??= {};
-  raw.agent.claude ??= {};
-  raw.agent.claude.bin = bin;
-  const temporary = config.configPath + '.terminal-' + randomUUID();
-  writeFileSync(temporary, JSON.stringify(raw, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
-  renameSync(temporary, config.configPath);
-  chmodSync(config.configPath, 0o600);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const command = [process.execPath, entry, 'terminal', 'launch', '--config', config.configPath, '--'].map(shellQuote).join(' ');
   writeFileSync(wrapper, `#!/bin/sh\n# ${NAMES.marker} persistent Claude wrapper v1\nexec ${command} "$@"\n`, { mode: 0o700 });
@@ -147,9 +142,10 @@ export async function runTerminal(argv: string[]): Promise<number> {
   }
   if (action !== 'launch') throw new TerminalHostError('usage');
   const native = divider < 0 ? [] : argv.slice(divider + 1);
-  const bin = executable(agentBinFor(config, 'claude'));
+  const bin = claudeExecutable(config);
+  const environment = claudeEnvironment(config, process.env);
   if (!isManagedClaudeInvocation(native, !!process.stdin.isTTY && !!process.stdout.isTTY) || process.env.BOSS_HELPER) {
-    return waitChild(spawn(bin, native, { stdio: 'inherit', env: process.env }), true);
+    return waitChild(spawn(bin, native, { stdio: 'inherit', env: environment }), true);
   }
   if (process.platform !== 'linux') throw new TerminalHostError('linuxOnly');
   if (!host.server()) throw new TerminalHostError('unavailable');
@@ -170,7 +166,7 @@ export async function runTerminal(argv: string[]): Promise<number> {
   const row: TerminalBinding = {
     id, nativeId: nativeId ?? (!selecting ? id : null), pane: null, server: host.server(), cwd: process.cwd(), bin, args,
     node: process.execPath, entry, config: config.configPath ?? undefined, hook: [resolveHookEntry(), `--owner=${OWNER_SENTINEL}`, '--agent=claude', '--turns', `--socket=${config.socketPath}`, `--audit=${config.auditLogPath}`],
-    env: Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
+    env: Object.fromEntries(Object.entries(environment).filter((entry): entry is [string, string] => entry[1] !== undefined)),
     input: { owner: 'terminal', generation: 0, pending: false, attention: false }, state: 'starting', exit: null, transcript: null, deliveries: [], createdAt: Date.now(),
   };
   const create = async () => {

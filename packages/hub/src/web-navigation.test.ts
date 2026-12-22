@@ -78,6 +78,8 @@ function page(extra: string[] = []) {
     },
     openPanel: (name: string) => context.view.showView(name),
     openServer: () => {}, serverReader: { state: {} },
+    // A Leader's agents (ADR-0050): the view closes whenever another opens.
+    agentsView: { close() {}, open() {}, render() {}, node: null }, openAgents: () => {}, AGENTS_HASH: /^#agents=(.+)$/,
     openTask: (node: string, session_id: string) => {
       context.view.state.task = { node, session_id };
       context.view.showView('task');

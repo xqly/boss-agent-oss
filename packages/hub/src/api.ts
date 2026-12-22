@@ -1,4 +1,4 @@
-import { appearsOn, isNotificationCategory, isNotificationSurface, isSideChat, LOCKED_NOTIFICATIONS, validSkillSelection, validShellId, validShellSize, type ShellsResultEvent, type SkillSelection } from '@boss/protocol';
+import { appearsOn, validAgentsChange, isNotificationCategory, isNotificationSurface, isSideChat, LOCKED_NOTIFICATIONS, validSkillSelection, validShellId, validShellSize, type ShellsResultEvent, type SkillSelection } from '@boss/protocol';
 import { FileClient, validSettingsPatch, validSettingsOperationId, type SessionSettingsSnapshot } from '@boss/protocol';
 import { nodeFiles, serveFiles } from './files.js';
 import { AttachmentUploadError, readUpload, requestAttachments, storeAttachment } from './attachments.js';
@@ -37,6 +37,7 @@ import { bearerToken, generateToken, hashToken, tokenScope } from './tokens.js';
 import { nodeSourceBundle } from './node-source.js';
 import { NodeUpdateRefused, startNodeUpdate, updateView } from './node-updates.js';
 import type { LeaderFollow } from './leader-follow.js';
+import { AGENT_UPDATE_MODES, DEFAULT_AGENT_UPDATE_MODE, type AgentUpdateMode } from './agent-follow.js';
 import { API_VERSION, isNodeName, isRecord } from './wire.js';
 import { internalAccount } from './api-internal.js';
 import { AssistantFileError } from './assistant-files.js';
@@ -575,19 +576,25 @@ async function settingsRoute(
 ): Promise<void> {
   if (parts.length !== 0) throw new HttpError(404, 'not_found', 'no such endpoint');
   allow(method, ['GET', 'PUT']);
-  if (method === 'GET') return sendJson(res, 200, settingsView(ctx.store.user(user.id)?.auto_update_since ?? null));
+  if (method === 'GET') return sendJson(res, 200, settingsView(ctx.store.user(user.id) ?? user));
   const body = await readJsonObject(req);
-  if (Object.keys(body).length !== 1 || typeof body.auto_update_leaders !== 'boolean') {
-    throw new HttpError(400, 'bad_request', '"auto_update_leaders" must be a boolean, with no other fields');
+  const fields = Object.keys(body);
+  if (fields.length === 1 && typeof body.auto_update_leaders === 'boolean') {
+    // Only an ordinary User reaches this route, so the store always has them.
+    const since = ctx.store.setAutoUpdate(user.id, body.auto_update_leaders, ctx.build?.commit ?? null) ?? null;
+    ctx.logger.info('Leader updates after HQ\'s switched', { user: user.username, on: body.auto_update_leaders, since });
+  } else if (fields.length === 1 && (AGENT_UPDATE_MODES as readonly unknown[]).includes(body.agent_updates)) {
+    ctx.store.setAgentUpdates(user.id, body.agent_updates as AgentUpdateMode);
+    ctx.logger.info('agent updates set', { user: user.username, mode: body.agent_updates });
+  } else {
+    throw new HttpError(400, 'bad_request', 'one setting: "auto_update_leaders" a boolean, or "agent_updates" off, remind or auto');
   }
-  // Only an ordinary User reaches this route, so the store always has them.
-  const since = ctx.store.setAutoUpdate(user.id, body.auto_update_leaders, ctx.build?.commit ?? null) ?? null;
-  ctx.logger.info('Leader updates after HQ\'s switched', { user: user.username, on: body.auto_update_leaders, since });
-  return sendJson(res, 200, settingsView(since));
+  return sendJson(res, 200, settingsView(ctx.store.user(user.id) ?? user));
 }
 
-function settingsView(autoUpdateSince: string | null): { auto_update_leaders: boolean } {
-  return { auto_update_leaders: autoUpdateSince !== null };
+function settingsView(user: UserRow): { auto_update_leaders: boolean; agent_updates: AgentUpdateMode } {
+  const mode = (AGENT_UPDATE_MODES as readonly string[]).includes(user.agent_updates ?? '') ? user.agent_updates as AgentUpdateMode : DEFAULT_AGENT_UPDATE_MODE;
+  return { auto_update_leaders: user.auto_update_since !== null, agent_updates: mode };
 }
 
 async function channelRoute(
@@ -905,6 +912,12 @@ async function nodeRoute(
         // One command, run once, non-interactively (ADR-0038): what a confirmed Proposal runs.
         allow(method, ['POST']);
         return runCommand(req, res, node, ownerId, ctx);
+      case 'agents':
+        // The Leader's agents as its Boss keeps them (ADR-0050): read, installed, updated,
+        // removed and set. Nothing of it is stored here; a variable's value passes through
+        // to the Leader and is never sent back.
+        allow(method, ['GET', 'POST']);
+        return agentsRoute(req, res, url, method, node, ownerId, ctx);
       case 'sessions':
         allow(method, ['POST']);
         return createSession(req, res, node, ctx);
@@ -1470,15 +1483,49 @@ async function openShell(req: IncomingMessage, res: ServerResponse, node: string
   const cols = body.cols ?? 120;
   const rows = body.rows ?? 32;
   if (!validShellSize(cols, rows)) throw new HttpError(400, 'bad_request', '"cols" and "rows" must be a terminal size');
+  // A Shell that starts an agent's own sign-in, as the Boss would type it (ADR-0050).
+  const login = body.login ?? null;
+  if (login !== null && !(KNOWN_AGENTS as readonly unknown[]).includes(login)) throw new HttpError(400, 'bad_request', '"login" must name an agent');
   requireShellFeature(node, ctx);
+  if (login !== null && !ctx.registry.supports(node, 'shell.login')) throw unsupported(node, ctx, 'login_unsupported', 'Update this Leader to sign its agents in from here', 'web.agents.loginUnsupported');
   const shellId = req.headers['idempotency-key'] === undefined ? randomBytes(16).toString('hex') : submissionId(req, node, 'shell.open').slice(0, 32);
-  const result = await ctx.registry.query(node, { kind: 'shells', action: { op: 'open', shell_id: shellId, cwd: cwd as string | null, cols: cols as number, rows: rows as number } });
+  const result = await ctx.registry.query(node, { kind: 'shells', action: { op: 'open', shell_id: shellId, cwd: cwd as string | null, cols: cols as number, rows: rows as number, ...(login ? { login: login as string } : {}) } });
   if (ctx.store.node(node)?.owner_id !== ownerId) throw new HttpError(404, 'unknown_node', 'no such Node');
   if (result.error) return sendShellError(res, result);
   const shell = result.shells.find((entry) => entry.shell_id === shellId);
   if (!shell) throw new HttpError(500, 'shell_failed', '', {}, 'web.shell.failed');
   ctx.logger.info('Shell opened', { node, shell: shellId, created: result.created !== false });
   return sendJson(res, result.created === false ? 200 : 201, { node, shell, created: result.created !== false, status: result.status, shells: result.shells, limit: result.limit });
+}
+
+/** The agents a Leader may be asked about. */
+const KNOWN_AGENTS = ['claude', 'codex'] as const;
+
+/** Reads or changes a Leader's agents (ADR-0050). A refusal answers 409 with the state it left. */
+async function agentsRoute(req: IncomingMessage, res: ServerResponse, url: URL, method: string, node: string, ownerId: string, ctx: ApiContext): Promise<void> {
+  if (!ctx.registry.supports(node, 'agents.manage')) {
+    if (method === 'POST') await readBody(req);
+    throw unsupported(node, ctx, 'agents_unsupported', 'Update this Leader to manage its agents', 'web.agents.unsupported');
+  }
+  let reply;
+  if (method === 'GET') {
+    const refresh = url.searchParams.get('refresh') === '1';
+    // A fresh look reads the login shell's path, each agent's version and its maker's release.
+    reply = await ctx.registry.query(node, { kind: 'agents', refresh }, refresh ? 90_000 : 20_000);
+  } else {
+    const change: unknown = await readJsonObject(req);
+    if (!validAgentsChange(change, KNOWN_AGENTS)) throw new HttpError(400, 'bad_request', 'not a change to a Leader\'s agents');
+    reply = await ctx.registry.query(node, { kind: 'agents', change }, 30_000);
+    // The action and the agent, never a variable's value.
+    ctx.logger.info('a Leader\'s agents changed', { node, action: change.action, ...('kind' in change ? { agent: change.kind } : {}), ...(reply.error ? { refused: reply.error.key } : {}) });
+  }
+  if (ctx.store.node(node)?.owner_id !== ownerId) throw new HttpError(404, 'unknown_node', 'no such Node');
+  const view = { node, state: reply.state, login: ctx.registry.supports(node, 'shell.login'), now: Date.now() };
+  if (reply.error) {
+    const key = reply.error.key as MessageKey;
+    return sendJson(res, reply.state ? 409 : 422, { ...view, error: { code: 'agents_refused', key, params: reply.error.params, message: english.t(key, reply.error.params) } });
+  }
+  return sendJson(res, 200, view);
 }
 
 /** Ends a Shell and everything running in it. */

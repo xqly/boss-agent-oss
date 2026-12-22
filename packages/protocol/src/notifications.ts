@@ -75,6 +75,12 @@ export const LOCKED_NOTIFICATIONS: ReadonlySet<NotificationCategory> = new Set<N
  */
 export const AUTO_UPDATE_NOTICE = 'notice.autoUpdateFailed';
 
+/**
+ * The key of the notice HQ sends when an agent it updated on its own could not update
+ * (ADR-0050). Automatic updates too, beside a Leader's own.
+ */
+export const AGENT_AUTO_UPDATE_NOTICE = 'notice.agentAutoUpdateFailed';
+
 /** A Leader coming or going, which is HQ's news rather than any Node's event. */
 export const NODE_STATUS_CATEGORY: NotificationCategory = 'leader';
 
@@ -157,7 +163,7 @@ export function notificationCategory(event: ControlEvent, native = false, reques
     case 'session.unarchived':
       return 'task';
     case 'notice':
-      if (event.key === AUTO_UPDATE_NOTICE) return 'auto_update';
+      if (event.key === AUTO_UPDATE_NOTICE || event.key === AGENT_AUTO_UPDATE_NOTICE) return 'auto_update';
       return event.level === 'info' ? 'info' : 'warning';
     // Bookkeeping, progress shown as a state, and the replies to queries: no message.
     case 'turn.started':
@@ -181,6 +187,7 @@ export function notificationCategory(event: ControlEvent, native = false, reques
     case 'agent.skills.result':
     case 'agent.options.result':
     case 'node.result':
+    case 'agents.result':
     case 'sessions.result':
     case 'history.result':
     case 'pull_requests.result':

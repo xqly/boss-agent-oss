@@ -105,13 +105,15 @@ export interface NodeHelloFrame {
  * - `session.background_details` — lists the background work it counts, with `background.details` (ADR-0031).
  * - `prompt.attachments` — keeps files sent by `attachment.put` and hands them over with a message (ADR-0035).
  * - `session.attachments` — hands such files over with a new Session's first message too (ADR-0038).
+ * - `agents.manage` — reads, installs, updates, removes and sets its agents: `agents.query` and `agents.change` (ADR-0050).
  *
  * `logs.query` (reads the Node's own service logs), `node.update`, `shell` (Shells,
- * ADR-0024) and `exec` (runs one command for a confirmed Proposal, ADR-0038) are not in this list: the process holding the Hub link answers them itself
+ * ADR-0024), `shell.login` (a Shell that starts an agent's sign-in, ADR-0050) and `exec`
+ * (runs one command for a confirmed Proposal, ADR-0038) are not in this list: the process holding the Hub link answers them itself
  * and adds them to what it announces, because the execution service behind it may be an
  * older build, or the thing that is broken.
  */
-export const NODE_FEATURES = ['agent.skills', 'session.settings', 'files.preview', 'session.plan', 'node.query', 'inventory.exited', 'directories.query', 'project.add', 'project.remove', 'directory.create', 'session.cwd', 'agent.options', 'session.options', 'prompt.options', 'prompt.settings', 'session.archive', 'session.side', 'session.pull_requests', 'session.background_details', 'prompt.attachments', 'session.attachments'] as const;
+export const NODE_FEATURES = ['agent.skills', 'session.settings', 'files.preview', 'session.plan', 'node.query', 'inventory.exited', 'directories.query', 'project.add', 'project.remove', 'directory.create', 'session.cwd', 'agent.options', 'session.options', 'prompt.options', 'prompt.settings', 'session.archive', 'session.side', 'session.pull_requests', 'session.background_details', 'prompt.attachments', 'session.attachments', 'agents.manage'] as const;
 
 export interface NodeEventFrame {
   t: 'event';

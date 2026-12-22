@@ -360,6 +360,7 @@ export class UserFleetView implements FleetReader {
         case 'plan': return { at: entry.at, plan: entry.outcome };
         case 'exited': return { at: entry.at, exited: entry.reason };
         case 'recovery': return { at: entry.at, recovery: entry.status };
+        case 'problem': return { at: entry.at, agent_unavailable: entry.key.replace('notice.', '') };
         default: return null;
       }
     }).filter((entry) => entry !== null);
@@ -450,6 +451,21 @@ export class UserFleetView implements FleetReader {
         const agent = input.agent ?? 'claude';
         const answer = await this.read(`${base}/agent-options?agent=${agent}&cwd=${encodeURIComponent(input.path ?? '~')}`);
         return { node, agent, options: (answer.options ?? null) as Json, error: (answer.error ?? null) as Json };
+      }
+      case 'installed': {
+        // The Agents page's facts (ADR-0050); the variables' names are there, never their values.
+        const answer = await this.read(`${base}/agents`);
+        const state = (answer.state ?? null) as { default?: string; default_kind?: string | null; agents?: Array<Record<string, unknown>> } | null;
+        if (!state) return { node, agents: null, error: 'this Node cannot say' };
+        return {
+          node, default: (state.default ?? null) as Json, default_kind: (state.default_kind ?? null) as Json,
+          agents: (state.agents ?? []).map((agent) => ({
+            agent: agent.kind as Json, source: (agent.source ?? null) as Json, version: (agent.version ?? null) as Json, available: (agent.available ?? false) as Json,
+            enabled: (agent.enabled ?? true) as Json, minimum: (agent.minimum ?? null) as Json, needs_update: (agent.below_minimum ?? false) as Json,
+            latest: (agent.latest ?? null) as Json, updatable: (agent.updatable ?? false) as Json, boss_copy: (agent.boss_copy ?? false) as Json,
+            job: (agent.job ?? null) as Json,
+          })),
+        };
       }
       case 'skills': {
         // What the page's skill picker lists for that agent in that folder.

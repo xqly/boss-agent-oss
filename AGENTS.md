@@ -68,8 +68,10 @@ steps out again.
   `SETUP.md`, including the phone, card and real-session checks. `doctor` exiting
   0 is not sufficient; inspect warnings and skipped checks too.
 - A check without evidence remains unverified. Report the current stage and all
-  remaining blockers together. Never invent a passing event, bypass hook trust,
-  or spend model tokens without the required permission to finish acceptance.
+  remaining blockers together. Never invent a passing event, trust a hook by hand or
+  with a bypass, or spend model tokens without the required permission to finish
+  acceptance. Boss Agent trusts the Codex hooks it wrote itself, through Codex
+  (ADR-0050); any other hook is the Operator's to trust.
 - Limit installation work to setup and configuration. Do not turn missing setup
   instructions into new CLI commands, config surfaces or product changes unless
   the Operator requests that work.

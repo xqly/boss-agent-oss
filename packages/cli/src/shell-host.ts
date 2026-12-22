@@ -10,6 +10,7 @@ import {
   type ShellDetachReason, type ShellOpenCommand, type ShellsResultEvent, type ShellStatus, type ShellSummary,
 } from '@boss/protocol';
 import { resolveDirectory } from '@boss/daemon';
+import { shellQuote } from './hook-command.js';
 
 /**
  * Shells on this Node, kept in its persistent terminal host (ADR-0024).
@@ -89,6 +90,11 @@ export interface ShellHostOptions {
   /** The umask Shells start with; this process's own by default. */
   umask?: string;
   spawn?: typeof spawnTerminal;
+  /**
+   * An agent's own sign-in, as the Boss would type it: what a Shell opened to sign that
+   * agent in starts with (ADR-0050). Null when the agent is not installed.
+   */
+  loginCommand?: (kind: string) => string[] | null;
 }
 
 interface Viewer {
@@ -258,13 +264,22 @@ export class ShellHost {
         return this.answer(c.request_id, { shell_id: c.shell_id, error: 'cwd_unavailable', path: c.cwd }, status);
       }
     }
+    const login = typeof c.login === 'string' ? this.options.loginCommand?.(c.login) ?? null : null;
     try {
       await this.create(c.shell_id, cwd, c.cols, c.rows);
     } catch (error) {
       this.logger.warn('could not open a Shell', { shell: c.shell_id, error: describeError(error) });
       return this.answer(c.request_id, { shell_id: c.shell_id, error: 'failed' }, status);
     }
-    this.logger.info('Shell opened', { shell: c.shell_id });
+    this.logger.info('Shell opened', { shell: c.shell_id, ...(login ? { login: c.login } : {}) });
+    if (login) {
+      // Typed into the shell as the Boss would type it, so it shows and stays in its history.
+      // The shell is the Boss's own login shell; a quoted word is a word in each of them.
+      const target = '=' + shellSession(c.shell_id) + ':';
+      await this.tmux(['send-keys', '-t', target, '-l', login.map(shellQuote).join(' ')])
+        .then(() => this.tmux(['send-keys', '-t', target, 'Enter']))
+        .catch((error: unknown) => this.logger.warn('could not start the sign-in in a Shell', { shell: c.shell_id, error: describeError(error) }));
+    }
     return this.answer(c.request_id, { shell_id: c.shell_id, created: true }, status);
   }
 

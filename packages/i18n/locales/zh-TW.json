@@ -4,15 +4,15 @@
     "platform": "自動安裝不支援 {platform}/{arch}。請使用 Ubuntu/Debian（包括啟用 systemd 的 WSL2），或已具備 Homebrew 和命令列工具的 macOS。",
     "foreign": "安裝程式保留了不屬於自己的現有檔案：{path}。",
     "locked": "另一個依賴安裝程序佔用了 {path}。清理失效鎖之前，請檢查其中的 pid。",
-    "dependencies": "正在準備執行環境、編譯工具與 agent 依賴…",
+    "dependencies": "正在準備執行環境與編譯工具…",
     "systemPermission": "安裝以下系統依賴需要管理員權限：{tools}。請在具備 sudo 權限時執行一次安裝程式；背景更新無法詢問密碼。",
     "missing": "依賴驗證失敗：{tools}。未切換服務。",
     "downloadInvalid": "下載的 {tool} 未通過驗證。",
     "configRequired": "請先建立或選擇 Leader 設定，再進行整合。",
-    "hookTrust": "請在 Codex 的 /hooks 中檢查並信任 Boss Agent hooks。安裝程式不會代替你作出信任決定。",
+    "hookTrust": "Codex 沒有保留 Boss Agent 對其 hooks 的信任。請在 Codex 的 /hooks 中信任它們。",
     "credentialRequired": "繼續之前，請將所需憑證儲存至此私密檔案：{path}。",
     "admin": "總部管理員：{username}\n初始密碼：{password}\n請儲存此密碼；僅在建立該帳號時顯示。",
-    "agentLogin": "新機器需要登入 Claude 和 Codex，或提供模型服務設定。原生首次使用確認及真實手機、卡片驗收仍需你完成；既有登入會保留。",
+    "agentLogin": "在 HQ 上這台 Leader 的智能體頁，或用 boss agent install 安裝 Claude Code 或 Codex，然後登入。原生首次使用確認及真實手機、卡片驗收仍需你完成；既有登入會保留。",
     "ready": "依賴與已安裝服務已通過就緒檢查。",
     "authorization": "帳號授權與驗收：\n{steps}",
     "notReady": "已安裝服務未通過就緒檢查，請查看服務日誌；安裝尚未完成。"
@@ -267,7 +267,11 @@
     "sideChatNested": "順便問裡不能再開順便問。",
     "sideChatUnsupported": "請更新此 Leader，以使用順便問。",
     "terminalKeptAfterSwitch": "工作站換到新程式碼後，實習生沒有確認這一步。它仍在執行：請重新傳送這則訊息，或者停止它。",
-    "autoUpdateFailed": "自動更新到 {commit} 失敗：{reason}"
+    "autoUpdateFailed": "自動更新到 {commit} 失敗：{reason}",
+    "agentMissing": "這台 Leader 沒有安裝 {agent}。安裝後再試。",
+    "agentOutdated": "{agent} 版本太舊，這裡無法執行。更新後再試。",
+    "agentSignedOut": "{agent} 在這台 Leader 上尚未登入。登入後再傳一次。",
+    "agentAutoUpdateFailed": "{agent} 自動更新到 {version} 失敗：{reason}"
   },
   "web": {
     "language": "語言",
@@ -315,7 +319,11 @@
       "autoUpdate": "總部更新後自動更新 Leader",
       "app": "應用程式",
       "androidApp": "Android 應用程式",
-      "download": "下載"
+      "download": "下載",
+      "agentUpdates": "智能體更新",
+      "agentUpdatesOff": "關閉",
+      "agentUpdatesRemind": "提醒",
+      "agentUpdatesAuto": "自動"
     },
     "secretary": {
       "model": "模型",
@@ -474,7 +482,9 @@
       "effortDefault": "Agent 預設（{effort}）",
       "effortUnsupported": "此模型不支援設定推理強度。",
       "permissionDefault": "Agent 預設（{mode}）",
-      "autoUnsupported": "此模型不支援自動模式。"
+      "autoUnsupported": "此模型不支援自動模式。",
+      "noAgents": "這台 Leader 沒有可用的智能體",
+      "agentSettings": "智能體設定"
     },
     "directory": {
       "folder": "工作資料夾",
@@ -754,7 +764,7 @@
       "stepRestartRotated": "然後在那台機器上重新啟動 Boss Agent。Leader 重新連上後會在這裡變綠。",
       "host": "主機",
       "room": "負載、記憶體、磁碟",
-      "agents": "Agent",
+      "agents": "智能體",
       "noReport": "尚未回報",
       "reported": "{ago}回報"
     },
@@ -1247,9 +1257,6 @@
       "heap": "JavaScript 堆積記憶體",
       "network": "網路介面",
       "noNetwork": "尚無網路位址報告。",
-      "agents": "已安裝的 Agent",
-      "executable": "執行檔",
-      "noAgents": "尚無 Agent 資訊報告。",
       "hold": {
         "waiting": "等你處理",
         "working": "執行中",
@@ -1523,7 +1530,19 @@
         "leadersAutoUpdateOn": "開啟：總部更新後自動更新 Leader",
         "leadersAutoUpdateOff": "關閉：總部更新後自動更新 Leader",
         "secretaryModel": "讓秘書改用 {model}",
-        "secretaryModelDefault": "讓秘書改用總部預設的模型"
+        "secretaryModelDefault": "讓秘書改用總部預設的模型",
+        "agentInstall": "在 {node} 上安裝 {agent}",
+        "agentUpdate": "更新 {node} 上的 {agent}",
+        "agentRemove": "從 {node} 移除 {agent}",
+        "agentDefault": "{node} 的預設智能體：{agent}",
+        "agentDefaultAuto": "{node} 的預設智能體：自動",
+        "agentEnabledOn": "在 {node} 上開啟 {agent} 用於新任務",
+        "agentEnabledOff": "在 {node} 上關閉 {agent} 用於新任務",
+        "agentCommand": "{node} 上的 {agent} 改用 {command}",
+        "agentCommandReset": "讓 {node} 重新自己找 {agent}",
+        "agentsUpdatesOff": "智能體更新：關閉",
+        "agentsUpdatesRemind": "智能體更新：提醒",
+        "agentsUpdatesAuto": "智能體更新：自動"
       },
       "failedRounds": "秘書還沒回答就用完了步數。請換個更具體的問法再問一次。",
       "answerApproval": "{node} 上 {task} 的請示：{tool}",
@@ -1547,6 +1566,92 @@
       "filesFull": "你傳給秘書的檔案已達 200 MB，請過幾天再試。",
       "noKey": "未設定秘書的金鑰。請在設定中填寫。",
       "failedNoKey": "秘書的金鑰已刪除。請在設定中填寫。"
+    },
+    "agents": {
+      "title": "智能體",
+      "loading": "正在讀取智能體…",
+      "unsupported": "更新這台 Leader 後才能管理智能體。",
+      "loginUnsupported": "更新這台 Leader 後才能在這裡登入智能體。",
+      "newTasks": "新任務",
+      "default": "預設智能體",
+      "auto": "自動",
+      "autoIs": "自動（{agent}）",
+      "installed": "已安裝 · {count}",
+      "available": "可安裝 · {count}",
+      "noneInstalled": "沒有安裝智能體",
+      "refresh": "重新整理",
+      "refreshing": "重新整理中…",
+      "source": {
+        "command": "你的命令",
+        "own": "你自己的",
+        "boss": "Boss Agent 安裝的"
+      },
+      "notInstalled": "未安裝",
+      "notInstalledSize": "未安裝 · 需下載 {size} MB",
+      "notAnswering": "沒有回應",
+      "damaged": "已損壞",
+      "needsUpdate": "需要更新",
+      "install": "安裝",
+      "installAgent": "安裝 {agent}",
+      "update": "更新",
+      "updateTo": "更新到 {version}",
+      "reinstall": "重新安裝",
+      "remove": "移除",
+      "confirmRemove": "從 {node} 移除 {agent}？正在使用它的實習生會停止。",
+      "cancel": "取消",
+      "cancelled": "已取消",
+      "retry": "重試",
+      "failed": "失敗",
+      "docs": "文件",
+      "signIn": "登入",
+      "enabled": "可用",
+      "enabledFor": "{agent} 可用於新任務",
+      "actions": "{agent} 操作",
+      "details": "{agent} 詳細資料",
+      "notWritable": "無法更新：安裝在 {directory}，這個帳號沒有寫入權限",
+      "command": "命令",
+      "commandPlaceholder": "執行檔的完整路徑",
+      "save": "儲存",
+      "reset": "重設",
+      "env": "環境變數",
+      "envName": "名稱",
+      "envValue": "值",
+      "envSaved": "已儲存",
+      "envReplace": "新值",
+      "replace": "替換",
+      "envRemove": "移除 {name}",
+      "envAdd": "新增",
+      "downloading": "下載中 {done} / {total} MB · {percent}%",
+      "downloadingSize": "下載中 {done} MB",
+      "updating": "更新中…",
+      "removing": "移除中…",
+      "stage": {
+        "preparing": "準備中",
+        "downloading": "下載中",
+        "unpacking": "解壓縮中",
+        "checking": "檢查中",
+        "finishing": "收尾中"
+      },
+      "steps": {
+        "download": "下載",
+        "unpack": "解壓縮",
+        "check": "檢查"
+      },
+      "option": {
+        "missing": "{agent}（未安裝）",
+        "outdated": "{agent}（需要更新）"
+      },
+      "updateAll": "更新智能體（{count}）",
+      "updatingAll": "正在更新智能體…",
+      "summary": {
+        "working": "{agent}：{stage}",
+        "missing": "{agent} 未安裝",
+        "outdated": "{agent} {version} · 需要更新",
+        "update": "{agent} {version} · 有更新",
+        "off": "{agent} {version} · 已關閉",
+        "version": "{agent} {version}"
+      },
+      "signInCommand": "{agent} 在這台 Leader 上尚未登入：在這台 Leader 上執行 {command}，然後再傳一次。"
     }
   },
   "push": {
@@ -1988,5 +2093,25 @@
       "connecting": "正在連線總部…",
       "signedOut": "總部的登入已失效。開啟應用程式重新登入。"
     }
+  },
+  "agentJob": {
+    "noSpace": "{agent} 需要這台 Leader 有 {size} MB 可用空間。騰出空間後再試。",
+    "download": "從 {host} 下載 {agent} 失敗。檢查網路或代理後再試。",
+    "checksum": "下載的 {agent} 與校驗碼不符，未安裝任何東西。請重試。",
+    "cannotRun": "{agent} 無法在這台 Leader 上執行，因此沒有安裝。",
+    "timeout": "{agent} 的操作太久沒有完成。請重試。",
+    "unsupported": "{agent} 沒有適合這台 Leader 系統的版本。",
+    "busy": "{agent} 正在變更中，請等它完成。",
+    "inUse": "有實習生正在使用 {agent} 工作，等它閒置後再試。",
+    "notOwned": "這個 {agent} 不是 Boss Agent 安裝的，不在這裡移除。",
+    "present": "{agent} 已經安裝好了。",
+    "notWritable": "{agent} 安裝在 {directory}，這個帳號沒有寫入權限。請執行：{command}",
+    "failed": "{agent} 變更失敗：{error}"
+  },
+  "agentConfig": {
+    "saveFailed": "無法儲存這台 Leader 上的智能體設定。檢查它的設定檔是否可寫入，然後重試。",
+    "changed": "這台 Leader 的設定剛剛被改過。重新整理後再試。",
+    "unavailable": "這台 Leader 無法管理它的智能體。",
+    "invalid": "這台 Leader 無法對智能體做這項變更。"
   }
 }

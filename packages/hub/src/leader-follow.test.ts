@@ -136,8 +136,8 @@ describe('Client API: Leader updates after HQ\'s', () => {
     const { root, a, b, c } = history();
     const hub = await startHub({ build: clean(b), sourceRepository: root, selfUpdate: selfUpdate({ active: false, shared: null, target: c }) });
     t.after(() => hub.stop());
-    assert.deepEqual((await call(hub, 'GET', '/api/v1/settings')).json, { auto_update_leaders: false });
-    assert.deepEqual((await call(hub, 'PUT', '/api/v1/settings', { body: { auto_update_leaders: true } })).json, { auto_update_leaders: true });
+    assert.deepEqual((await call(hub, 'GET', '/api/v1/settings')).json, { auto_update_leaders: false, agent_updates: 'remind' });
+    assert.deepEqual((await call(hub, 'PUT', '/api/v1/settings', { body: { auto_update_leaders: true } })).json, { auto_update_leaders: true, agent_updates: 'remind' });
     assert.equal(hub.store.user(hub.user.id)?.auto_update_since, b);
     assert.equal((await call(hub, 'PUT', '/api/v1/settings', { body: { auto_update_leaders: 'yes' } })).status, 400);
     const admin = signIn(hub.store, 'boss', 'admin');
@@ -152,7 +152,7 @@ describe('Client API: Leader updates after HQ\'s', () => {
     assert.deepEqual((await call(hub, 'POST', '/api/v1/hub/update/check', { body: {} })).json.check.follow, { count: 1, nodes: ['alpha'] });
     assert.deepEqual((await call(hub, 'POST', '/api/v1/hub/update/check', { body: {}, token: admin.token })).json.check.follow, { count: 1 });
 
-    assert.deepEqual((await call(hub, 'PUT', '/api/v1/settings', { body: { auto_update_leaders: false } })).json, { auto_update_leaders: false });
+    assert.deepEqual((await call(hub, 'PUT', '/api/v1/settings', { body: { auto_update_leaders: false } })).json, { auto_update_leaders: false, agent_updates: 'remind' });
     assert.deepEqual((await call(hub, 'POST', '/api/v1/hub/update/check', { body: {} })).json.check.follow, { count: 0, nodes: [] });
   });
 });

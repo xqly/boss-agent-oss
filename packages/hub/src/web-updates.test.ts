@@ -9,7 +9,7 @@ import { english } from '@boss/i18n';
 const logic: any = await import(new URL('../web/logic.js', import.meta.url).href);
 
 function page() {
-  const { document, window } = parseHTML('<html><body><section id="manage"><table id="manage-nodes"><tbody></tbody></table><p id="manage-empty"></p></section></body></html>');
+  const { document, window } = parseHTML('<html><body><button id="agents-update-all" hidden></button><section id="manage"><table id="manage-nodes"><tbody></tbody></table><p id="manage-empty"></p></section></body></html>');
   const table = document.getElementById('manage-nodes')!;
   Object.defineProperty(table, 'tBodies', { get: () => table.querySelectorAll('tbody') });
   Object.defineProperty(document, 'activeElement', { get: () => document.body });
@@ -30,6 +30,7 @@ function page() {
     icon: () => document.createElement('span'), scheduleNodeLayout: () => {},
     formatAgo: () => '', setTimeout: () => 0, CSS: { escape: (s: string) => s }, enc: encodeURIComponent,
     openServer: () => {}, errorText: () => 'failed', scheduleRefresh: () => {}, nodeUpdateLabel: logic.nodeUpdateLabel, renderAddNode: () => {},
+    updatableAgents: () => [],
     api: async (method: string) => {
       if (method === 'POST') { posts++; return new Promise((resolve) => { release = resolve; }); }
       return { status: 200, body: { nodes: state.nodes, hub_build: state.hubBuild } };

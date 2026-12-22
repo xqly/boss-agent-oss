@@ -30,16 +30,24 @@ export interface ProjectConfig {
 }
 
 export interface AgentConfig {
-  /** The agent a Project gets unless it names one: `claude` or `codex`. */
+  /**
+   * The agent a Project gets unless it names one: `claude`, `codex`, or `auto` for the
+   * first of them the Leader can run (ADR-0050).
+   */
   kind: string;
-  /** Executable name or path for the `kind` agent. */
+  /** Executable name or path for the `kind` agent, from before agents had their own sections. */
   bin: string;
   model: string | null;
   /**
-   * Per-agent overrides, keyed by kind — `agent.codex.bin` and so on — for a Node
-   * whose Projects do not all use the default agent.
+   * Per-agent settings, keyed by kind — `agent.codex.bin` and so on: the command the Boss
+   * set, a default model, whether it is offered for new tasks, and the variables it runs with.
    */
-  perKind: Record<string, { bin: string | null; model: string | null }>;
+  perKind: Record<string, AgentKindConfig>;
+  /**
+   * What `auto` resolves to now, set by the composer, which can tell which agents run;
+   * null outside a running Leader, where `auto` reads as the original default.
+   */
+  resolveAuto: (() => string | null) | null;
   /**
    * Whether Boss Agent asks each agent's own titler to name a task it started that the agent
    * has not named, as the agent's terminal does (ADR-0021). One small model request per
@@ -107,6 +115,15 @@ export interface DaemonConfig {
   ignored: string[];
 }
 
+export interface AgentKindConfig {
+  bin: string | null;
+  model: string | null;
+  /** Offered for new tasks; true unless set false. */
+  enabled: boolean;
+  /** Variables the agent runs with, such as a gateway's address and token. Stored here only. */
+  env: Record<string, string>;
+}
+
 export class ConfigError extends Error {
   constructor(
     message: string,
@@ -125,7 +142,10 @@ export const CONFIG_DEFAULTS = {
   reminderScheduleMs: [HOUR, 6 * HOUR, 24 * HOUR],
   approvalHardCapMs: null as number | null,
   logLevel: 'info' as LogLevel,
+  /** What a task row with no agent kind ran on, before agents had kinds. */
   agentKind: 'claude',
+  /** `agent.kind` when the config names none. */
+  agentDefault: 'auto',
   agentBin: 'claude',
   titleTasks: true,
   shells: true,
@@ -214,11 +234,12 @@ export function validateConfig(raw: unknown, options: ValidateOptions = {}): Dae
   const agentRaw = isRecord(raw.agent) ? raw.agent : {};
   if (raw.agent !== undefined && !isRecord(raw.agent)) problems.push('agent must be an object');
   const agent: AgentConfig = {
-    kind: agentRaw.kind === undefined ? CONFIG_DEFAULTS.agentKind : requireString(agentRaw.kind, 'agent.kind', problems, CONFIG_DEFAULTS.agentKind),
+    kind: agentRaw.kind === undefined ? CONFIG_DEFAULTS.agentDefault : requireString(agentRaw.kind, 'agent.kind', problems, CONFIG_DEFAULTS.agentDefault),
     bin: agentRaw.bin === undefined ? CONFIG_DEFAULTS.agentBin : requireString(agentRaw.bin, 'agent.bin', problems, CONFIG_DEFAULTS.agentBin),
     model: optionalString(agentRaw.model, 'agent.model', problems),
     perKind: {},
     titleTasks: CONFIG_DEFAULTS.titleTasks,
+    resolveAuto: null,
   };
   if (agentRaw.titleTasks !== undefined) {
     if (typeof agentRaw.titleTasks === 'boolean') agent.titleTasks = agentRaw.titleTasks;
@@ -232,9 +253,26 @@ export function validateConfig(raw: unknown, options: ValidateOptions = {}): Dae
       problems.push(`agent.${kind} must be an object`);
       continue;
     }
+    let enabled = true;
+    if (section.enabled !== undefined) {
+      if (typeof section.enabled === 'boolean') enabled = section.enabled;
+      else problems.push(`agent.${kind}.enabled must be true or false`);
+    }
+    const env: Record<string, string> = {};
+    if (section.env !== undefined) {
+      if (!isRecord(section.env)) problems.push(`agent.${kind}.env must be an object of strings`);
+      else {
+        for (const [name, value] of Object.entries(section.env)) {
+          if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || typeof value !== 'string') problems.push(`agent.${kind}.env.${name} must be a string under a variable name`);
+          else env[name] = value;
+        }
+      }
+    }
     agent.perKind[kind] = {
       bin: optionalString(section.bin, `agent.${kind}.bin`, problems),
       model: optionalString(section.model, `agent.${kind}.model`, problems),
+      enabled,
+      env,
     };
   }
 
@@ -338,9 +376,14 @@ const ASK_IGNORED = (field: string): string =>
  */
 export const KNOWN_AGENT_KINDS = ['claude', 'codex'] as const;
 
-/** Which agent a Project's tasks run on. */
+/** `agent.kind`'s choice: `auto` and the names below it. */
+export const AGENT_DEFAULT_CHOICES = ['auto', 'claude', 'codex'] as const;
+
+/** Which agent a Project's tasks run on: its own, else the Leader's default, `auto` resolved. */
 export function agentKindFor(config: DaemonConfig, project: ProjectConfig | undefined): string {
-  return project?.agent ?? config.agent.kind;
+  const kind = project?.agent ?? config.agent.kind;
+  if (kind !== 'auto') return kind;
+  return config.agent.resolveAuto?.() ?? CONFIG_DEFAULTS.agentKind;
 }
 
 /** The executable for an agent kind: its own section, else `agent.bin` if it is the default, else its name. */

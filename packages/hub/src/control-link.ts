@@ -121,6 +121,11 @@ export class HubControlLink {
         // A command runs only for a Proposal confirmed through HQ (ADR-0038), never from a chat.
         this.output.send(event({ type: 'exec.result', request_id: c.request_id, result: { status: 'refused', error: 'disabled' } }));
         return;
+      case 'agents.query':
+      case 'agents.change':
+        // A Leader's agents are kept from HQ's page and API, one addressed Leader at a time (ADR-0050).
+        this.output.send(event({ type: 'agents.result', request_id: c.request_id, state: null, error: { key: 'agentConfig.unavailable', params: {} } }));
+        return;
       case 'directories.query':
       case 'project.add':
       case 'project.remove':

@@ -55,7 +55,7 @@ const FILES = {
   description: 'Files the Operator sent you in this window, by their id ([Files: …] lines name them), to go with it.',
 };
 
-const LEADER_ASPECTS: LeaderAspect[] = ['status', 'logs', 'metrics', 'terminals', 'folders', 'agents', 'skills', 'updates'];
+const LEADER_ASPECTS: LeaderAspect[] = ['status', 'logs', 'metrics', 'terminals', 'folders', 'agents', 'installed', 'skills', 'updates'];
 /** The catalogs Help can be read in: the languages the page speaks. */
 const HELP_LANGUAGES = ['en', 'zh-CN', 'zh-TW', 'ja-JP', 'ko-KR'];
 const ACCOUNT_ASPECTS: AccountAspect[] = ['channels', 'notifications', 'hq', 'activity', 'secretary'];
@@ -186,7 +186,8 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
       'One Node in more depth. aspect: status (its report: host, resources, agents, connection); logs (its service log, newest last; ' +
       'filter by level and contains); metrics (CPU, memory, disk and load over range, summarised); terminals (the Operator\'s open ' +
       'Terminals there: id, folder and what runs in each — never their contents); folders (the folders inside path); agents ' +
-      '(models, reasoning efforts and permission modes an agent offers in path); skills (the skills agent offers in path: id, name, ' +
+      '(models, reasoning efforts and permission modes an agent offers in path); installed (which agents it has, from where and at which ' +
+      'version, its default agent, newer releases, and any install or update under way); skills (the skills agent offers in path: id, name, ' +
       'what each does); updates (its build, HQ\'s, and any update under way). ' +
       SECRETS,
     input_schema: {

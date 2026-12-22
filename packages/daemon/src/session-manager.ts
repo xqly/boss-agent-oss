@@ -80,6 +80,8 @@ export interface SessionManagerDeps {
   build?: import('@boss/protocol').BuildInfo;
   readAgentOptions?: AgentOptionsReader;
   readAgentSkills?: AgentSkillsReader;
+  /** Why an agent cannot start now, as a notice; asked before each agent process starts (ADR-0050). */
+  agentProblem?: (kind: string) => Promise<{ key: string; params: Record<string, string> } | null>;
   interruptForSettings?(id: string): Promise<void>;
   onSettingsSaved?(id: string): void;
   settingsTimeoutMs?: number;
@@ -316,6 +318,21 @@ export class NativeSessionHeldError extends Error {
   constructor() {
     super('This conversation is still open in a terminal. Continue it there, or end it there first.');
     this.name = 'NativeSessionHeldError';
+  }
+}
+
+/**
+ * The agent a task runs on cannot start: missing, too old or signed out (ADR-0050). The
+ * notice it becomes carries the remedy the page offers beside it.
+ */
+export class AgentUnavailableError extends Error {
+  readonly params: Record<string, string>;
+  constructor(readonly key: string, params: Record<string, string>) {
+    super(key === 'notice.agentOutdated' ? `${params.agent ?? 'The agent'} is too old to run here. Update it, then try again.`
+      : key === 'notice.agentSignedOut' ? `${params.agent ?? 'The agent'} is not signed in on this Leader. Sign in, then send again.`
+        : `${params.agent ?? 'The agent'} is not installed on this Leader. Install it, then try again.`);
+    this.name = 'AgentUnavailableError';
+    this.params = params;
   }
 }
 
@@ -2483,6 +2500,14 @@ export class SessionManager {
     }
     // The terminal's own last mode and model, never Boss Agent's managed ones (ADR-0022, ADR-0025).
     const native = takeover ? this.nativeSettings(session.row.id) : null;
+    // An agent that cannot run says so, with its remedy, rather than crashing at start (ADR-0050).
+    const problem = await this.deps.agentProblem?.(agentKind);
+    if (problem) {
+      // Kept in the task's history too, where its conversation shows it with its remedy.
+      this.deps.log.append('agent.unavailable', session.row.id, { key: problem.key, params: problem.params });
+      throw new AgentUnavailableError(problem.key, problem.params);
+    }
+    if (abandoned()) return null;
     const adapter = this.deps.createAdapter({
       agentKind,
       cwd: session.row.cwd,
@@ -2684,7 +2709,28 @@ export class SessionManager {
     }
   }
 
-  private async evict(session: LiveSession, why: 'idle' | 'capacity' | 'finished'): Promise<void> {
+  /** Whether an intern on this agent is at work: starting, working or waiting on the Boss. */
+  kindAtWork(kind: string): boolean {
+    for (const session of this.sessions.values()) {
+      if ((session.row.agent_kind ?? CONFIG_DEFAULTS.agentKind) !== kind) continue;
+      if (['starting', 'working', 'parked'].includes(session.row.state)) return true;
+    }
+    return false;
+  }
+
+  /** Stops every agent process of a kind, its executable about to go; each task rests and resumes later (ADR-0050). */
+  async stopAgentsOf(kind: string): Promise<void> {
+    const stopping: Promise<void>[] = [];
+    for (const session of this.sessions.values()) {
+      if ((session.row.agent_kind ?? CONFIG_DEFAULTS.agentKind) !== kind || !session.adapter?.running) continue;
+      stopping.push(this.evict(session, 'removed').catch((error: unknown) => {
+        this.deps.logger.warn('could not stop an agent whose executable is being removed', { session_id: session.row.id, error: String(error) });
+      }));
+    }
+    await Promise.all(stopping);
+  }
+
+  private async evict(session: LiveSession, why: 'idle' | 'capacity' | 'finished' | 'removed'): Promise<void> {
     this.deps.logger.info('evicting warm Session', { session_id: session.row.id, why });
     const adapter = session.adapter;
     session.stopping = true;

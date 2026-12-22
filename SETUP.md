@@ -104,10 +104,12 @@ runs `scripts/install.mjs`. `scripts/dependencies.mjs --node` or `--hub` prepare
 only dependencies. `scripts/setup-common.mjs` supplies the bootstrap translator
 and private tool paths; `scripts/prepare.mjs` identifies installed deployments.
 
-Preparation checks executable versions and installs missing/older pnpm 9.15.9,
-and Claude Code 2.1.321 and Codex 0.166.0 on Leaders. Where the system's `node` is
-older than 22.13, it adds a private latest Node 24. Compatible newer agent
-binaries are retained. It checks Python, Make and C++ for native modules. Linux
+Preparation checks executable versions and installs a missing/older pnpm 9.15.9.
+Where the system's `node` is older than 22.13, it adds a private latest Node 24.
+It installs no agent: a Leader runs Claude Code, Codex, both or neither, and gets one
+when its Boss installs it from the Leader's Agents page on HQ or with
+`boss agent install` ([Agents on a Leader](#agents-on-a-leader)). It checks Python,
+Make and C++ for native modules. Linux
 Leaders explicitly get util-linux `flock`, ncurses `tic`, and tmux >=3.4. An older
 distribution tmux is supplemented by a private build of SHA-256-pinned tmux 3.5a
 using libevent/ncurses headers.
@@ -123,8 +125,8 @@ removing a lock left by an unhandled kill.
 The installer maintains the `~/.local/bin/boss` launcher and an owned
 `~/.local/share/boss-tools/environment.sh`, sourced from Bash/Zsh startup files
 without replacing existing initialization. Services find managed tools too.
-Leader integration installs hooks, the Linux Claude wrapper, and a missing terminal
-host. Integration, after an update's build too, runs on the interpreter each
+Leader integration installs hooks and the Linux Claude wrapper for each agent the Leader
+has, and a missing terminal host. Integration, after an update's build too, runs on the interpreter each
 service runs, read from the running service, so the hooks, the wrapper, the
 terminal host and the launchers all name that Node rather
 than the one the build ran on; the checkout's native modules load only in it. A
@@ -136,7 +138,11 @@ Running terminal hosts are never restarted and disabled/masked hosts are respect
 Codex's native feature command enables hooks; when its shared socket is absent,
 native `codex app-server daemon bootstrap` prepares durable local management.
 It does not enable native remote control or restart an existing shared server.
-The Boss still trusts changed hooks in `/hooks`; no trust store is edited.
+Boss Agent trusts the hooks it wrote itself, and only those, through Codex's own
+`hooks/list` and `config/batchWrite`, as Codex's `/hooks` "Trust all" writes trust
+([ADR-0050](./docs/adr/0050-a-leaders-agents-are-kept-from-hq-as-orca-keeps-them.md)).
+A hook anyone else wrote is left to the Boss; setup says so when Codex did not keep
+the trust.
 
 `pnpm run preinstall` runs the deployment dependency check automatically during
 pnpm installation. `pnpm build` integrates a matching deployment after compilation.
@@ -844,14 +850,18 @@ what the launcher and service run. An alias alone does not complete this stage.
 | `boss desk start` | Run the Desk in the foreground, before the Leader. |
 | `boss desk stage` | Stage a built update for a supervised, pinned Desk; wait for its switch if idle or eligible for a live handoff. |
 | `boss start` | Run the Leader and its upstream connection in the foreground. Requires its Desk. Run by the `boss-leader` service of an HQ-bound Linux Leader, it also installs or starts the terminal host its Terminals live in ([Terminals on HQ's page](#terminals-on-hqs-page-linux)). |
-| `boss terminal install` | Install the optional Linux `claude` wrapper and record the original executable in `agent.claude.bin`. |
+| `boss terminal install` | Install the optional Linux `claude` wrapper. It runs the Claude the Leader's tasks run ([Agents on a Leader](#agents-on-a-leader)). |
 | `boss terminal uninstall` | Remove only Boss Agent's wrapper; running persistent terminals are retained. |
 | `boss terminal start` | Run the independent persistent terminal host, normally under its service. |
 | `boss attach <intern-id>` | Reconnect to a persistent terminal and request keyboard control. |
+| `boss agent list` | Show this Leader's agents: which executable each runs, from where, its version, the oldest Boss Agent runs and the newest release. `--refresh` looks again; `--json` prints what HQ's Agents page reads. |
+| `boss agent install <claude\|codex>` | Install Boss Agent's own copy of an agent from its maker's newest release, then its hooks; again, to reinstall it. |
+| `boss agent update <claude\|codex>` | Update the agent the Leader runs: Boss Agent's copy to the newest release, or one the Boss installed with its own update command. |
+| `boss agent remove <claude\|codex>` | Remove Boss Agent's copy of an agent. One the Boss installed is never removed. |
 | `boss status` | See unarchived interns, pending Approvals and the hook audit tail. Works with the Leader stopped. |
 | `boss logs` | See what interns did, from the EventLog. Works with the Leader stopped. |
 | `boss service-logs` | See what the Leader, the Desk and HQ themselves logged, from this machine's files or through an HQ. See [Service logs](#service-logs). |
-| `boss doctor` | Diagnose local setup and upstream reachability. Exits non-zero on a failure, but warnings still exit 0. Phone delivery, card taps and hook trust require separate acceptance. |
+| `boss doctor` | Diagnose local setup and upstream reachability. Exits non-zero on a failure, but warnings still exit 0. An agent missing is no failure; none at all, or one older than Boss Agent runs, is a warning. Phone delivery, card taps and hook trust require separate acceptance. |
 | `boss observe` | Install or remove the hooks that watch terminal interns. |
 | `boss service` | Print or write the systemd user unit (launchd agent on macOS). |
 | `boss hook-command` | Print the hook command line that gets installed. |
@@ -1065,6 +1075,65 @@ and reboot. Agent sign-in, hook trust and the phone/card/real-session gates belo
 remain required for completion. The block installs software and hooks, but never
 grants trust or runs an instruction.
 
+### Agents on a Leader
+
+A Leader runs Claude Code, Codex, both or neither
+([ADR-0050](./docs/adr/0050-a-leaders-agents-are-kept-from-hq-as-orca-keeps-them.md)).
+HQ's Leader management links each Leader's Agents page from its Agent column;
+`boss agent` does the same on the Leader itself.
+
+- **Which executable.** For each agent, in this order: the Command the Boss set
+  (`agent.claude.bin`, `agent.codex.bin`); else one the Boss installed themselves,
+  on the service's `PATH`, the login shell's (read with `$SHELL -ilc` and
+  `BOSS_SHELL_PATH_PROBE=1` at start, every ten minutes and on Refresh), then the
+  usual install folders (`~/.local/bin`, npm's, nvm's, Volta, asdf, fnm, mise, pnpm,
+  Yarn and Bun global folders, `/usr/local/bin`, Homebrew, Snap and Nix); else Boss
+  Agent's own copy. The Claude wrapper and the private toolchain's links are never
+  taken for the Boss's own.
+- **Boss Agent's copy** lives in `~/.local/share/boss-tools/agents/<kind>/<version>/`,
+  linked from `~/.local/share/boss-tools/agents/bin/`, which integration puts last on
+  the login shell's `PATH`. An install downloads the maker's newest release: Claude
+  Code from `downloads.claude.ai/claude-code-releases`, on the channel Claude's own
+  `autoUpdatesChannel` names (`latest` by default), checked against its manifest's
+  size and SHA-256; Codex's package from `releases.openai.com/codex`, or GitHub's copy
+  of the release when that fails, checked against its SHA-256. The copy must answer
+  `--version` as that release before it is linked. A download is retried three times
+  and an install has 45 minutes. A copy an intern runs stays until nothing runs it.
+  An npm copy integration installed before ADR-0050 counts as Boss Agent's copy and
+  moves to that folder once.
+- **After an install** the Leader installs that agent's hooks, as
+  `boss observe --install-hooks` does, trusts Boss Agent's own Codex hooks, prepares
+  Codex's shared server, and installs the Claude wrapper, as the setup policy in
+  `<leader-config>.setup.json` allows.
+- **Updates.** Boss Agent's copy is updated to the newest release; one the Boss
+  installed runs its own `claude update` or `codex update`, never with sudo. Where
+  this account cannot write that install's folder, the Agents page shows the command
+  to run instead. Every Claude Boss Agent starts runs with `DISABLE_AUTOUPDATER=1`, so
+  its updates follow the User's Agent updates setting on HQ: Off, Reminder (the
+  default: each newer release is offered) or Automatic (HQ updates each agent when no
+  intern on it is at work; a failure reaches the Boss as an Automatic updates
+  notice). Codex's shared server updates itself; that is Codex's own, and the version
+  shown is the CLI's.
+- **Oldest version.** Claude Code 2.1.321 and Codex 0.166.0. An older one is offered
+  an update and starts no task.
+- **Default agent.** `agent.kind` `auto` gives a task the first agent that can run,
+  Claude Code before Codex. One switched off (`agent.<kind>.enabled: false`) is not
+  offered for new tasks.
+- **Sign-in** stays the agent's own. A task whose agent is not signed in says so with
+  Sign in, which opens a Terminal on the Leader running `claude auth login` or
+  `codex login --device-auth`; each agent on the Agents page has Sign in too. Before
+  starting an agent the Leader asks `claude auth status` (a token in the environment
+  counts) or `codex login status` (a key in the environment, or a provider of the
+  Boss's own in `config.toml`, counts); neither reads the network. Codex's device
+  sign-in must be allowed in the ChatGPT account's security settings first.
+- **Once, on the first start after updating**, a Leader carries an earlier
+  configuration over: an executable recorded in `agent.<kind>.bin` or `agent.bin`
+  that it finds by itself anyway is removed, and `agent.kind` `claude`, which
+  `boss init` wrote, becomes `auto`; `codex` stays.
+
+**Check:** `boss agent list` names each agent's executable, where it came from and
+its version, as HQ's Agents page does.
+
 ### Manual Leader configuration
 
 A Leader is a machine whose agents Boss Agent watches and runs. It answers to an IM
@@ -1211,12 +1280,13 @@ them to save it themselves.
    Codex 0.166.0 can enable hooks by default without an explicit setting.
    `doctor` checks the native effective feature state, falling back to explicit
    configuration when the CLI cannot report it. Automatic setup enables hooks
-   using Codex's own command. The Boss must still trust the hook: in current versions,
-   open `/hooks` in the CLI to review and trust each Boss Agent hook. Where available,
-   the read-only `hooks/list` API reports each hook's enabled and trust status.
-   An enabled but untrusted hook still does not run. Reopen the agent after
-   installation so it loads the added hooks. `boss observe --uninstall-hooks`
-   removes exactly what was added.
+   using Codex's own command. Boss Agent then trusts its own hooks, and only those,
+   through Codex's `hooks/list` and `config/batchWrite`, as `/hooks` "Trust all" does
+   ([ADR-0050](./docs/adr/0050-a-leaders-agents-are-kept-from-hq-as-orca-keeps-them.md));
+   `hooks/list` reports each hook's enabled and trust status afterwards. Should Codex
+   not keep it, open `/hooks` and trust them there. An enabled but untrusted hook
+   still does not run. Reopen the agent after installation so it loads the added
+   hooks. `boss observe --uninstall-hooks` removes exactly what was added.
 
    Claude Code gets six events: `PermissionRequest`, `Stop`, `StopFailure`,
    `UserPromptSubmit`, `SessionStart` and `SessionEnd`, each with
@@ -1228,7 +1298,7 @@ them to save it themselves.
    `doctor` warns `observe (…) is out of date` until it does. Without it,
    terminal interns read as working until they first rest, and one whose
    terminal is closed under it stays listed. Rerunning it changes the Codex
-   hook command, so Codex asks for trust again.
+   hook command, which Boss Agent then trusts again.
 
    Project display names are the last component of each intern's saved working
    directory, regardless of whether it came from a terminal, a configured Project
@@ -1313,8 +1383,8 @@ them to save it themselves.
    relays `request_user_input` as ordinary question cards. The default socket is
    `~/.codex/app-server-control/app-server-control.sock`; `CODEX_HOME` moves it.
    Run the Leader under the same user and with the same `CODEX_HOME` as the native
-   Codex client, and ensure `agent.bin` / `agent.codex.bin` selects a binary with
-   this proxy command (verified with 0.166.0). The proxy carries raw bytes; Boss Agent
+   Codex client, and ensure the Codex the Leader runs ([Agents on a Leader](#agents-on-a-leader))
+   has this proxy command (verified with 0.166.0). The proxy carries raw bytes; Boss Agent
    performs a WebSocket handshake over it before sending native protocol messages.
    JSON lines written directly to the control socket do not initialize a client.
    Setup uses native `codex app-server daemon bootstrap` when its shared socket
@@ -1471,8 +1541,9 @@ them to save it themselves.
    Check every agent in scope separately. File presence proves installation,
    not enablement or trust. `doctor` does not establish Codex trust. If the
    installed Codex exposes the read-only `hooks/list` API, use its native enabled
-   and trust status; otherwise have the Boss review `/hooks`. Never modify
-   Codex's trust store or use a trust-bypass flag as an installation shortcut.
+   and trust status; otherwise have the Boss review `/hooks`. Never write Codex's
+   trust by hand or use a trust-bypass flag as an installation shortcut: integration
+   trusts Boss Agent's own hooks through Codex itself, and nothing else.
    If the agent version differs from the one verified here, establish its actual
    behavior rather than assuming all events work identically.
 
@@ -2312,6 +2383,7 @@ paid for by that key alone, and an account without one has no Secretary.
 | `BOSS_PTY_SESSION` | owned Claude terminals and the hook | Internal ID of the owned intern. Only hooks reporting this exact ID use the owned terminal's connection. |
 | `BOSS_PTY_SOCKET` | owned Claude terminals and the hook | Internal private `hook.sock`, under the `pty/` directory beside the Daemon's socket. Set together with `BOSS_PTY_SESSION`; do not set it in a login shell. |
 | `BOSS_HELPER` | the hook | Set internally on Boss Agent's own helper processes, such as the title helpers. A hook that sees it reports nothing and hands any request back, so a helper never becomes an intern. Never set it yourself. |
+| `BOSS_SHELL_PATH_PROBE` | the Boss's login shell profile | `1` while a Leader reads the login shell's `PATH` to find agents the Boss installed ([Agents on a Leader](#agents-on-a-leader)). A profile that prints or waits can skip that when it is set. |
 | `BOSS_TELEGRAM_TOKEN` | the Telegram Connector | The bot token, when `connector.tokenPath` is unset. |
 | `BOSS_FEISHU_APP_SECRET` | the Feishu Connector | The app secret, when `connector.appSecretPath` is unset. |
 | `BOSS_DINGTALK_CLIENT_SECRET` | the DingTalk Connector | The client secret, when `connector.clientSecretPath` is unset. |
@@ -2382,11 +2454,14 @@ directory the file is in.
 | `approvalHardCapMs` | `null` | Deny an Approval older than this. `null` waits forever. |
 | `logLevel` | `"info"` | `debug`, `info`, `warn` or `error`: the least severe level written to the service manager's journal. The files in `logs/` record every level whatever this says. |
 | `language` | `null` | The language the bot speaks: a tag with a catalog in `packages/i18n/locales/`, such as `"zh-CN"`. `null` is English. |
-| `agent.kind` | `"claude"` | The agent a Project gets unless it names one: `claude` or `codex`. |
-| `agent.bin` | `"claude"` | That agent's executable. |
+| `agent.kind` | `"auto"` | The agent a Project gets unless it names one: `claude`, `codex`, or `auto` for the first of them the Leader can run, Claude Code before Codex. The Agents page on HQ sets it. |
+| `agent.bin` | `"claude"` | That agent's executable, from before each agent had its own `bin`. A Leader moves one it finds by itself anyway out once ([Agents on a Leader](#agents-on-a-leader)). |
 | `agent.model` | `null` | Its model. `null` leaves the choice to the agent. |
 | `agent.titleTasks` | `true` | Ask the agent's own titler to name a task Boss Agent started that its agent has not named: one small model request per untitled task ([ADR-0021](./docs/adr/0021-tasks-are-titled-by-their-agents-own-titler.md)). `false` makes none. Terminal interns are never affected. |
-| `agent.claude.bin`, `agent.claude.model`, `agent.codex.bin`, `agent.codex.model` | `null` | Per-agent overrides, for a Leader whose Projects use both agents. |
+| `agent.claude.bin`, `agent.codex.bin` | `null` | The executable the Boss set for that agent, its Command on the Agents page. `null` finds one: the Boss's own install, then Boss Agent's copy. |
+| `agent.claude.model`, `agent.codex.model` | `null` | That agent's default model. |
+| `agent.claude.enabled`, `agent.codex.enabled` | `true` | Whether it is offered for new tasks. `false` keeps its running tasks and hooks. |
+| `agent.claude.env`, `agent.codex.env` | `{}` | Variables the agent runs with, such as a gateway's address and token: every agent Boss Agent starts gets them, the Claude wrapper's too. Set on the Agents page, where values are never shown again; HQ passes them through and keeps none. Keep this file at mode `0600`. |
 | `agent.ask`, `projects[].ask` | none | Ignored ([ADR-0011](./docs/adr/0011-boss-agent-makes-no-decisions.md)), and `start` and `doctor` say so. Permission rules go in the agent's own settings. |
 | `projects` | required | An array of registered Projects. `[]` is valid, including after deleting the last registration; existing interns retain their saved directories and configuration. |
 | `projects[].name` | required | Unique on this Leader; the identifier used by `/new` and Project defaults. Display names use the working directory's last component. |
@@ -3314,14 +3389,15 @@ loginctl enable-linger "$USER"
 boss terminal install
 ```
 
-The wrapper installer retains the native executable and saves its absolute path
-as `agent.claude.bin` in this Leader's config. It creates `~/.boss/bin/claude`
+The wrapper installer retains the native executable and records nothing in the
+config: each launch finds Claude as the Leader's tasks do. It creates `~/.boss/bin/claude`
 (under the configured Leader home). Put its directory first in the login shell's
 PATH, preserving existing entries, then verify a fresh login shell. Another
 program at the wrapper path is never replaced. The native path remains usable
 for maintenance; metadata, management and print-mode calls pass through.
-Launching-shell settings and environment are preserved. Internal helpers call
-the saved native executable directly, avoiding wrapper recursion.
+Launching-shell settings and environment are preserved, with the Leader's
+`agent.claude.env` and Claude's own updater off added. Internal helpers call the
+native executable directly, avoiding wrapper recursion.
 
 The host has its own service and cgroup, without stop propagation from Desk
 or the Leader. Its private directory is `~/.boss/terminal-<socket-hash>/`, beside

@@ -19,6 +19,7 @@ export * from './plan.js';
 export * from './assistant.js';
 export * from './status.js';
 export * from './node-report.js';
+export * from './agents.js';
 export * from './system-report.js';
 export * from './elicitation.js';
 export * from './control.js';

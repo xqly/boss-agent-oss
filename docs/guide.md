@@ -37,13 +37,13 @@ input ([ADR-0018](./adr/0018-session-policy-independent-of-origin.md)).
 ## Requirements
 
 - Node 20 or newer, and pnpm
-- Claude Code with the hooks described in [SETUP.md](../SETUP.md); native build tools for `node-pty` on platforms without a prebuilt binary. See [Upgrades](#upgrades) for the real-agent acceptance checks.
+- Claude Code or Codex, which HQ's Agents page can install, with the hooks described in [SETUP.md](../SETUP.md); native build tools for `node-pty` on platforms without a prebuilt binary. See [Upgrades](#upgrades) for the real-agent acceptance checks.
 - A chat credential for **Telegram** (a bot token), **Feishu/Lark** (a self-built app), or **DingTalk** (an enterprise-internal robot). A standalone Leader has its own credential; Leaders bound to HQ use their User's HQ-hosted bot ([ADR-0015](./adr/0015-hub-owns-messaging-for-bound-nodes.md)).
 
 ## Install
 
-For a deployment with dependencies, PATH, background services, terminal tools
-and agent binaries prepared automatically, use the shared installer:
+For a deployment with dependencies, PATH, background services and terminal tools
+prepared automatically, use the shared installer:
 
 ```bash
 bash scripts/install.sh --role hub --public-url https://hub.example.com
@@ -53,7 +53,8 @@ Supply an already reachable HTTPS address, or use the installer's TLS options.
 For new Leaders, **Add Leader** on HQ's page gives one command that downloads and
 installs everything. Installation and later updates share dependency checks,
 including tmux >=3.4 on older distributions, flock, tic and native build tools.
-Agent sign-in and hook trust still require your authorization. See
+A Leader gets Claude Code or Codex when you install it from that Leader's **Agents**
+page on HQ, or with `boss agent install`; you sign in to it yourself. See
 [automatic installation](../SETUP.md#automatic-installation-and-updates) for the
 supported platforms, Leader installation, exclusions and acceptance checks.
 

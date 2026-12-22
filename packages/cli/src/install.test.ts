@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { promisify } from 'node:util';
 
@@ -80,12 +80,13 @@ describe('installation dependencies', () => {
     assert.deepEqual(readdirSync(m.home), []);
   });
 
-  it('prepares a missing toolchain and both agents on ARM64, verifies them and is idempotent offline', async () => {
+  it('prepares a missing toolchain on ARM64 but no agent, verifies it and is idempotent offline', async () => {
     const m = machine({ node: 'v20.19.0', pnpm: '', claude: '', codex: '' });
     await ensureDependencies(m.options);
     assert.equal(m.downloads.length, 2);
     assert.match(m.downloads[1]!, /linux-arm64/);
-    assert.equal(m.commands.filter((call) => call.command === 'npm').length, 3);
+    // A Leader gets an agent when its Boss installs one, never from preparing a build (ADR-0050).
+    assert.deepEqual(m.commands.filter((call) => call.command === 'npm').map((call) => call.args.at(-1)), ['pnpm@9.15.9']);
     const before = m.commands.length;
     await ensureDependencies({ ...m.options, fetchFile: () => { throw new Error('offline'); } });
     assert.equal(m.commands.length, before);
@@ -111,13 +112,14 @@ describe('installation dependencies', () => {
     assert.equal(existsSync(join(m.home, '.local/share/boss-tools/install.lock')), false);
   });
 
-  it('retains old agent releases while adding a new private executable', async () => {
-    const m = machine({ claude: '2.0.0' });
+  it('leaves an old or missing agent as it is: an update installs none', async () => {
+    const m = machine({ claude: '2.0.0', codex: '' });
     const old = join(m.home, '.local/share/boss-tools/releases/claude-2.0.0/bin/claude');
     m.put(old, 'still running');
     await ensureDependencies(m.options);
     assert.equal(readFileSync(old, 'utf8'), 'still running');
-    assert.equal(readFileSync(join(m.home, '.local/share/boss-tools/bin/claude'), 'utf8'), '2.1.321');
+    assert.deepEqual(m.commands, []);
+    assert.equal(existsSync(join(m.home, '.local/share/boss-tools/bin/claude')), false);
   });
 
   it('prepares a Hub on the system Node without agents or Linux-only terminal tools', async () => {
@@ -301,6 +303,23 @@ if (process.argv.includes('enable')) writeFileSync(${JSON.stringify(state)}, '1'
     assert.equal(commands.split('enable --now boss-terminal').length - 1, 1);
     assert.equal(commands.split('daemon bootstrap').length - 1, 1);
     assert.doesNotMatch(commands, /restart|remote-control/);
-    assert.equal(basename(JSON.parse(readFileSync(config, 'utf8')).agent.claude.bin), 'claude');
+    // No executable is recorded: one recorded would become the Boss's command (ADR-0050).
+    assert.deepEqual(JSON.parse(readFileSync(config, 'utf8')).agent, { kind: 'claude', bin: 'claude' });
+  });
+
+  it('integrates a Leader with no agent at all, so an update never stops on one missing', async () => {
+    const m = machine();
+    const bin = join(m.root, 'bin');
+    const stub = (name: string, body: string) => m.put(join(bin, name), '#!' + process.execPath + '\n' + body);
+    stub('tmux', 'console.log("tmux 3.4");');
+    stub('flock', 'console.log("flock 2.39");');
+    stub('systemctl', 'if (process.argv.includes("show")) console.log("LoadState=loaded\\nUnitFileState=enabled\\nActiveState=active");');
+    const config = join(m.home, '.boss/config.json');
+    m.put(config, JSON.stringify({ hub: { url: 'https://hub.example.test', tokenPath: 'node.token' }, projects: [] }));
+    // Only the fixture's own tools on the path: an agent this machine has must not be found.
+    const env = { ...process.env, HOME: m.home, BOSS_HOME: join(m.home, '.boss'), CODEX_HOME: join(m.home, '.codex'), CLAUDE_CONFIG_DIR: join(m.home, '.claude'), PATH: bin };
+    await exec(process.execPath, [join(root, 'scripts/install.mjs'), '--integrate', '--role', 'node', '--config', config], { env });
+    assert.equal(existsSync(join(m.home, '.codex/hooks.json')), false);
+    assert.equal(existsSync(join(m.home, '.boss/bin/claude')), false);
   });
 });

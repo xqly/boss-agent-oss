@@ -26,7 +26,8 @@ export type ActionWatch =
   | { kind: 'leader.update'; node: string; update_id: string }
   | { kind: 'knowledge'; node: string; project: string }
   | { kind: 'channel.scan'; channel: string }
-  | { kind: 'hq.update'; update_id: string | null };
+  | { kind: 'hq.update'; update_id: string | null }
+  | { kind: 'agent.job'; node: string; agent: string; job_id: string };
 
 export interface ActionResult {
   type: string;
@@ -333,6 +334,24 @@ export async function runAction(deps: CardDeps, userId: string, card: AssistantC
       }));
     case 'leaders.auto_update':
       return done(await call({ method: 'PUT', path: '/api/v1/settings', body: { auto_update_leaders: action.on } }));
+    case 'agent.install':
+    case 'agent.update':
+    case 'agent.remove': {
+      const answer = await call({ method: 'POST', path: `/api/v1/nodes/${node()}/agents`, body: { action: action.type.slice('agent.'.length), kind: text('agent') } });
+      if (answerError(answer)) return done(answer);
+      const agents = ((body(answer).state ?? {}) as { agents?: Array<{ kind?: string; job?: { id?: string } | null }> }).agents ?? [];
+      const job = agents.find((agent) => agent.kind === text('agent'))?.job;
+      if (!job?.id) return done(answer);
+      return { result: { type: action.type, status: 'running', watch: { kind: 'agent.job', node: text('node'), agent: text('agent'), job_id: job.id } } };
+    }
+    case 'agent.default':
+      return done(await call({ method: 'POST', path: `/api/v1/nodes/${node()}/agents`, body: { action: 'default', value: text('default_agent') } }));
+    case 'agent.enabled':
+      return done(await call({ method: 'POST', path: `/api/v1/nodes/${node()}/agents`, body: { action: 'enabled', kind: text('agent'), value: action.on === true } }));
+    case 'agent.command':
+      return done(await call({ method: 'POST', path: `/api/v1/nodes/${node()}/agents`, body: { action: 'command', kind: text('agent'), value: typeof action.command === 'string' && action.command.trim() ? action.command.trim() : null } }));
+    case 'agents.updates':
+      return done(await call({ method: 'PUT', path: '/api/v1/settings', body: { agent_updates: text('updates') } }));
     case 'secretary.model':
       return done(await call({ method: 'PUT', path: '/api/v1/settings/assistant', body: { model: typeof action.model === 'string' ? action.model : null } }));
     case 'hq.check': {

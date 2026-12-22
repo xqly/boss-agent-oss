@@ -5,22 +5,32 @@ import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import { atLeast, DEPENDENCIES, ensureDependencies, findExecutable } from './dependencies.mjs';
+import { ensureDependencies, findExecutable } from './dependencies.mjs';
 import { atomicJson, capture, checkout, run, SERVICES, setupTranslator, shellQuote, toolsEnvironment, toolsHome } from './setup-common.mjs';
 
-/** Add one owned source line; retain existing shell initialization byte for byte. */
-export function installPath({ home = homedir(), directories, first = [], remove = [], i18n = setupTranslator() }) {
+/**
+ * Add one owned source line; retain existing shell initialization byte for byte. `last`
+ * folders go after everything else on the path, as Boss Agent's own agent copies do, so
+ * an agent the Boss installed themselves comes first (ADR-0050).
+ */
+export function installPath({ home = homedir(), directories, first = [], last = [], remove = [], i18n = setupTranslator() }) {
   const path = join(toolsHome({ ...process.env, HOME: home }), 'environment.sh');
   const header = '# boss managed PATH v1';
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const previous = existsSync(path) ? readFileSync(path, 'utf8') : '';
   const saved = /^# directories: (.+)$/m.exec(previous)?.[1];
   const preferred = /^# first: (.+)$/m.exec(previous)?.[1];
-  first = [...new Set([...first, ...(preferred ? JSON.parse(preferred) : [])])].filter((dir) => !remove.includes(dir));
-  directories = [...new Set([...first, ...directories, ...(saved ? JSON.parse(saved) : [])])].filter((dir) => !remove.includes(dir));
+  const trailing = /^# last: (.+)$/m.exec(previous)?.[1];
+  last = [...new Set([...last, ...(trailing ? JSON.parse(trailing) : [])])].filter((dir) => !remove.includes(dir));
+  first = [...new Set([...first, ...(preferred ? JSON.parse(preferred) : [])])].filter((dir) => !remove.includes(dir) && !last.includes(dir));
+  directories = [...new Set([...first, ...directories, ...(saved ? JSON.parse(saved) : [])])].filter((dir) => !remove.includes(dir) && !last.includes(dir));
   const prefix = shellQuote(directories.join(':'));
+  const suffix = last.length ? shellQuote(last.join(':')) : null;
   const lines = [header, '# directories: ' + JSON.stringify(directories), '# first: ' + JSON.stringify(first),
-    `case "$PATH" in ${prefix}|${prefix}:*) ;; *) PATH=${prefix}:"$PATH" ;; esac`, 'export PATH', ''];
+    ...(suffix ? ['# last: ' + JSON.stringify(last)] : []),
+    `case "$PATH" in ${prefix}|${prefix}:*) ;; *) PATH=${prefix}:"$PATH" ;; esac`,
+    ...(suffix ? [`case ":$PATH:" in *:${suffix}:*) ;; *) PATH="$PATH":${suffix} ;; esac`] : []),
+    'export PATH', ''];
   if (existsSync(path) && !readFileSync(path, 'utf8').startsWith(`${header}\n`)) throw new Error(i18n.t('setup.foreign', { path }));
   writeFileSync(path, lines.join('\n'), { mode: 0o600 });
   const line = `[ ! -f ${shellQuote(path)} ] || . ${shellQuote(path)}`;
@@ -78,49 +88,20 @@ function writeLauncher({ path, marker, cli, node, i18n }) {
 }
 
 export async function integrateNode({ configPath, root = checkout, env = process.env, policy = {}, execute = run, read = capture, platform = process.platform, i18n = setupTranslator() } = {}) {
-  const { loadConfig, agentBinFor } = await import(pathToFileURL(join(root, 'packages/daemon/dist/index.js')).href);
-  const { runObserve } = await import(pathToFileURL(join(root, 'packages/cli/dist/observe.js')).href);
-  const { installTerminalWrapper } = await import(pathToFileURL(join(root, 'packages/cli/dist/terminal.js')).href);
+  const { loadConfig } = await import(pathToFileURL(join(root, 'packages/daemon/dist/index.js')).href);
+  const { integrateAgents } = await import(pathToFileURL(join(root, 'packages/cli/dist/agent-integrate.js')).href);
   const { runService } = await import(pathToFileURL(join(root, 'packages/cli/dist/service.js')).href);
-  let config = loadConfig(configPath, env);
+  const config = loadConfig(configPath, env);
   if (!config.configPath) throw new Error(i18n.t('setup.configRequired'));
-  const raw = JSON.parse(readFileSync(config.configPath, 'utf8'));
-  let changed = false;
-  for (const kind of ['claude', 'codex']) {
-    const bin = agentBinFor(config, kind);
-    let output = '';
-    try { output = read(bin, ['--version'], { env }); } catch { /* select a prepared binary */ }
-    if (!atLeast(output, DEPENDENCIES[kind].version)) {
-      const replacement = findExecutable(kind, env);
-      if (!replacement || !atLeast(read(replacement, ['--version'], { env }), DEPENDENCIES[kind].version)) throw new Error(i18n.t('setup.missing', { tools: kind }));
-      raw.agent ??= {};
-      raw.agent[kind] = { ...raw.agent[kind], bin: replacement };
-      changed = true;
-    }
-  }
-  if (changed) { atomicJson(config.configPath, raw); config = loadConfig(config.configPath, env); }
   const policyPath = config.configPath + '.setup.json';
   const saved = existsSync(policyPath) ? JSON.parse(readFileSync(policyPath, 'utf8')) : {};
   const settings = { observe: true, persistentTerminal: platform === 'linux', forms: false, ...saved, ...policy };
-  const pending = [];
-  if (settings.observe) {
-    // Use Codex's own feature command; never synthesize a trust decision or modify
-    // its private trust database. Creating this home also lets observe discover a
-    // freshly installed Codex before its first login.
-    const nativeHome = env.CODEX_HOME || join(env.HOME || homedir(), '.codex');
-    mkdirSync(nativeHome, { recursive: true, mode: 0o700 });
-    const features = read('codex', ['features', 'list'], { env });
-    if (!/^hooks\s+\S+\s+true\s*$/m.test(features)) await execute('codex', ['features', 'enable', 'hooks'], { env });
-    const outcomes = runObserve({ install: true, agent: 'all', configPath: config.configPath, forms: settings.forms, env });
-    if (outcomes.some((outcome) => outcome.agent === 'codex' && outcome.result?.action === 'installed')) pending.push(i18n.t('setup.hookTrust'));
-    // Let the native CLI install its durable local management. Never restart an
-    // existing shared server or enable Codex's separate remote-control feature.
-    if (!existsSync(join(nativeHome, 'app-server-control/app-server-control.sock'))) {
-      await execute('codex', ['app-server', 'daemon', 'bootstrap'], { env });
-    }
-  }
+  // Each agent the Leader has, and only those: a Leader runs Claude Code, Codex, both or
+  // neither, and gets an agent when its Boss installs one (ADR-0050). Codex's hook
+  // feature, Boss Agent's own hooks and Codex's trust in them, its shared server, and the
+  // Claude wrapper; a hook anyone else wrote is never trusted here.
+  const pending = (await integrateAgents({ config, env, policy: settings, platform })).map((key) => i18n.t(key));
   if (settings.persistentTerminal && platform === 'linux') {
-    installTerminalWrapper(config, true);
     const terminalUnit = SERVICES.terminal;
     const state = read('systemctl', ['--user', 'show', terminalUnit, '-p', 'LoadState', '-p', 'UnitFileState', '-p', 'ActiveState'], { env });
     if (/^LoadState=not-found$/m.test(state)) {
@@ -135,6 +116,7 @@ export async function integrateNode({ configPath, root = checkout, env = process
     ...(settings.persistentTerminal && platform === 'linux' ? [join(config.home, 'bin')] : []),
     join(toolsHome(env), 'bin'), dirname(findExecutable('node', env) ?? process.execPath), join(env.HOME || homedir(), '.local/bin'),
   ], first: settings.persistentTerminal && platform === 'linux' ? [join(config.home, 'bin')] : [],
+  last: [join(toolsHome(env), 'agents', 'bin')],
   remove: settings.persistentTerminal ? [] : [join(config.home, 'bin')], i18n });
   atomicJson(policyPath, settings);
   return pending;

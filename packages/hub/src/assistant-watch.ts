@@ -135,6 +135,18 @@ export class CardWatcher {
           ? { status: 'done', result: { stage: 'succeeded' } }
           : { status: 'failed', code: 'update_failed', ...(update.error_key ? { key: update.error_key } : {}), text: `the update ended ${update.stage}` };
       }
+      case 'agent.job': {
+        const answer = await this.deps.call(ownerId, { method: 'GET', path: `/api/v1/nodes/${encodeURIComponent(watch.node)}/agents` });
+        if (answer.status !== 200) return null;
+        const agents = ((answer.body?.state ?? {}) as { agents?: Array<{ kind?: string; job?: { id?: string; stage?: string; error?: { key?: string } | null } | null }> }).agents ?? [];
+        const job = agents.find((agent) => agent.kind === watch.agent)?.job;
+        // A finished job is kept a while; one no longer there succeeded, as only success is dropped soon.
+        if (!job || job.id !== watch.job_id || job.stage === 'succeeded') return { status: 'done', result: { stage: 'succeeded' } };
+        if (job.stage === 'failed' || job.stage === 'cancelled') {
+          return { status: 'failed', code: `agent_${job.stage}`, ...(job.error?.key ? { key: job.error.key } : {}), text: `the agent's job ended ${job.stage}` };
+        }
+        return null;
+      }
       case 'hq.update': {
         const answer = await this.deps.call(ownerId, { method: 'GET', path: '/api/v1/hub/update' });
         const update = (answer.body?.update ?? null) as { update_id?: string; stage?: string; error_key?: string | null } | null;

@@ -31,6 +31,7 @@ const FILES: Record<string, { file: string; type: string; headers?: Readonly<Rec
   '/markdown.js': { file: 'markdown.js', type: 'text/javascript; charset=utf-8' },
   '/icons.js': { file: 'icons.js', type: 'text/javascript; charset=utf-8' },
   '/status.js': { file: 'status.js', type: 'text/javascript; charset=utf-8' },
+  '/agents.js': { file: 'agents.js', type: 'text/javascript; charset=utf-8' },
   '/sound.js': { file: 'sound.js', type: 'text/javascript; charset=utf-8' },
   '/shells.js': { file: 'shells.js', type: 'text/javascript; charset=utf-8' },
   '/todos.js': { file: 'todos.js', type: 'text/javascript; charset=utf-8' },

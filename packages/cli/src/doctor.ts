@@ -3,7 +3,7 @@ import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { NAMES, createLinkPair, createLogger, createMemoryStore, silentLogger } from '@boss/protocol';
-import { ConfigError, agentBinFor, agentKindFor, loadConfig, type DaemonConfig, type UpstreamConfig } from '@boss/daemon';
+import { ConfigError, agentKindFor, loadConfig, type DaemonConfig, type UpstreamConfig } from '@boss/daemon';
 import { TelegramConnector, parseTelegramConfig } from '@boss/connector-telegram';
 import { FeishuConnector, parseFeishuConfig } from '@boss/connector-feishu';
 import { DingTalkConnector, parseDingTalkConfig } from '@boss/connector-dingtalk';
@@ -17,6 +17,8 @@ import { isListening } from './status.js';
 import { ClaudeTerminalHost, terminalRoot } from '@boss/agent-claude';
 import { ShellHost } from './shell-host.js';
 import { resolveConnectorPaths } from './connectors.js';
+import { AGENT_FACTS, AGENT_KINDS, olderThan, type AgentKind } from './agent-catalog.js';
+import { agentPaths, locateAgent } from './agent-locate.js';
 
 export interface Check {
   name: string;
@@ -54,16 +56,22 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<Check[]> {
     return checks;
   }
 
-  // Every agent some Project actually runs on, not just the default: a Codex Project on
-  // a Node without Codex fails at its first task, long after start-up looked fine.
+  // Each agent the Leader has. One missing is no failure (ADR-0050): a Leader runs Claude
+  // Code, Codex or both, and none is a warning, as is one too old to run or one a Project
+  // names that is not there.
   const unit = installedUnit();
-  for (const kind of agentKindsInUse(config)) {
-    const bin = agentBinFor(config, kind);
-    checks.push(agentBinaryCheck(kind, bin, kind !== config.agent.kind));
+  const named = new Set(agentKindsInUse(config));
+  let usable = 0;
+  for (const kind of AGENT_KINDS) {
+    const check = agentCheck(config, kind, named.has(kind));
+    if (!check) continue;
+    checks.push(check.check);
+    if (check.usable) usable++;
     // Immediately after, because it contradicts the check above when it fires.
-    const supervised = supervisedAgentCheck(bin, unit);
+    const supervised = check.bare ? supervisedAgentCheck(check.bare, unit) : null;
     if (supervised) checks.push(supervised);
   }
+  if (!usable) checks.push({ name: 'agent', status: 'warn', detail: 'no agent can run tasks here: install Claude Code or Codex from the Agents page on HQ, or with "boss agent install claude|codex"' });
   checks.push(writableCheck('state directory', dirname(config.databasePath)));
   checks.push(hookBinaryCheck());
   checks.push(await daemonCheck(config));
@@ -120,20 +128,35 @@ function nodeVersionCheck(): Check {
     : { name: 'node', status: 'fail', detail: `${process.versions.node} — Boss Agent needs Node 20 or newer` };
 }
 
-/** The default agent first, then any other a Project names. */
+/** The agents the default and the Projects name explicitly; `auto` names none. */
 function agentKindsInUse(config: DaemonConfig): string[] {
-  return [...new Set([config.agent.kind, ...config.projects.map((project) => agentKindFor(config, project))])];
+  return [...new Set([...(config.agent.kind === 'auto' ? [] : [config.agent.kind]), ...config.projects.flatMap((project) => project.agent ? [agentKindFor(config, project)] : [])])];
 }
 
-function agentBinaryCheck(kind: string, bin: string, named: boolean): Check {
-  // Named for its kind only when there is more than one, so a single-agent Node's
-  // report reads as it always has.
-  const name = named ? `agent (${kind})` : 'agent';
+/**
+ * One agent as the Desk finds it: the Boss's command, their own install, then Boss
+ * Agent's copy. Null for an agent that is not there and nothing names. `bare` is a
+ * bare command name, which only a service's path resolves.
+ */
+function agentCheck(config: DaemonConfig, kind: AgentKind, named: boolean): { check: Check; usable: boolean; bare: string | null } | null {
+  const name = `agent (${kind})`;
+  const command = config.agent.perKind[kind]?.bin ?? (config.agent.kind === kind && config.agent.bin !== kind ? config.agent.bin : null);
+  const located = locateAgent({ kind, command, paths: agentPaths(process.env, config.home), pathDirs: (process.env.PATH ?? '').split(':').filter(Boolean) });
+  const bare = command && !command.includes('/') ? command : null;
+  if (!located) {
+    return named ? { check: { name, status: 'warn', detail: `not installed, though this Leader names it: install it from the Agents page on HQ, or with "boss agent install ${kind}"` }, usable: false, bare } : null;
+  }
   try {
-    const version = execFileSync(bin, ['--version'], { encoding: 'utf8', timeout: 20_000 }).trim();
-    return { name, status: 'ok', detail: `${bin} → ${version}` };
+    const output = execFileSync(located.path, ['--version'], { encoding: 'utf8', timeout: 20_000, env: { ...process.env, DISABLE_AUTOUPDATER: '1' } }).trim();
+    const version = AGENT_FACTS[kind].parseVersion(output);
+    const minimum = AGENT_FACTS[kind].minimum;
+    if (version && olderThan(version, minimum)) {
+      return { check: { name, status: 'warn', detail: `${located.path} → ${output}: older than ${minimum}, so no task starts on it; update it` }, usable: false, bare };
+    }
+    const off = config.agent.perKind[kind]?.enabled === false ? ' (off for new tasks)' : '';
+    return { check: { name, status: 'ok', detail: `${located.path} → ${output} [${located.source}]${off}` }, usable: !off, bare };
   } catch (error) {
-    return { name, status: 'fail', detail: `cannot run "${bin} --version": ${(error as Error).message}` };
+    return { check: { name, status: 'warn', detail: `cannot run "${located.path} --version": ${(error as Error).message}` }, usable: false, bare };
   }
 }
 

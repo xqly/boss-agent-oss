@@ -22,6 +22,7 @@ import { NODE_STATUS_CATEGORY, notificationCategory } from '/categories.js';
  */
 import { createTranslator, nativeName, negotiate } from '/i18n.js';
 import { createStatusView } from './status.js';
+import { agentOffered, agentUnusable, agentUsable, createAgentsView, updateTarget } from './agents.js';
 import { createSoundNotifier } from './sound.js';
 import { createTodos } from './todos.js';
 import { createAssistant } from './assistant.js';
@@ -175,10 +176,12 @@ const panelWide = matchMedia('(min-width: 1280px)');
 /** The address of an open task: `#task=<node>/<session>`. */
 const TASK_HASH = /^#task=([^/]+)\/(.+)$/;
 const SERVER_HASH = /^#server=(.+)$/;
+/** A Leader's agents (ADR-0050): `#agents=<node>`. */
+const AGENTS_HASH = /^#agents=(.+)$/;
 /** The addresses of the other views a User can open. */
 const PANELS = { '#assistant': 'assistant', '#todos': 'todos', '#nodes': 'manage', '#projects': 'projects', '#account': 'account', '#channels': 'channels', '#notifications': 'notifications', '#status': 'system', '#settings': 'settings', '#help': 'help' };
 /** Every view of the main column; one shows at a time. */
-const VIEWS = ['shell', 'overview', 'task', 'assistant', 'todos', 'manage', 'projects', 'account', 'channels', 'notifications', 'server', 'system', 'settings', 'help'];
+const VIEWS = ['shell', 'overview', 'task', 'assistant', 'todos', 'manage', 'projects', 'account', 'channels', 'notifications', 'server', 'agents', 'system', 'settings', 'help'];
 /** The Hub's own rules, checked here too so a typo is caught before the round trip. */
 const NODE_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const USERNAME = /^[a-z0-9][a-z0-9._-]{0,31}$/;
@@ -187,6 +190,10 @@ const RESOLVED_CARD_MS = 30_000;
 
 const state = {
   token: null,
+  /** How the User's agents are kept updated (ADR-0050): `off`, `remind` or `auto`, from HQ's settings. */
+  agentUpdates: 'remind',
+  /** Whether Update agents is asking each Leader now. */
+  updatingAgents: false,
   fileViewer: null,
   /** What opened the file over the page, to be focused again when the file closes. */
   filesReturn: null,
@@ -761,6 +768,8 @@ async function enter(token) {
   assistant.restoreDraft();
   restoreNewPrompt();
   start();
+  // Read once: it decides whether newer agent releases are offered on the Leaders view.
+  if (state.me.role === 'user') void loadSettings();
   return null;
 }
 
@@ -2731,11 +2740,61 @@ function renderAgents() {
   const agents = selected?.agents ?? [];
   const folder = selected ? JSON.stringify([selected.node, selected.path]) : null;
   $('new-agent-field').hidden = agents.length === 0;
-  for (const agent of agents) select.append(el('option', { value: agent }, agentLabel(agent)));
-  select.value = folder === newAgentFolder && agents.includes(previous) ? previous : selected?.agent ?? '';
+  // What the Leader says of its agents (ADR-0050): one it cannot run now is there, not chosen.
+  const known = selected ? agentStates.get(selected.node) : undefined;
+  if (selected && !known) void loadAgentStates(selected.node);
+  const kept = known?.state?.agents ?? null;
+  const found = (agent) => kept?.find((entry) => entry.kind === agent);
+  const why = (agent) => (found(agent) ? agentUnusable(found(agent)) : null);
+  // One switched off is not offered at all; one that cannot run is there, greyed, with why.
+  const offered = agents.filter((agent) => !found(agent) || agentOffered(found(agent)));
+  for (const agent of offered) {
+    const reason = why(agent);
+    select.append(el('option', { value: agent, disabled: !!reason }, reason ? t(reason, { agent: agentLabel(agent) }) : agentLabel(agent)));
+  }
+  const usable = offered.filter((agent) => !why(agent));
+  const wanted = folder === newAgentFolder && usable.includes(previous) ? previous : selected?.agent ?? '';
+  select.value = usable.includes(wanted) ? wanted : kept ? usable[0] ?? '' : wanted;
   newAgentFolder = folder;
   select.disabled = state.creating;
+  $('new-agent-settings').hidden = !selected || !kept;
+  renderAgentOffer(selected?.node ?? null, kept);
   renderModes();
+}
+
+/** When a Leader has no agent it can run, the two it can install, there in the form. */
+function renderAgentOffer(node, agents) {
+  const offer = $('new-agents-offer');
+  const none = !!node && !!agents && !agents.some(agentUsable);
+  offer.hidden = !none;
+  if (!none) return;
+  clear(offer);
+  const running = agents.find((agent) => agent.job && !['succeeded', 'failed', 'cancelled'].includes(agent.job.stage));
+  offer.append(el('span', {}, t('web.newTask.noAgents')),
+    ...agents.filter((agent) => !agent.source || agent.error === 'damaged').map((agent) => el('button', {
+      type: 'button', disabled: !!running,
+      on: { click: async () => {
+        const { status, body } = await api('POST', `/api/v1/nodes/${enc(node)}/agents`, { action: agent.source ? 'reinstall' : 'install', kind: agent.kind });
+        if (body?.state) agentStates.set(node, { state: body.state, at: Date.now() });
+        if (status !== 200) setResult($('new-result'), 'error', errorText(status, body));
+        renderAgents();
+        void watchAgentInstall(node);
+      } },
+    }, t('web.agents.installAgent', { agent: agentLabel(agent.kind) }))),
+    ...(running ? [el('span', { class: 'aside' }, `${agentLabel(running.kind)} · ${t(`web.agents.stage.${running.job.stage}`)}`)] : []));
+}
+
+/** Reads a Leader's agents while one installs from the form, until it is done. */
+async function watchAgentInstall(node) {
+  for (let tries = 0; tries < 1200; tries++) {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    if (newProjects.state.node !== node) return;
+    const { status, body } = await api('GET', `/api/v1/nodes/${enc(node)}/agents`);
+    if (status !== 200) return;
+    agentStates.set(node, { state: body.state, at: Date.now() });
+    renderAgents();
+    if (!body.state.agents.some((agent) => agent.job && !['succeeded', 'failed', 'cancelled'].includes(agent.job.stage))) return;
+  }
 }
 
 /** The agent explicitly selected for a new conversation. */
@@ -3171,6 +3230,7 @@ function showView(name) {
   if (name !== 'task') state.sideChats?.close(false);
   state.shellViews?.visible(name === 'shell');
   if (name !== 'channels') channelScan.close();
+  if (name !== 'agents') agentsView.close();
   for (const view of VIEWS) $(view).hidden = view !== name;
   if (name === 'system') {
     statusReader.open();
@@ -3299,7 +3359,7 @@ function renderNavigation() {
     else button.removeAttribute('aria-current');
   };
   for (const name of ['assistant', 'todos', 'projects', 'manage', 'channels', 'notifications', 'system', 'settings', 'help', 'account']) {
-    markCurrent($(`${name}-open`), !$(name).hidden || (name === 'manage' && !$('server').hidden));
+    markCurrent($(`${name}-open`), !$(name).hidden || (name === 'manage' && (!$('server').hidden || !$('agents').hidden)));
   }
   const task = !$('task').hidden;
   const node = (task ? state.task?.node : state.selected) ?? '';
@@ -3352,6 +3412,8 @@ function renderCrumbs() {
     trail = [workspace, leader(heading('shell-node') || null), { label: heading('shell-title') }];
   } else if (view === 'server') {
     trail = [{ label: t('web.manage.title'), open: () => openPanel('manage') }, { label: heading('server-title') }];
+  } else if (view === 'agents') {
+    trail = [{ label: t('web.manage.title'), open: () => openPanel('manage') }, { label: heading('agents-title') }];
   } else trail = [{ label: view === 'system' ? t('web.status.title') : heading(`${view}-title`) }];
   let crumbs = trail.filter((crumb) => crumb.label);
   if (fileLayerOpen()) {
@@ -3533,6 +3595,12 @@ function followHash() {
   if (server) {
     const node = decodeURIComponent(server[1]);
     if ($('server').hidden || serverReader.state.node !== node) openServer(node);
+    return;
+  }
+  const agents = AGENTS_HASH.exec(location.hash);
+  if (agents) {
+    const node = decodeURIComponent(agents[1]);
+    if ($('agents').hidden || agentsView.node !== node) openAgents(node, false);
     return;
   }
   const shell = SHELL_HASH.exec(location.hash);
@@ -4001,14 +4069,25 @@ function copyButton(text, labelKey = 'web.task.copyMessage', onResult = null) {
  * is (`drawRows`), so anything it comes to show must be named here, or it stays stale.
  */
 function messageFacts(line, agent, node, cwd) {
-  return [line.role, line.text, line.at, line.tone, !!line.pending, line.attachments?.length ? JSON.stringify(line.attachments) : null, agent, node, cwd, document.documentElement.lang];
+  const leader = line.remedy ? state.nodes.find((entry) => entry.name === node) : null;
+  return [line.role, line.text, line.at, line.tone, !!line.pending, line.attachments?.length ? JSON.stringify(line.attachments) : null, agent, node, cwd, document.documentElement.lang,
+    line.remedy ? `${line.remedy.action}:${line.remedy.kind}:${!!(leader?.shell_supported && leader.shell_login)}` : null];
 }
+
+/** Each agent's own sign-in on a remote machine, for a Leader that cannot start it in a Terminal. */
+const AGENT_LOGIN = { claude: 'claude auth login', codex: 'codex login --device-auth' };
 
 function messageRow(line, agent, task) {
   if (line.role === 'event') {
     const mark = line.tone === 'error' ? 'octagon-x' : line.tone === 'attention' ? 'bell' : 'info';
+    // A Leader whose Terminals cannot start a sign-in is told the command to run instead (ADR-0050).
+    const node = line.remedy?.action === 'login' ? state.nodes.find((entry) => entry.name === task.node) : null;
+    const typed = line.remedy?.action === 'login' && !(node?.shell_supported && node.shell_login);
+    const text = typed ? t('web.agents.signInCommand', { agent: agentLabel(line.remedy.kind), command: AGENT_LOGIN[line.remedy.kind] ?? line.remedy.kind }) : line.text;
+    const remedy = line.remedy && !typed ? el('button', { type: 'button', class: 'event-remedy', on: { click: () => agentRemedy(task.node, line.remedy) } },
+      t(line.remedy.action === 'login' ? 'web.agents.signIn' : line.remedy.action === 'update' ? 'web.agents.update' : 'web.agents.install')) : null;
     return el('li', { class: `event tone-${line.tone}`, 'data-line': line.key },
-      icon(mark), el('span', { class: 'event-text' }, line.text), el('span', { class: 'at' }, timeOf(line.at)));
+      icon(mark), el('span', { class: 'event-text' }, text), ...(remedy ? [remedy] : []), el('span', { class: 'at' }, timeOf(line.at)));
   }
   const meta = el('div', { class: 'message-meta' },
     line.pending || !line.text ? null : copyButton(line.text),
@@ -4410,6 +4489,30 @@ async function loadSettings() {
   setResult($('settings-result'), null, '');
   $('auto-update').checked = res.body.auto_update_leaders === true;
   $('auto-update').disabled = false;
+  takeAgentUpdates(res.body.agent_updates);
+}
+
+/** How the User's agents are kept updated (ADR-0050): Off, Reminder or Automatic. */
+function takeAgentUpdates(mode) {
+  state.agentUpdates = ['off', 'remind', 'auto'].includes(mode) ? mode : 'remind';
+  $('agent-updates').value = state.agentUpdates;
+  $('agent-updates').disabled = false;
+  if (!$('manage').hidden) renderManage();
+  if (!$('agents').hidden) agentsView.render();
+}
+
+async function saveAgentUpdates(mode) {
+  const request = ++state.settingsRequest;
+  $('agent-updates').disabled = true;
+  const res = await api('PUT', '/api/v1/settings', { agent_updates: mode });
+  if (request !== state.settingsRequest) return;
+  if (res.status === 200) {
+    setResult($('settings-result'), null, '');
+    takeAgentUpdates(res.body.agent_updates);
+  } else {
+    setResult($('settings-result'), 'error', errorText(res.status, res.body));
+    takeAgentUpdates(state.agentUpdates);
+  }
 }
 
 async function saveAutoUpdate(on) {
@@ -4831,19 +4934,97 @@ function renderServer() {
       el('span', {}, address.name), el('code', {}, address.address), el('span', { class: 'aside' }, address.family),
     ))) : el('p', { class: 'aside' }, t('web.server.noNetwork')),
   ));
-  const agents = info.report.agents ?? [];
-  const summary = reportSummary(info, Date.now());
-  grid.append(el('section', { class: 'metric-panel' },
-    el('h3', {}, t('web.server.agents')),
-    agents.length ? agents.map((agent, index) => el('div', { class: 'agent-detail' },
-      el('h4', { class: agent.available ? '' : 'error' }, summary.agents[index].text),
-      el('dl', {},
-        el('div', {}, el('dt', {}, t('web.server.executable')), el('dd', {}, agent.bin)),
-        el('div', {}, el('dt', {}, t('web.server.version')), el('dd', {}, agent.version ?? t('web.server.unknown'))),
-      ),
-    )) : el('p', { class: 'aside' }, t('web.server.noAgents')),
-  ));
   root.append(grid);
+}
+
+/* ── A Leader's agents (ADR-0050) ───────────────────────────────────────── */
+
+/** The agents each Leader last answered with, for the New task form; null for one that cannot say. */
+const agentStates = new Map();
+
+const agentsView = createAgentsView({
+  root: $('agents-detail'), result: $('agents-result'), api, el, icon, confirmation, copyButton,
+  nodes: () => state.nodes,
+  mode: () => state.agentUpdates,
+  openLogin: (node, kind) => openAgentLogin(node, kind),
+  onState: (node, agents) => {
+    agentStates.set(node, { state: agents, at: Date.now() });
+    if (newProjects.state.node === node) renderAgents();
+  },
+});
+
+function openAgents(node, navigate = true) {
+  state.task = null;
+  clearTimeout(state.taskTimer);
+  const hash = `#agents=${enc(node)}`;
+  if (navigate && location.hash !== hash) history.pushState(overviewState(), '', hash);
+  $('agents-title').textContent = `${node} · ${t('web.agents.title')}`;
+  showView('agents');
+  agentsView.open(node);
+  $('agents-title').focus({ preventScroll: true });
+}
+
+/** The Shell each agent's sign-in was opened in, so a second press goes back to it. */
+const loginShells = new Map();
+
+/** Opens a Terminal on a Leader that starts an agent's own sign-in, or the one already open for it. */
+async function openAgentLogin(node, kind) {
+  const views = await loadShellViews();
+  if (!views) return;
+  const key = `${node}\u0000${kind}`;
+  const known = loginShells.get(key);
+  if (!views.list(node)) await views.refresh(node);
+  if (known && views.list(node)?.shells?.some((shell) => shell.shell_id === known)) {
+    void openShell(node, known);
+    return;
+  }
+  const opened = await views.open(node, null, kind);
+  if (opened.error) {
+    setResult($('agents').hidden ? $('task-result') : $('agents-result'), 'error', opened.error);
+    return;
+  }
+  loginShells.set(key, opened.shellId);
+  void openShell(node, opened.shellId);
+}
+
+/** What a task's agent problem offers: install or update on the Agents page, or its sign-in. */
+function agentRemedy(node, remedy) {
+  if (remedy.action === 'login') return void openAgentLogin(node, remedy.kind);
+  openAgents(node);
+  void agentsView.change(node, { action: remedy.action, kind: remedy.kind });
+}
+
+/** The agents a Leader can be asked about, read for the New task form when it is not known lately. */
+async function loadAgentStates(node) {
+  const known = agentStates.get(node);
+  if (known && Date.now() - known.at < 30_000) return;
+  agentStates.set(node, { state: known?.state ?? null, at: Date.now() });
+  const { status, body } = await api('GET', `/api/v1/nodes/${enc(node)}/agents`);
+  agentStates.set(node, { state: status === 200 ? body.state : null, at: Date.now() });
+  if (newProjects.state.node === node) renderAgents();
+}
+
+/** Every agent with a newer release HQ can update in place, on the Leaders that are online. */
+function updatableAgents() {
+  return state.nodes.filter((node) => node.online).flatMap((node) => (node.report?.agents ?? [])
+    .filter((agent) => 'source' in agent && agent.source && agent.updatable !== false && !agent.job
+      && updateTarget({ ...agent, version: /\d+\.\d+\.\d+/.exec(agent.version ?? '')?.[0] ?? null }, state.agentUpdates))
+    .map((agent) => ({ node: node.name, kind: agent.kind })));
+}
+
+async function updateAllAgents() {
+  const all = updatableAgents();
+  if (!all.length) return;
+  state.updatingAgents = true;
+  renderManage();
+  for (const { node, kind } of all) {
+    const { status, body } = await api('POST', `/api/v1/nodes/${enc(node)}/agents`, { action: 'update', kind });
+    if (status !== 200) state.updateErrors.set(node, errorText(status, body));
+  }
+  state.updatingAgents = false;
+  const result = await api('GET', '/api/v1/nodes');
+  if (result.status === 200) state.nodes = result.body.nodes;
+  renderManage();
 }
 
 /* ── Projects across Nodes ──────────────────────────────────────────────── */
@@ -5239,6 +5420,10 @@ function chips(counts) {
 }
 
 function renderManage() {
+  const updates = updatableAgents().length;
+  $('agents-update-all').hidden = updates === 0 && !state.updatingAgents;
+  $('agents-update-all').disabled = !!state.updatingAgents;
+  $('agents-update-all').textContent = t(state.updatingAgents ? 'web.agents.updatingAll' : 'web.agents.updateAll', { count: updates });
   const table = $('manage-nodes');
   const body = table.tBodies[0];
   const focused = body.contains(document.activeElement)
@@ -5308,7 +5493,7 @@ function renderManage() {
 
 /** Host, room and agents: three cells, from what the Node last reported. */
 function reportCells(node, now) {
-  const report = reportSummary(node, now);
+  const report = reportSummary(node, now, state.agentUpdates);
   if (!report) return [el('td', { class: 'muted', colspan: '3' }, t('web.manage.noReport'))];
   return [
     el(
@@ -5319,8 +5504,8 @@ function reportCells(node, now) {
     ),
     el('td', { class: 'room' },
       report.room.map((line) => el('span', { class: 'room-line' }, line.text, meter(line.used)))),
-    el('td', { class: 'agents' },
-      report.agents.map((agent) => el('span', { class: agent.ok ? 'agent' : 'agent missing', title: agent.title ?? undefined }, agent.text))),
+    el('td', { class: 'agents' }, el('a', { class: 'agents-link', href: `#agents=${enc(node.name)}`, 'data-role': 'agents', on: { click: inPlace(() => openAgents(node.name)) } },
+      report.agents.map((agent) => el('span', { class: agent.ok ? 'agent' : 'agent missing', title: agent.title ?? undefined }, agent.text)))),
   ];
 }
 
@@ -5961,6 +6146,10 @@ async function switchLanguage(language) {
   if (!$('channels').hidden) renderChannels();
   if (!$('help').hidden) renderHelp();
   if (!$('server').hidden) renderServer();
+  if (!$('agents').hidden && agentsView.node) {
+    $('agents-title').textContent = `${agentsView.node} · ${t('web.agents.title')}`;
+    agentsView.render();
+  }
   if (!$('system').hidden) renderSystem();
   if (!$('files').hidden) void state.fileViewer?.refresh();
   state.shellViews?.relabel();
@@ -6386,6 +6575,9 @@ $('notifications-help').addEventListener('click', () => openPanel('help'));
 $('help-open').addEventListener('click', () => openPanel('help'));
 $('settings-open').addEventListener('click', () => openPanel('settings'));
 $('auto-update').addEventListener('change', (event) => void saveAutoUpdate(event.target.checked));
+$('agent-updates').addEventListener('change', (event) => void saveAgentUpdates(event.target.value));
+$('agents-update-all').addEventListener('click', () => void updateAllAgents());
+$('new-agent-settings').addEventListener('click', () => { const node = newProjects.state.node; if (node) openAgents(node); });
 $('admin-settings-open').addEventListener('click', () => showAdminSettings(true));
 $('admin-settings-back').addEventListener('click', () => showAdminSettings(false));
 $('server-refresh').addEventListener('click', () => void serverReader.refresh());
