@@ -67,7 +67,8 @@ it('installs an opt-in wrapper without replacing the native executable or coupli
   const wrapper = installTerminalWrapper(config, true);
   assert.match(readFileSync(wrapper, 'utf8'), /terminal launch/);
   assert.match(readFileSync(native, 'utf8'), /printf original/);
-  assert.equal(JSON.parse(readFileSync(configPath, 'utf8')).agent.claude.bin, native);
+  // Found at each launch, never recorded: a recorded path would become the Boss's command (ADR-0050).
+  assert.deepEqual(JSON.parse(readFileSync(configPath, 'utf8')).agent, { kind: 'claude', bin: native });
   installTerminalWrapper(config, false);
   assert.equal(readFileSync(native, 'utf8').includes('original'), true);
   const service = runService({ configPath, terminal: true, platform: 'linux' });

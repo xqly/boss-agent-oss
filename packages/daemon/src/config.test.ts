@@ -21,7 +21,8 @@ describe('validateConfig', () => {
     assert.deepEqual(config.reminderScheduleMs, [3_600_000, 21_600_000, 86_400_000]);
     assert.equal(config.socketPath, '/state/boss/daemon.sock');
     assert.equal(config.databasePath, '/state/boss/boss.db');
-    assert.equal(config.agent.kind, 'claude');
+    // The first agent the Leader can run, unless the config names one (ADR-0050).
+    assert.equal(config.agent.kind, 'auto');
     assert.equal(config.agent.titleTasks, true, "tasks Boss Agent starts are named by their agent's own titler (ADR-0021)");
     assert.equal(config.language, null);
   });

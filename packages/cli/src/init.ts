@@ -64,9 +64,9 @@ export function runInit(options: InitOptions = {}): InitResult {
     logLevel: 'info',
     // What the bots speak, as a tag such as "zh-CN"; null is English.
     language: null,
+    // The first agent the Leader can run, Claude Code before Codex (ADR-0050).
     agent: {
-      kind: 'claude',
-      bin: 'claude',
+      kind: 'auto',
       model: null,
     },
     projects: [{ name, cwd, description: null, model: null }],

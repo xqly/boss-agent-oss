@@ -10,6 +10,7 @@
 
 import { fitToText, putBack } from './boxes.js';
 import { createThread } from './threads.js';
+import { agentOffered, agentUnusable } from './agents.js';
 
 /** The longest message HQ takes (`MAX_ASSISTANT_MESSAGE`): a longer one is refused here, its words kept. */
 const MAX_MESSAGE = 16_000;
@@ -369,7 +370,7 @@ export function createAssistant({ elements, api, t, errorText, markdown, nodes, 
 
   function select(options, value, onChange, label) {
     const node = el('select', { 'aria-label': label, on: { change: (event) => onChange(event.target.value) } });
-    for (const [optionValue, text] of options) node.append(el('option', { value: optionValue, selected: optionValue === value }, text));
+    for (const [optionValue, text, disabled] of options) node.append(el('option', { value: optionValue, selected: optionValue === value, disabled: !!disabled }, text));
     if (!options.some(([optionValue]) => optionValue === value)) node.append(el('option', { value, selected: true }, value));
     return node;
   }
@@ -380,7 +381,13 @@ export function createAssistant({ elements, api, t, errorText, markdown, nodes, 
     if (!info) void infoOf(step.node);
     const nodeOptions = nodes().map((node) => [node.name, node.online ? node.name : t('web.newTask.offlineNode', { node: node.name })]);
     const projects = (info?.projects ?? []).map((project) => [project.name, project.name]);
-    const agents = (info?.agents?.length ? info.agents : ['claude', 'codex']).map((agent) => [agent, agentLabel(agent)]);
+    // As the New task form offers them (ADR-0050): one the Leader cannot run now is there, not chosen.
+    const reported = nodes().find((node) => node.name === step.node)?.report?.agents ?? [];
+    const found = (agent) => reported.find((entry) => entry.kind === agent && 'source' in entry);
+    const why = (agent) => (found(agent) ? agentUnusable(found(agent)) : null);
+    const agents = (info?.agents?.length ? info.agents : ['claude', 'codex'])
+      .filter((agent) => !found(agent) || agentOffered(found(agent)))
+      .map((agent) => [agent, why(agent) ? t(why(agent), { agent: agentLabel(agent) }) : agentLabel(agent), !!why(agent)]);
     const modes = info?.modes?.[step.agent] ?? [];
     const redraw = () => render();
     const field = (labelKey, control) => el('label', { class: 'assistant-field' }, el('span', {}, t(labelKey)), control);

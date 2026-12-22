@@ -47,7 +47,8 @@ import { NodeUpdater } from './node-update.js';
 import { buildInfo } from './build-info.js';
 import { announceService } from './service-logs.js';
 import { BOSS_VERSION } from './version.js';
-import { createAgentProbe } from './agent-probe.js';
+import { AgentManager } from './agent-manager.js';
+import { integrateAgent } from './agent-integrate.js';
 import { prepareConnector } from './connectors.js';
 import { inspectExecution } from './recovery.js';
 import { createNativeHistoryReader } from './native-history.js';
@@ -295,14 +296,25 @@ function buildExecutionDaemon(config: DaemonConfig, link: DaemonSideLink, logger
   const readCodexTitle = createCodexSessionTitleReader(undefined, (error) => {
     logger.debug('could not read native session names', { error: describeError(error) });
   });
-  const readAgentOptions = buildAgentOptionsReader(config);
-  return new Daemon({
+  // The Leader's agents as its Boss keeps them from HQ (ADR-0050); every agent this Desk
+  // starts is found, and run with its variables, through it.
+  let daemon: Daemon | null = null;
+  const agents = new AgentManager({
+    config, logger: logger.child({ component: 'agents' }), store: log.keyValueStore('agents'),
+    integrate: async (kind, path) => { await integrateAgent(kind, path, { config, logger }); },
+    stopInterns: async (kind) => { await daemon?.stopAgentsOf(kind); },
+    kindBusy: (kind) => daemon?.agentAtWork(kind) ?? false,
+  });
+  config.agent.resolveAuto = () => agents.defaultKind();
+  agents.start();
+  const readAgentOptions = buildAgentOptionsReader(config, agents);
+  daemon = new Daemon({
     runtimeHandoff,
     isUpdating: () => maintenance.active, onUpdateWork: () => maintenance.cancel(),
     log, durable: true, onCommandRejected: (command, error) => { if (link instanceof RuntimeServer) link.reject(command, error); }, inspectRecovery: inspectExecution, runtimeUpdatePending: () => pendingRuntimeRelease(config) !== null, runtimeLiveSwitch: liveSwitch, build: buildInfo,
     config,
     logger,
-    createAdapter: buildAdapterFactory(config),
+    createAdapter: buildAdapterFactory(config, agents),
     link,
     hookCommand: buildHookCommand({ socketPath: config.socketPath, auditPath: config.auditLogPath, owner: OWNER_SENTINEL }),
     // These are facts about the agents, so they arrive the same way the hook command
@@ -313,7 +325,7 @@ function buildExecutionDaemon(config: DaemonConfig, link: DaemonSideLink, logger
     resolveSessionMode: buildSessionModeResolver(readAgentOptions),
     workModes: { codex: CODEX_WORK_MODES },
     readAgentOptions,
-    readAgentSkills: buildAgentSkillsReader(config),
+    readAgentSkills: buildAgentSkillsReader(config, agents),
     hookParkCapMs: CLAUDE_HOOK_PARK_CAP_MS,
     readTranscriptTail: readClaudeTranscriptTail,
     readTranscriptTitle: readClaudeTranscriptTitle,
@@ -330,15 +342,17 @@ function buildExecutionDaemon(config: DaemonConfig, link: DaemonSideLink, logger
       new ClaudePersistentTerminals(terminalRoot(config.socketPath), (error) => logger.warn('persistent terminal observation failed', { error: String(error) })),
       // Messages to a terminal Codex thread go through its shared server, journaled
       // here so a restart never sends one twice (ADR-0025).
-      new CodexTerminalRequests({ bin: agentBinFor(config, 'codex'), logger, journal: log.keyValueStore('codex_deliveries') }),
+      new CodexTerminalRequests({ get bin() { return agents.binFor('codex'); }, logger, journal: log.keyValueStore('codex_deliveries') }),
     ],
     // Claude Code's own register of open conversations: the Runtime takes over a
     // terminal one only once nothing else has it open (ADR-0025).
     nativeSessionHolders: [new ClaudeSessionRegistry()],
     version: BOSS_VERSION,
-    describeAgents: createAgentProbe(config),
+    describeAgents: () => agents.describe(),
+    agents,
+    agentProblem: (kind) => agents.problem(kind),
   });
-
+  return daemon;
 }
 
 export async function runStart(options: StartOptions = {}): Promise<void> {
@@ -377,13 +391,17 @@ export async function runStart(options: StartOptions = {}): Promise<void> {
       root: terminalRoot(config.socketPath), enabled: config.shells, logger,
       emit: (e) => { if (hub?.connected) runtime.deliver(e); },
       bufferedAmount: () => hub?.bufferedAmount ?? 0,
+      // Read afresh each time: the Desk saves a command the Boss sets for an agent (ADR-0050).
+      loginCommand: (kind) => {
+        try { return new AgentManager({ config: loadConfig(config.configPath ?? undefined), logger }).loginCommand(kind); } catch { return null; }
+      },
     });
     // Commands a confirmed Proposal runs (ADR-0038) are the gateway's too, and refused when the config says `commands: false`.
     const commands = config.hub ? new CommandRunner({ enabled: config.commands, logger: logger.child({ component: 'commands' }) }) : null;
     const link = composeGatewayLink({ runtime, updater, logDirectory, shells, commands });
     upstreams = buildUpstreams(config, {
       link, daemon: store, logger, updateSupported: updater?.supported ?? false, runtime,
-      localFeatures: ['logs.query', ...(shells ? ['shell'] : []), ...(commands ? ['exec'] : [])],
+      localFeatures: ['logs.query', ...(shells ? ['shell', 'shell.login'] : []), ...(commands ? ['exec'] : [])],
       // A lost link has ended every page connection behind it; their clients leave too.
       onLink: (up) => { if (!up) shells?.detachAll(); },
     });
@@ -455,7 +473,7 @@ function untilStopped(register?: (stop: () => void) => void): Promise<void> {
 function requireSupported(config: DaemonConfig): void {
   const known = new Set<string>(KNOWN_AGENT_KINDS);
   const named = [
-    ['agent.kind', config.agent.kind],
+    ...(config.agent.kind === 'auto' ? [] : [['agent.kind', config.agent.kind]]),
     ...config.projects.map((project) => [`projects "${project.name}" agent`, agentKindFor(config, project)]),
   ];
   for (const [where, kind] of named) {
@@ -487,25 +505,28 @@ export function buildSessionModeResolver(readOptions: AgentOptionsReader): Sessi
  * The Daemon hands over the kind as an opaque key and never learns what it means: which
  * executable, which protocol, which adapter. That knowledge stops here, in the composer.
  */
-export function buildAdapterFactory(config: DaemonConfig): AgentAdapterFactory {
+export function buildAdapterFactory(config: DaemonConfig, agents?: Pick<AgentManager, 'binFor' | 'envFor'>): AgentAdapterFactory {
   const { titleTasks } = config.agent;
-  const claude = createClaudeAdapterFactory({ bin: agentBinFor(config, 'claude'), runtimeDir: join(dirname(config.socketPath), 'pty'), titleTasks });
-  const codex = createCodexAdapterFactory({ bin: agentBinFor(config, 'codex'), titleTasks });
-  const factory: AgentAdapterFactory = (spec) => (spec.agentKind === 'codex' ? codex(spec) : claude(spec));
+  const binFor = (kind: string) => agents?.binFor(kind) ?? agentBinFor(config, kind);
+  const claude = createClaudeAdapterFactory({ bin: () => binFor('claude'), runtimeDir: join(dirname(config.socketPath), 'pty'), titleTasks });
+  const codex = createCodexAdapterFactory({ bin: () => binFor('codex'), titleTasks });
+  // The variables the Boss set for an agent, under whatever a Session brings of its own.
+  const withEnv = (spec: Parameters<AgentAdapterFactory>[0]) => (agents ? { ...spec, env: { ...agents.envFor(spec.agentKind), ...spec.env } } : spec);
+  const factory: AgentAdapterFactory = (spec) => (spec.agentKind === 'codex' ? codex(withEnv(spec)) : claude(withEnv(spec)));
   // Only Claude keeps an agent between Turns, so only Claude agents are ever handed over.
   factory.takeOver = (from) => claude.takeOver?.(from) ?? null;
   return factory;
 }
 
 /** A short, bounded metadata cache; each native reader closes its own process. */
-export function buildAgentOptionsReader(config: DaemonConfig): AgentOptionsReader {
+export function buildAgentOptionsReader(config: DaemonConfig, agents?: Pick<AgentManager, 'binFor'>): AgentOptionsReader {
   const cache = new Map<string, { until: number; options: Promise<AgentOptions> }>();
   return (agentKind, cwd) => {
     const key = JSON.stringify([agentKind, cwd]);
     const cached = cache.get(key);
     if (cached && cached.until > Date.now()) return cached.options;
     const read = agentKind === 'claude' ? readClaudeOptions : readCodexOptions;
-    const options = read(cwd, { bin: agentBinFor(config, agentKind) });
+    const options = read(cwd, { bin: agents?.binFor(agentKind) ?? agentBinFor(config, agentKind) });
     cache.set(key, { until: Date.now() + 60_000, options });
     if (cache.size > 32) cache.delete(cache.keys().next().value!);
     const forget = () => {
@@ -572,14 +593,14 @@ export function buildUpstreams(
 }
 
 /** Bounded discovery cache; refreshing replaces a settled result, never an in-flight read. */
-export function buildAgentSkillsReader(config: DaemonConfig): AgentSkillsReader {
+export function buildAgentSkillsReader(config: DaemonConfig, agents?: Pick<AgentManager, 'binFor'>): AgentSkillsReader {
   const cache = new Map<string, { until: number; pending: boolean; result: Promise<AgentSkills> }>();
   return (agent, cwd, refresh = false) => {
     const key = JSON.stringify([agent, cwd]);
     const previous = cache.get(key);
     if (previous && (previous.pending || !refresh && previous.until > Date.now())) return previous.result;
     const read = agent === 'claude' ? readClaudeSkills : readCodexSkills;
-    const result = read(cwd, { bin: agentBinFor(config, agent) });
+    const result = read(cwd, { bin: agents?.binFor(agent) ?? agentBinFor(config, agent) });
     const entry = { until: Date.now() + 60_000, pending: true, result };
     cache.set(key, entry);
     if (cache.size > 32) cache.delete(cache.keys().next().value!);

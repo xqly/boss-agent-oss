@@ -93,7 +93,7 @@ export class ToolError extends Error {
 }
 
 /** What `read_leader` reads of one Node. */
-export type LeaderAspect = 'status' | 'logs' | 'metrics' | 'terminals' | 'folders' | 'agents' | 'skills' | 'updates';
+export type LeaderAspect = 'status' | 'logs' | 'metrics' | 'terminals' | 'folders' | 'agents' | 'installed' | 'skills' | 'updates';
 /** What `read_account` reads of the Operator's own account. */
 export type AccountAspect = 'channels' | 'notifications' | 'hq' | 'activity' | 'secretary';
 /** What `read_task` adds to a task's history. */

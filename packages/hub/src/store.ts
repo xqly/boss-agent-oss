@@ -42,6 +42,8 @@ export interface UserRow {
    * moves them.
    */
   auto_update_since: string | null;
+  /** How their agents are kept updated (ADR-0050); null is `remind`. */
+  agent_updates: string | null;
 }
 
 export interface SignInRow {
@@ -477,6 +479,12 @@ MIGRATIONS.push(`
   );
 `);
 
+// v23: how each User's agents are kept updated (ADR-0050): `off`, `remind` or `auto`. Null,
+// as every existing User starts, is the default, `remind`.
+MIGRATIONS.push(`
+  ALTER TABLE users ADD COLUMN agent_updates TEXT;
+`);
+
 /** The column each surface's switched-off categories are kept in; never built from a request. */
 const OFF_COLUMN: Readonly<Record<NotificationSurface, 'notifications_off' | 'activity_off'>> = {
   push: 'notifications_off',
@@ -829,6 +837,16 @@ export class HubStore {
       this.db.prepare('UPDATE users SET auto_update_since = ? WHERE id = ?').run(next, userId);
       return next;
     }).immediate();
+  }
+
+  /** Sets how an ordinary User's agents are kept updated (ADR-0050); false for anyone else. */
+  setAgentUpdates(userId: string, mode: 'off' | 'remind' | 'auto'): boolean {
+    return this.db.prepare("UPDATE users SET agent_updates = ? WHERE id = ? AND role = 'user'").run(mode === 'remind' ? null : mode, userId).changes > 0;
+  }
+
+  /** Ordinary, enabled Users whose agents HQ updates itself. */
+  usersUpdatingAgents(): UserRow[] {
+    return this.db.prepare("SELECT * FROM users WHERE role = 'user' AND disabled_at IS NULL AND agent_updates = 'auto' ORDER BY username").all() as UserRow[];
   }
 
   /** Ordinary, enabled Users whose Leaders follow HQ's updates. */

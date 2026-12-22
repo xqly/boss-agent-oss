@@ -256,6 +256,8 @@ async function checkChannelValues(deps: ProposalDeps, userId: string, kind: stri
   }
 }
 
+const AGENT_NAMES: Readonly<Record<string, string>> = { claude: 'Claude Code', codex: 'Codex' };
+
 /** The catalog key and values a card shows one change by, on the page and in a chat. */
 export function actionLabel(action: CardAction): { type: string; label_key: string; params: Record<string, string>; details: string[] } {
   const params: Record<string, string> = {};
@@ -274,6 +276,15 @@ export function actionLabel(action: CardAction): { type: string; label_key: stri
   if (action.type === 'todo.step') suffix = action.done ? 'Done' : 'Undone';
   if (action.type === 'secretary.model' && typeof action.model !== 'string') suffix = 'Default';
   if (action.type === 'notifications.set' || action.type === 'leaders.auto_update') suffix = `${action.surface === 'activity' ? 'Activity' : ''}${action.on ? 'On' : 'Off'}`;
+  // An agent by its product's name, as the page says it (ADR-0050).
+  if (typeof action.agent === 'string') params.agent = AGENT_NAMES[action.agent] ?? action.agent;
+  if (action.type === 'agent.default') {
+    if (action.default_agent === 'auto') suffix = 'Auto';
+    else params.agent = AGENT_NAMES[String(action.default_agent)] ?? String(action.default_agent);
+  }
+  if (action.type === 'agent.enabled') suffix = action.on ? 'On' : 'Off';
+  if (action.type === 'agent.command' && (typeof action.command !== 'string' || !action.command.trim())) suffix = 'Reset';
+  if (action.type === 'agents.updates') suffix = String(action.updates ?? '').replace(/^./, (letter) => letter.toUpperCase());
   if (action.type === 'todo.update' && action.title === undefined && action.notes === undefined) suffix = action.done ? 'Done' : 'Reopen';
   if (action.type === 'hq.update' && typeof action.commit === 'string') {
     suffix = 'To';

@@ -75,6 +75,18 @@ export interface AgentReport {
    */
   error: string | null;
   checked_at: number;
+  /** Where it came from (ADR-0050); absent from a Leader older than that. */
+  source?: import('./agents.js').AgentSource | null;
+  /** Offered for new tasks. */
+  enabled?: boolean;
+  /** Older than Boss Agent runs. */
+  below_minimum?: boolean;
+  /** Its maker's newest release, when known. */
+  latest?: string | null;
+  /** The stage of an install, update or removal under way. */
+  job?: import('./agents.js').AgentJobStage | null;
+  /** The Leader can update it in place. */
+  updatable?: boolean;
 }
 
 export interface NodeResources {

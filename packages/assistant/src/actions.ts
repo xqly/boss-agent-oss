@@ -77,6 +77,10 @@ export const ACTION_FIELDS: Record<string, FieldSpec> = {
   terminal_id: { kind: 'string', max: 200, description: 'A Terminal\'s id, as read_leader terminals gives it.' },
   skill: { kind: 'string', max: 8_192, description: 'A skill\'s id, as read_leader skills gives it, to run with the message.' },
   commit: { kind: 'string', max: 40, description: 'The full commit id hq.check named as the target.' },
+  agent: { kind: 'string', max: 20, enum: ['claude', 'codex'], description: 'An agent: claude for Claude Code, or codex.' },
+  default_agent: { kind: 'string', max: 20, enum: ['auto', 'claude', 'codex'], description: 'A Node\'s default agent: auto for the first it can run, or claude or codex.' },
+  command: { kind: 'string', max: 4_096, description: 'The full path of an agent\'s executable on the Node; left out, the Node finds its own again.' },
+  updates: { kind: 'string', max: 20, enum: ['off', 'remind', 'auto'], description: 'off, remind (the Agents page offers each newer release) or auto (HQ updates each agent itself when it is idle).' },
 };
 
 const always = () => true;
@@ -137,6 +141,23 @@ export const ACTIONS: ActionSpec[] = [
   },
   { type: 'leader.remove', description: 'Remove a Node from HQ. The machine keeps running but can no longer connect.', required: ['node'], danger: always },
   { type: 'leader.update', description: 'Update a Node to the build HQ runs. The result arrives later.', required: ['node'], later: true },
+  // A Node's agents (ADR-0050), as its Agents page keeps them. Variables and sign-ins are the Operator's, on the page alone.
+  {
+    type: 'agent.install', description: 'Install an agent on a Node that has none of its own: Boss Agent\'s copy of the newest release, from its maker. The result arrives later.',
+    required: ['node', 'agent'], later: true, direct: always,
+  },
+  {
+    type: 'agent.update', description: 'Update an agent on a Node to its maker\'s newest release, as the Agents page\'s Update does; read_leader installed says which can be. The result arrives later.',
+    required: ['node', 'agent'], later: true, direct: always,
+  },
+  {
+    type: 'agent.remove', description: 'Remove Boss Agent\'s own copy of an agent from a Node; interns running on it stop. An agent the Operator installed themselves is never removed.',
+    required: ['node', 'agent'], danger: always, later: true,
+  },
+  { type: 'agent.default', description: 'Set the agent new tasks on a Node get when nothing names one.', required: ['node', 'default_agent'], direct: always },
+  { type: 'agent.enabled', description: 'Offer an agent for new tasks on a Node, or stop offering it; its running tasks go on.', required: ['node', 'agent', 'on'], direct: always },
+  { type: 'agent.command', description: 'Set the executable a Node runs for an agent, or without command let it find its own again.', required: ['node', 'agent'], optional: ['command'], direct: always },
+  { type: 'agents.updates', description: 'Set how the Operator\'s agents are kept updated on all their Nodes.', required: ['updates'], direct: always },
   {
     type: 'terminal.open', description: 'Open a Terminal on a Node for the Operator, starting in folder (the home folder without one).',
     required: ['node'], optional: ['folder'], direct: always,

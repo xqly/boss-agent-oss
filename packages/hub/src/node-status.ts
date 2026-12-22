@@ -1,4 +1,4 @@
-import { countStatuses, projectDisplayName, validBuild, UPDATE_HOLD_REASONS, UPDATE_HOLDERS_MAX, type AgentReport, type NodeReport, type ProjectSummary, type StatusCounts, type UpdateHolder } from '@boss/protocol';
+import { AGENT_JOB_STAGES, countStatuses, projectDisplayName, validBuild, UPDATE_HOLD_REASONS, UPDATE_HOLDERS_MAX, type AgentJobStage, type AgentReport, type AgentSource, type NodeReport, type ProjectSummary, type StatusCounts, type UpdateHolder } from '@boss/protocol';
 import type { HubSession } from './state.js';
 import { isRecord } from './wire.js';
 import { isIP } from 'node:net';
@@ -53,6 +53,13 @@ export function sanitiseReport(value: unknown): NodeReport | null {
               version: str(agent.version),
               error: str(agent.error),
               checked_at: num(agent.checked_at) ?? 0,
+              // From a Leader that keeps its agents from HQ (ADR-0050); absent from an older one.
+              ...(['command', 'own', 'boss'].includes(agent.source as string) ? { source: agent.source as AgentSource } : agent.source === null ? { source: null } : {}),
+              ...(typeof agent.enabled === 'boolean' ? { enabled: agent.enabled } : {}),
+              ...(typeof agent.below_minimum === 'boolean' ? { below_minimum: agent.below_minimum } : {}),
+              ...(agent.latest === null || (typeof agent.latest === 'string' && /^\d+\.\d+\.\d+$/.test(agent.latest)) ? { latest: agent.latest as string | null } : {}),
+              ...(agent.job === null || AGENT_JOB_STAGES.includes(agent.job as AgentJobStage) ? { job: agent.job as AgentJobStage | null } : {}),
+              ...(typeof agent.updatable === 'boolean' ? { updatable: agent.updatable } : {}),
             },
           ]
         : [],

@@ -42,6 +42,10 @@ import {
   type UpdateHoldReason,
   UPDATE_HOLD_REASONS,
   UPDATE_HOLDERS_MAX,
+  validAgentsChange,
+  type AgentProblem,
+  type AgentsChange,
+  type AgentsState,
 } from '@boss/protocol';
 import { KNOWN_AGENT_KINDS, agentKindFor, agentModelFor, findProject, type DaemonConfig, type ProjectConfig } from './config.js';
 import { addProject, removeProject, ProjectSaveError } from './projects.js';
@@ -56,6 +60,7 @@ import { HookServer } from './ipc-server.js';
 import { createDirectory, DirectoryCreateError, DirectoryNameError, DirectoryUnavailableError, listDirectories, projectForDirectory, resolveDirectory } from './directories.js';
 import {
   AgentStartError,
+  AgentUnavailableError,
   ProjectNotFoundError,
   SessionManager,
   SessionNotFoundError,
@@ -178,6 +183,25 @@ export interface DaemonOptions {
    * every answer means running the agents.
    */
   describeAgents?: () => Promise<AgentReport[]>;
+  /**
+   * The Leader's agents as its Boss keeps them from HQ (ADR-0050): read, installed,
+   * updated, removed and set. Supplied by the composer, which knows what each agent is.
+   * Without it a Leader answers `agents.*` with nothing to manage.
+   */
+  agents?: AgentDirectory;
+  /**
+   * Why an agent cannot start a task now, as the notice that says so; null when it can.
+   * Asked before each agent process starts.
+   */
+  agentProblem?: (kind: string) => Promise<{ key: string; params: Record<string, string> } | null>;
+}
+
+/** What the Daemon asks of whatever keeps the Leader's agents. */
+export interface AgentDirectory {
+  state(refresh: boolean): Promise<AgentsState>;
+  change(change: AgentsChange, automatic: boolean): Promise<{ state: AgentsState; error: AgentProblem | null }>;
+  /** An install, update or removal is under way. */
+  busy(): boolean;
 }
 
 /**
@@ -260,6 +284,7 @@ export class Daemon {
 
     this.sessions = new SessionManager({
       readAgentOptions: options.readAgentOptions,
+      ...(options.agentProblem ? { agentProblem: options.agentProblem } : {}),
       readAgentSkills: options.readAgentSkills,
       interruptForSettings: (id) => this.controlSession(id, 'interrupt'),
       onSettingsSaved: (id) => this.plans.retire(id, 'superseded'),
@@ -879,6 +904,8 @@ export class Daemon {
   /** Every blocking request, including plan confirmations, counts as busy. */
   updateBusy(): boolean {
     if (this.sessions.hasSettingsChanges()) return true;
+    // An install or update in this generation finishes in it.
+    if (this.options.agents?.busy()) return true;
     if (this.sessions.inventory().some((session) => session.residency === 'warm' && retainsBackground(session.background))) return true;
     if (this.options.durable) return this.approvals.pending().length > 0 || this.log.execution.pending().length > 0 || this.sessions.inventory().some((session) => this.plans.snapshot(session.session_id)?.state === 'pending' || (session.origin === 'terminal' || session.residency === 'warm') && ['working', 'parked'].includes(session.state));
     return this.approvals.pending().length > 0 || this.sessions.inventory().some((session) =>
@@ -1096,6 +1123,11 @@ export class Daemon {
           this.publish(event({ type: 'project.removed', request_id: command.request_id, project: command.project }));
           break;
         }
+        case 'agents.query':
+        case 'agents.change': {
+          await this.answerAgents(command);
+          break;
+        }
         case 'projects.query': {
           const projects = this.options.config.projects.map((project) => this.projectSummary(project));
           this.publish(
@@ -1183,7 +1215,8 @@ export class Daemon {
         error instanceof PlanError ||
         error instanceof SkillError ||
         error instanceof SideChatError ||
-        error instanceof AttachmentError
+        error instanceof AttachmentError ||
+        error instanceof AgentUnavailableError
       ) {
         this.notice(sessionId, 'warn', error.message, error.key, error.params, 'request_id' in command ? command.request_id : null);
         return;
@@ -1192,6 +1225,26 @@ export class Daemon {
       const reason = describe(error);
       this.notice(sessionId, 'error', `Could not handle ${command.type}: ${reason}`, 'notice.commandFailed', { command: command.type, error: reason }, 'request_id' in command ? command.request_id : null);
     }
+  }
+
+  /** Answers about the agents, or changes them, always with an `agents.result`: a refusal says why in it. */
+  private async answerAgents(command: Extract<ControlCommand, { type: 'agents.query' | 'agents.change' }>): Promise<void> {
+    const agents = this.options.agents;
+    let result: { state: AgentsState | null; error: AgentProblem | null };
+    if (!agents) result = { state: null, error: { key: 'agentConfig.unavailable', params: {} } };
+    else if (command.type === 'agents.query') result = { state: await agents.state(command.refresh === true), error: null };
+    else if (!validAgentsChange(command.change, KNOWN_AGENT_KINDS)) result = { state: await agents.state(false), error: { key: 'agentConfig.invalid', params: {} } };
+    else result = await agents.change(command.change, command.automatic === true);
+    if (!this.stopped) this.publish(event({ type: 'agents.result', request_id: command.request_id, ...result }));
+  }
+
+  /** The agent kinds, for the sessions that ask: whether one is at work, and stopping those on it. */
+  agentAtWork(kind: string): boolean {
+    return this.sessions.kindAtWork(kind) || this.approvals.pending().some((approval) => this.sessions.describe(approval.session_id)?.agent === kind);
+  }
+
+  stopAgentsOf(kind: string): Promise<void> {
+    return this.sessions.stopAgentsOf(kind);
   }
 
   private projectSummary(project: ProjectConfig): ProjectSummary {

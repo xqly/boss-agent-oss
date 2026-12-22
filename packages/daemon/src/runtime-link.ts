@@ -15,7 +15,9 @@ export function runtimeSocketPath(hookSocket: string): string {
 const transient = (e: ControlEvent) => QUERY_RESULT_TYPES.has(e.type) || e.type === 'turn.delta' || e.type === 'turn.activity' || isShellViewerEvent(e.type);
 // A file's chunk is answered like a query, and asked again if lost: journaling it would keep its bytes forever.
 // A command run for a Proposal belongs to the gateway (ADR-0038) and runs once, never replayed.
-const durableCommand = (c: ControlCommand) => !c.type.endsWith('.query') && !['inventory.query', 'node.update', 'attachment.put', 'exec.run'].includes(c.type) && !isShellCommand(c.type);
+// A change to the agents is answered like a query too: a variable's value it carries is kept in the
+// Leader's config alone, and an install asked for again is asked for afresh (ADR-0050).
+export const durableCommand = (c: ControlCommand): boolean => !c.type.endsWith('.query') && !['inventory.query', 'node.update', 'attachment.put', 'exec.run', 'agents.change'].includes(c.type) && !isShellCommand(c.type);
 const encode = (frame: unknown) => JSON.stringify(frame) + '\n';
 
 /** The process, not a particular generation of its Runtime, owns the Node. */

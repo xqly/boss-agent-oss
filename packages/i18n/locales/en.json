@@ -4,15 +4,15 @@
     "platform": "Automatic setup does not support {platform}/{arch}. Use Ubuntu/Debian (including WSL2 with systemd), or macOS with Homebrew and Command Line Tools.",
     "foreign": "Setup preserved an existing file it does not own: {path}.",
     "locked": "Another dependency installation owns {path}. Check its pid before removing a stale lock.",
-    "dependencies": "Preparing runtime, build tools and agent dependencies…",
+    "dependencies": "Preparing runtime and build tools…",
     "systemPermission": "Installing these system prerequisites needs administrator permission: {tools}. Run the installer once with sudo available; unattended updates cannot ask for a password.",
     "missing": "Dependency verification failed: {tools}. The services were not switched.",
     "downloadInvalid": "The downloaded {tool} did not pass verification.",
     "configRequired": "Create or select a Leader configuration before integrating it.",
-    "hookTrust": "Review and trust the Boss Agent hooks in Codex /hooks. Setup never grants this trust for you.",
+    "hookTrust": "Codex did not keep Boss Agent's trust in its hooks. Trust them in Codex /hooks.",
     "credentialRequired": "Save the required credential in this private file before continuing: {path}.",
     "admin": "HQ administrator: {username}\nInitial password: {password}\nSave this password; it is shown only when this account is created.",
-    "agentLogin": "On a new machine, sign in to Claude and Codex or supply provider settings. Native first-use confirmation and real phone/card acceptance still need your action; existing sign-ins are retained.",
+    "agentLogin": "Install Claude Code or Codex from this Leader's Agents page on HQ, or with boss agent install, then sign in. Native first-use confirmation and real phone/card acceptance still need your action; existing sign-ins are retained.",
     "ready": "Dependencies and installed services passed readiness checks.",
     "authorization": "Account authorization and acceptance:\n{steps}",
     "notReady": "The installed services did not pass readiness checks. Check their service logs; setup is not complete."
@@ -271,7 +271,11 @@
     "sideChatNested": "A side chat cannot have side chats of its own.",
     "sideChatUnsupported": "Update this Leader to start side chats.",
     "terminalKeptAfterSwitch": "The intern did not confirm this step after its Desk moved to new code. It is still running: send the message again, or stop it.",
-    "autoUpdateFailed": "Automatic update to {commit} failed: {reason}"
+    "autoUpdateFailed": "Automatic update to {commit} failed: {reason}",
+    "agentMissing": "{agent} is not installed on this Leader. Install it, then try again.",
+    "agentOutdated": "{agent} is too old to run here. Update it, then try again.",
+    "agentSignedOut": "{agent} is not signed in on this Leader. Sign in, then send again.",
+    "agentAutoUpdateFailed": "Automatic update of {agent} to {version} failed: {reason}"
   },
   "web": {
     "language": "Language",
@@ -319,7 +323,11 @@
       "autoUpdate": "Update Leaders after HQ updates",
       "app": "App",
       "androidApp": "Android app",
-      "download": "Download"
+      "download": "Download",
+      "agentUpdates": "Agent updates",
+      "agentUpdatesOff": "Off",
+      "agentUpdatesRemind": "Reminder",
+      "agentUpdatesAuto": "Automatic"
     },
     "secretary": {
       "model": "Model",
@@ -478,7 +486,9 @@
       "effortDefault": "Agent default ({effort})",
       "effortUnsupported": "This model does not support a reasoning effort setting.",
       "permissionDefault": "Agent default ({mode})",
-      "autoUnsupported": "This model does not support Auto mode."
+      "autoUnsupported": "This model does not support Auto mode.",
+      "noAgents": "No agent can run on this Leader",
+      "agentSettings": "Agent settings"
     },
     "directory": {
       "folder": "Working folder",
@@ -1256,9 +1266,6 @@
       "heap": "JavaScript heap",
       "network": "Network interfaces",
       "noNetwork": "No interface addresses reported.",
-      "agents": "Installed agents",
-      "executable": "Executable",
-      "noAgents": "No agent information reported.",
       "hold": {
         "waiting": "Waiting for you",
         "working": "Working",
@@ -1535,7 +1542,19 @@
         "leadersAutoUpdateOn": "Turn on: Update Leaders after HQ updates",
         "leadersAutoUpdateOff": "Turn off: Update Leaders after HQ updates",
         "secretaryModel": "Run the Secretary on {model}",
-        "secretaryModelDefault": "Run the Secretary on HQ's default model"
+        "secretaryModelDefault": "Run the Secretary on HQ's default model",
+        "agentInstall": "Install {agent} on {node}",
+        "agentUpdate": "Update {agent} on {node}",
+        "agentRemove": "Remove {agent} from {node}",
+        "agentDefault": "Default agent on {node}: {agent}",
+        "agentDefaultAuto": "Default agent on {node}: Auto",
+        "agentEnabledOn": "Offer {agent} for new tasks on {node}",
+        "agentEnabledOff": "Stop offering {agent} for new tasks on {node}",
+        "agentCommand": "Run {agent} on {node} from {command}",
+        "agentCommandReset": "Let {node} find {agent} itself again",
+        "agentsUpdatesOff": "Agent updates: Off",
+        "agentsUpdatesRemind": "Agent updates: Reminder",
+        "agentsUpdatesAuto": "Agent updates: Automatic"
       },
       "failedRounds": "The Secretary ran out of steps before answering. Ask again, more narrowly.",
       "answerApproval": "Approval from {task} on {node}: {tool}",
@@ -1559,6 +1578,92 @@
       "filesFull": "You have 200 MB of files with the Secretary already. Try again in a few days.",
       "noKey": "The Secretary has no key. Add one in Settings.",
       "failedNoKey": "The Secretary's key was removed. Add one in Settings."
+    },
+    "agents": {
+      "title": "Agents",
+      "loading": "Reading the agents…",
+      "unsupported": "Update this Leader to manage its agents.",
+      "loginUnsupported": "Update this Leader to sign its agents in from here.",
+      "newTasks": "New tasks",
+      "default": "Default agent",
+      "auto": "Auto",
+      "autoIs": "Auto ({agent})",
+      "installed": "Installed · {count}",
+      "available": "Available to install · {count}",
+      "noneInstalled": "No agent installed",
+      "refresh": "Refresh",
+      "refreshing": "Refreshing…",
+      "source": {
+        "command": "your command",
+        "own": "yours",
+        "boss": "Boss Agent's"
+      },
+      "notInstalled": "Not installed",
+      "notInstalledSize": "Not installed · {size} MB download",
+      "notAnswering": "Not answering",
+      "damaged": "Damaged",
+      "needsUpdate": "Needs update",
+      "install": "Install",
+      "installAgent": "Install {agent}",
+      "update": "Update",
+      "updateTo": "Update to {version}",
+      "reinstall": "Reinstall",
+      "remove": "Remove",
+      "confirmRemove": "Remove {agent} from {node}? Interns using it will stop.",
+      "cancel": "Cancel",
+      "cancelled": "Cancelled",
+      "retry": "Retry",
+      "failed": "Failed",
+      "docs": "Docs",
+      "signIn": "Sign in",
+      "enabled": "Available",
+      "enabledFor": "{agent} available for new tasks",
+      "actions": "{agent} actions",
+      "details": "{agent} details",
+      "notWritable": "Can't update: installed in {directory}, which this account can't write",
+      "command": "Command",
+      "commandPlaceholder": "Full path of the executable",
+      "save": "Save",
+      "reset": "Reset",
+      "env": "Environment",
+      "envName": "NAME",
+      "envValue": "Value",
+      "envSaved": "Saved",
+      "envReplace": "New value",
+      "replace": "Replace",
+      "envRemove": "Remove {name}",
+      "envAdd": "Add",
+      "downloading": "Downloading {done} of {total} MB · {percent}%",
+      "downloadingSize": "Downloading {done} MB",
+      "updating": "Updating…",
+      "removing": "Removing…",
+      "stage": {
+        "preparing": "Preparing",
+        "downloading": "Downloading",
+        "unpacking": "Unpacking",
+        "checking": "Checking",
+        "finishing": "Finishing"
+      },
+      "steps": {
+        "download": "Download",
+        "unpack": "Unpack",
+        "check": "Check"
+      },
+      "option": {
+        "missing": "{agent} (not installed)",
+        "outdated": "{agent} (needs update)"
+      },
+      "updateAll": "Update agents ({count})",
+      "updatingAll": "Updating agents…",
+      "summary": {
+        "working": "{agent}: {stage}",
+        "missing": "{agent} not installed",
+        "outdated": "{agent} {version} · needs update",
+        "update": "{agent} {version} · update available",
+        "off": "{agent} {version} · off",
+        "version": "{agent} {version}"
+      },
+      "signInCommand": "{agent} is not signed in on this Leader. Run {command} there, then send again."
     }
   },
   "push": {
@@ -2000,5 +2105,25 @@
       "connecting": "Connecting to HQ…",
       "signedOut": "Your HQ sign-in has ended. Open the app to sign in again."
     }
+  },
+  "agentJob": {
+    "noSpace": "{agent} needs {size} MB free on this Leader. Free some space, then try again.",
+    "download": "Couldn't download {agent} from {host}. Check the network or proxy, then try again.",
+    "checksum": "The {agent} download did not match its checksum, so nothing was installed. Try again.",
+    "cannotRun": "{agent} could not start on this Leader, so it was not installed.",
+    "timeout": "Changing {agent} took too long. Try again.",
+    "unsupported": "{agent} has no build for this Leader's system.",
+    "busy": "{agent} is being changed already. Wait for it to finish.",
+    "inUse": "An intern is at work on {agent}. Try again once it is idle.",
+    "notOwned": "This {agent} was not installed by Boss Agent, so it is not removed here.",
+    "present": "{agent} is installed already.",
+    "notWritable": "{agent} is installed in {directory}, which this account cannot write. Run: {command}",
+    "failed": "{agent} could not be changed: {error}"
+  },
+  "agentConfig": {
+    "saveFailed": "Couldn't save the agent settings on this Leader. Check its config file is writable, then retry.",
+    "changed": "This Leader's configuration changed meanwhile. Reload and try again.",
+    "unavailable": "This Leader cannot manage its agents.",
+    "invalid": "This Leader cannot make that change to its agents."
   }
 }

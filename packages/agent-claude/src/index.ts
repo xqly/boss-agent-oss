@@ -19,12 +19,18 @@ export * from './history.js';
 /** How many title helpers a Node runs at once; each is a whole `claude` process. */
 export const CLAUDE_TITLERS_AT_ONCE = 2;
 
+export interface ClaudeAdapterFactoryOptions extends Omit<ClaudePtyAdapterOptions, 'bin'> {
+  /** The executable, or how to find it at each start: one installed meanwhile is the one started (ADR-0050). */
+  bin?: string | (() => string);
+}
+
 /** The factory the Daemon is handed at start-up. Its Sessions share one bounded titler. */
-export function createClaudeAdapterFactory(options: ClaudePtyAdapterOptions = {}): AgentAdapterFactory {
-  const titler = options.titler ?? limitClaudeTitler((request) => requestClaudeTitle(request, { bin: options.bin ?? 'claude' }), CLAUDE_TITLERS_AT_ONCE);
+export function createClaudeAdapterFactory(options: ClaudeAdapterFactoryOptions = {}): AgentAdapterFactory {
+  const bin = () => (typeof options.bin === 'function' ? options.bin() : options.bin) ?? 'claude';
+  const titler = options.titler ?? limitClaudeTitler((request) => requestClaudeTitle(request, { bin: bin() }), CLAUDE_TITLERS_AT_ONCE);
   const shared = { ...options, titler };
-  const factory: AgentAdapterFactory = (spec: AgentSpawnSpec) => new ClaudePtyAdapter(spec, shared);
+  const factory: AgentAdapterFactory = (spec: AgentSpawnSpec) => new ClaudePtyAdapter(spec, { ...shared, bin: bin() });
   // A Claude agent an earlier release started, carried over by a live switch (ADR-0021).
-  factory.takeOver = (from) => ClaudePtyAdapter.takeOver(from, shared);
+  factory.takeOver = (from) => ClaudePtyAdapter.takeOver(from, { ...shared, bin: bin() });
   return factory;
 }

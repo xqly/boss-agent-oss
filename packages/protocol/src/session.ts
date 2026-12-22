@@ -624,7 +624,9 @@ export type HistoryEntry =
       outcome: ApprovalOutcome | null;
       decided_by: string | null;
     }
-  | { kind: 'exited'; at: number; reason: string };
+  | { kind: 'exited'; at: number; reason: string }
+  /** Its agent could not start: missing, too old or signed out, as a notice's key and values (ADR-0050). */
+  | { kind: 'problem'; at: number; key: string; params: Record<string, string> };
 
 /**
  * One tool call of a Turn, as a surface shows the agent working: the tool's name and

@@ -167,6 +167,9 @@ export const METHOD = {
   accountRead: 'account/read',
   modelList: 'model/list',
   configRead: 'config/read',
+  // Captured on 0.166.0 for trusting Boss Agent's own hooks (ADR-0050), as Codex's /hooks "Trust all" does.
+  hooksList: 'hooks/list',
+  configBatchWrite: 'config/batchWrite',
   collaborationModeList: 'collaborationMode/list',
   // notifications
   threadNameUpdated: 'thread/name/updated',

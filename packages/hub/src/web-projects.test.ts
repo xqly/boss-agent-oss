@@ -134,6 +134,8 @@ function page(realOverview = false) {
       return context.answer(...args);
     },
     answer: () => assert.fail('unexpected API request'),
+    // What each Leader says of its agents (ADR-0050): unknown here, so every agent is offered.
+    agentStates: new Map(), loadAgentStates: async () => {}, renderAgentOffer() {}, agentUnusable: () => null, agentUsable: () => true, agentOffered: () => true,
   };
   const view = runInNewContext(`
     ${functions.map((statement) => statement.getText(source)).join('\n')}

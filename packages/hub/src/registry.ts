@@ -1,4 +1,4 @@
-import type { AttachmentChunk, AttachmentResultEvent, FilesResultEvent, FileOperation, LogsQuery, LogsResultEvent, ExecResultEvent, ShellAttachedEvent, ShellDetachedEvent, ShellOutputEvent, ShellsResultEvent } from '@boss/protocol';
+import type { AgentsChange, AgentsResultEvent, AttachmentChunk, AttachmentResultEvent, FilesResultEvent, FileOperation, LogsQuery, LogsResultEvent, ExecResultEvent, ShellAttachedEvent, ShellDetachedEvent, ShellOutputEvent, ShellsResultEvent } from '@boss/protocol';
 import type { WebSocket } from 'ws';
 import { QUERY_RESULT_TYPES, UNKNOWN_BUILD, validBuild, command, describeError, isShellCommand, isShellViewerEvent, newRequestId, logSessionLifecycle, SessionDebugIndex } from '@boss/protocol';
 import type {
@@ -67,6 +67,8 @@ export interface NodeInfo {
   files_supported?: boolean;
   /** Whether it can be asked for Shells (ADR-0024); whether it can open one now is in its list. */
   shell_supported?: boolean;
+  /** Whether a Terminal opened here can start an agent's own sign-in (ADR-0050). */
+  shell_login?: boolean;
   name: string;
   online: boolean;
   connected_at: number | null;
@@ -110,7 +112,7 @@ export interface NodeRegistryOptions {
 /** What a Shell request asks of a Node; each is answered by `shells.result`. */
 export type ShellAction =
   | { op: 'list' }
-  | { op: 'open'; shell_id: string; cwd: string | null; cols: number; rows: number }
+  | { op: 'open'; shell_id: string; cwd: string | null; cols: number; rows: number; login?: string }
   | { op: 'close'; shell_id: string };
 
 /** What a Node can be asked, and what each question carries. */
@@ -125,6 +127,8 @@ export type NodeQuery =
   | { kind: 'agent.options'; agent: string; cwd: string }
   | { kind: 'agent.skills'; agent: string; cwd: string; refresh?: boolean }
   | { kind: 'node' }
+  /** Read the Leader's agents, or with `change` change them (ADR-0050). */
+  | { kind: 'agents'; refresh?: boolean; change?: AgentsChange; automatic?: boolean }
   | { kind: 'sessions'; limit?: number | null; archive?: SessionArchiveFilter }
   | { kind: 'history'; sessionId: string }
   | { kind: 'pull_requests'; sessionId: string; refresh: boolean }
@@ -140,6 +144,8 @@ type QueryResult<K extends QueryKind> = K extends 'exec' ? ExecResultEvent : K e
         ? AgentOptionsResultEvent
         : K extends 'node'
           ? NodeResultEvent
+          : K extends 'agents'
+          ? AgentsResultEvent
           : K extends 'sessions'
             ? SessionsResultEvent
             : K extends 'pull_requests'
@@ -310,6 +316,7 @@ export class NodeRegistry {
       name: row.name,
       files_supported: online && connection!.features.has('files.preview'),
       shell_supported: online && connection!.features.has('shell'),
+      shell_login: online && connection!.features.has('shell.login'),
       online,
       connected_at: online ? connection!.connectedAt : null,
       last_seen_at: online ? Date.now() : row.last_seen_at,
@@ -865,7 +872,7 @@ function queryCommand(query: NodeQuery, requestId: string, features: ReadonlySet
   switch (query.kind) {
     case 'shells': {
       const { action } = query;
-      if (action.op === 'open') return command({ type: 'shell.open', request_id: requestId, shell_id: action.shell_id, cwd: action.cwd, cols: action.cols, rows: action.rows });
+      if (action.op === 'open') return command({ type: 'shell.open', request_id: requestId, shell_id: action.shell_id, cwd: action.cwd, cols: action.cols, rows: action.rows, ...(action.login ? { login: action.login } : {}) });
       if (action.op === 'close') return command({ type: 'shell.close', request_id: requestId, shell_id: action.shell_id });
       return command({ type: 'shells.query', request_id: requestId });
     }
@@ -886,6 +893,10 @@ function queryCommand(query: NodeQuery, requestId: string, features: ReadonlySet
       return command({ type: 'agent.options.query', request_id: requestId, agent: query.agent, cwd: query.cwd });
     case 'node':
       return command({ type: 'node.query', request_id: requestId });
+    case 'agents':
+      return query.change
+        ? command({ type: 'agents.change', request_id: requestId, change: query.change, ...(query.automatic ? { automatic: true } : {}) })
+        : command({ type: 'agents.query', request_id: requestId, ...(query.refresh ? { refresh: true } : {}) });
     case 'sessions':
       return command({
         type: 'sessions.query', request_id: requestId, limit: query.limit ?? null,

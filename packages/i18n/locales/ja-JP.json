@@ -4,15 +4,15 @@
     "platform": "自動セットアップは {platform}/{arch} に対応していません。Ubuntu/Debian（systemd が有効な WSL2 を含む）、または Homebrew と Command Line Tools を備えた macOS を使用してください。",
     "foreign": "セットアップが管理していない既存ファイルを保持しました: {path}。",
     "locked": "別の依存関係インストールが {path} を使用しています。古いロックを削除する前に pid を確認してください。",
-    "dependencies": "実行環境、ビルドツール、エージェントの依存関係を準備しています…",
+    "dependencies": "実行環境とビルドツールを準備しています…",
     "systemPermission": "これらのシステム依存関係のインストールには管理者権限が必要です: {tools}。sudo が使える状態で一度インストーラーを実行してください。バックグラウンド更新ではパスワードを尋ねられません。",
     "missing": "依存関係の検証に失敗しました: {tools}。サービスは切り替えていません。",
     "downloadInvalid": "ダウンロードした {tool} の検証に失敗しました。",
     "configRequired": "統合する前にリーダー設定を作成または選択してください。",
-    "hookTrust": "Codex の /hooks で Boss Agent フックを確認して信頼してください。セットアップが代わりに信頼を付与することはありません。",
+    "hookTrust": "Codex が Boss Agent のフックへの信頼を保持しませんでした。Codex の /hooks で信頼してください。",
     "credentialRequired": "続行する前に、必要な認証情報をこの非公開ファイルに保存してください: {path}。",
     "admin": "本部管理者: {username}\n初期パスワード: {password}\n保存してください。このアカウントの作成時にのみ表示されます。",
-    "agentLogin": "新しいマシンでは Claude と Codex にログインするか、プロバイダーを設定してください。初回利用の確認と実際の携帯電話・カードの検証は操作が必要です。既存のログインは保持されます。",
+    "agentLogin": "本部のこのリーダーのエージェントページ、または boss agent install で Claude Code か Codex をインストールし、ログインしてください。初回利用の確認と実際の携帯電話・カードの検証は操作が必要です。既存のログインは保持されます。",
     "ready": "依存関係とインストールされたサービスの準備確認が完了しました。",
     "authorization": "アカウントの承認と検証:\n{steps}",
     "notReady": "インストールされたサービスの準備確認に失敗しました。サービスログを確認してください。セットアップは未完了です。"
@@ -267,7 +267,11 @@
     "sideChatNested": "サイドチャットの中でさらにサイドチャットは開けません。",
     "sideChatUnsupported": "サイドチャットを使うには、このリーダーを更新してください。",
     "terminalKeptAfterSwitch": "デスクが新しいコードに切り替わった後、インターンがこのステップを確認しませんでした。インターンは動作を続けています。メッセージを送り直すか、停止してください。",
-    "autoUpdateFailed": "{commit} への自動更新に失敗しました：{reason}"
+    "autoUpdateFailed": "{commit} への自動更新に失敗しました：{reason}",
+    "agentMissing": "このリーダーに {agent} がインストールされていません。インストールしてから再試行してください。",
+    "agentOutdated": "{agent} が古すぎて、ここでは実行できません。更新してから再試行してください。",
+    "agentSignedOut": "このリーダーで {agent} にサインインしていません。サインインしてから送り直してください。",
+    "agentAutoUpdateFailed": "{agent} の {version} への自動更新に失敗しました：{reason}"
   },
   "web": {
     "language": "言語",
@@ -315,7 +319,11 @@
       "autoUpdate": "本部の更新後にリーダーを自動更新",
       "app": "アプリ",
       "androidApp": "Android アプリ",
-      "download": "ダウンロード"
+      "download": "ダウンロード",
+      "agentUpdates": "エージェントの更新",
+      "agentUpdatesOff": "オフ",
+      "agentUpdatesRemind": "通知",
+      "agentUpdatesAuto": "自動"
     },
     "secretary": {
       "model": "モデル",
@@ -474,7 +482,9 @@
       "effortDefault": "Agent の既定（{effort}）",
       "effortUnsupported": "このモデルは推論の強度の設定に対応していません。",
       "permissionDefault": "Agent の既定（{mode}）",
-      "autoUnsupported": "このモデルは自動モードに対応していません。"
+      "autoUnsupported": "このモデルは自動モードに対応していません。",
+      "noAgents": "このリーダーで動かせるエージェントがありません",
+      "agentSettings": "エージェント設定"
     },
     "directory": {
       "folder": "作業フォルダー",
@@ -1247,9 +1257,6 @@
       "heap": "JavaScript ヒープ",
       "network": "ネットワークインターフェース",
       "noNetwork": "インターフェースのアドレスが報告されていません。",
-      "agents": "インストール済みのエージェント",
-      "executable": "実行ファイル",
-      "noAgents": "エージェント情報が報告されていません。",
       "hold": {
         "waiting": "あなたの対応待ち",
         "working": "実行中",
@@ -1523,7 +1530,19 @@
         "leadersAutoUpdateOn": "オン：本部の更新後にリーダーを自動更新",
         "leadersAutoUpdateOff": "オフ：本部の更新後にリーダーを自動更新",
         "secretaryModel": "秘書を {model} に切り替える",
-        "secretaryModelDefault": "秘書を本部の既定モデルに戻す"
+        "secretaryModelDefault": "秘書を本部の既定モデルに戻す",
+        "agentInstall": "{node} に {agent} をインストール",
+        "agentUpdate": "{node} の {agent} を更新",
+        "agentRemove": "{node} から {agent} を削除",
+        "agentDefault": "{node} の既定のエージェント：{agent}",
+        "agentDefaultAuto": "{node} の既定のエージェント：自動",
+        "agentEnabledOn": "{node} で {agent} を新しいタスクに使う",
+        "agentEnabledOff": "{node} で {agent} を新しいタスクに使わない",
+        "agentCommand": "{node} の {agent} を {command} で実行",
+        "agentCommandReset": "{node} に {agent} を自分で探させる",
+        "agentsUpdatesOff": "エージェントの更新：オフ",
+        "agentsUpdatesRemind": "エージェントの更新：通知",
+        "agentsUpdatesAuto": "エージェントの更新：自動"
       },
       "failedRounds": "秘書は答える前に手順を使い切りました。もっと絞って、もう一度聞いてください。",
       "answerApproval": "{node} の {task} からの承認依頼：{tool}",
@@ -1547,6 +1566,92 @@
       "filesFull": "秘書に送ったファイルがすでに 200 MB あります。数日後にもう一度試してください。",
       "noKey": "秘書のキーがありません。設定で追加してください。",
       "failedNoKey": "秘書のキーが削除されました。設定で追加してください。"
+    },
+    "agents": {
+      "title": "エージェント",
+      "loading": "エージェントを読み込んでいます…",
+      "unsupported": "このリーダーを更新すると、エージェントを管理できます。",
+      "loginUnsupported": "このリーダーを更新すると、ここからエージェントにサインインできます。",
+      "newTasks": "新しいタスク",
+      "default": "既定のエージェント",
+      "auto": "自動",
+      "autoIs": "自動（{agent}）",
+      "installed": "インストール済み · {count}",
+      "available": "インストール可能 · {count}",
+      "noneInstalled": "エージェントはインストールされていません",
+      "refresh": "更新",
+      "refreshing": "更新中…",
+      "source": {
+        "command": "あなたのコマンド",
+        "own": "あなたのもの",
+        "boss": "Boss Agent のもの"
+      },
+      "notInstalled": "未インストール",
+      "notInstalledSize": "未インストール · {size} MB のダウンロード",
+      "notAnswering": "応答なし",
+      "damaged": "破損",
+      "needsUpdate": "要更新",
+      "install": "インストール",
+      "installAgent": "{agent} をインストール",
+      "update": "更新",
+      "updateTo": "{version} に更新",
+      "reinstall": "再インストール",
+      "remove": "削除",
+      "confirmRemove": "{node} から {agent} を削除しますか？使っているインターンは停止します。",
+      "cancel": "キャンセル",
+      "cancelled": "キャンセルしました",
+      "retry": "再試行",
+      "failed": "失敗",
+      "docs": "ドキュメント",
+      "signIn": "サインイン",
+      "enabled": "使用可",
+      "enabledFor": "{agent} を新しいタスクに使う",
+      "actions": "{agent} の操作",
+      "details": "{agent} の詳細",
+      "notWritable": "更新できません：{directory} にあり、このアカウントでは書き込めません",
+      "command": "コマンド",
+      "commandPlaceholder": "実行ファイルのフルパス",
+      "save": "保存",
+      "reset": "リセット",
+      "env": "環境変数",
+      "envName": "名前",
+      "envValue": "値",
+      "envSaved": "保存済み",
+      "envReplace": "新しい値",
+      "replace": "置き換え",
+      "envRemove": "{name} を削除",
+      "envAdd": "追加",
+      "downloading": "ダウンロード中 {done} / {total} MB · {percent}%",
+      "downloadingSize": "ダウンロード中 {done} MB",
+      "updating": "更新中…",
+      "removing": "削除中…",
+      "stage": {
+        "preparing": "準備中",
+        "downloading": "ダウンロード中",
+        "unpacking": "展開中",
+        "checking": "確認中",
+        "finishing": "仕上げ中"
+      },
+      "steps": {
+        "download": "ダウンロード",
+        "unpack": "展開",
+        "check": "確認"
+      },
+      "option": {
+        "missing": "{agent}（未インストール）",
+        "outdated": "{agent}（要更新）"
+      },
+      "updateAll": "エージェントを更新（{count}）",
+      "updatingAll": "エージェントを更新しています…",
+      "summary": {
+        "working": "{agent}：{stage}",
+        "missing": "{agent} 未インストール",
+        "outdated": "{agent} {version} · 要更新",
+        "update": "{agent} {version} · 更新あり",
+        "off": "{agent} {version} · オフ",
+        "version": "{agent} {version}"
+      },
+      "signInCommand": "このリーダーで {agent} にサインインしていません。このリーダーで {command} を実行してから送り直してください。"
     }
   },
   "push": {
@@ -1988,5 +2093,25 @@
       "connecting": "本部に接続中…",
       "signedOut": "本部のサインインが無効になりました。アプリを開いてもう一度サインインしてください。"
     }
+  },
+  "agentJob": {
+    "noSpace": "{agent} にはこのリーダーで {size} MB の空き容量が必要です。空きを作ってから再試行してください。",
+    "download": "{host} から {agent} をダウンロードできませんでした。ネットワークかプロキシを確認して再試行してください。",
+    "checksum": "{agent} のダウンロードがチェックサムと一致しないため、何もインストールしませんでした。再試行してください。",
+    "cannotRun": "{agent} はこのリーダーで起動できないため、インストールしませんでした。",
+    "timeout": "{agent} の変更に時間がかかりすぎました。再試行してください。",
+    "unsupported": "{agent} にはこのリーダーのシステム向けのビルドがありません。",
+    "busy": "{agent} はすでに変更中です。終わるまでお待ちください。",
+    "inUse": "インターンが {agent} で作業中です。手が空いてから再試行してください。",
+    "notOwned": "この {agent} は Boss Agent がインストールしたものではないため、ここでは削除しません。",
+    "present": "{agent} はすでにインストールされています。",
+    "notWritable": "{agent} は {directory} にあり、このアカウントでは書き込めません。実行してください：{command}",
+    "failed": "{agent} を変更できませんでした：{error}"
+  },
+  "agentConfig": {
+    "saveFailed": "このリーダーのエージェント設定を保存できませんでした。設定ファイルが書き込み可能か確認して再試行してください。",
+    "changed": "このリーダーの設定がその間に変わりました。再読み込みしてから再試行してください。",
+    "unavailable": "このリーダーはエージェントを管理できません。",
+    "invalid": "このリーダーはエージェントにその変更を加えられません。"
   }
 }

@@ -24,6 +24,10 @@ import {
 } from './hub.js';
 import { BOSS_VERSION } from './version.js';
 import { runTerminal, runAttach } from './terminal.js';
+import { runAgentCommand } from './agent-command.js';
+import { agentPaths, locateAgent } from './agent-locate.js';
+import { resolveCodexHooksPath } from './codex-hooks.js';
+import { trustOwnCodexHooks } from '@boss/agent-codex';
 import { formatSecretaryLog, runSecretaryLog } from './secretary-log.js';
 import { OWNER_SENTINEL, type LogLevel } from '@boss/protocol';
 import { english, translator, type MessageKey } from '@boss/i18n';
@@ -50,6 +54,12 @@ const USAGE = `boss — Boss Agent: your coding agents' interns, driven from an 
 
   boss attach <intern-id> [--config <path>]
         ${english.t('terminal.attachHelp')}
+
+  boss agent list [--refresh] [--json] [--config <path>]
+  boss agent install|update|remove claude|codex [--config <path>]
+        This Leader's agents: which it runs, from where and at which version.
+        install downloads Boss Agent's own copy from the agent's maker, update
+        updates whichever copy it runs, remove removes Boss Agent's copy.
 
   boss logs [<intern-or-project>] [-f|--follow] [-n|--lines <n>] [--json]
                 [--config <path>]
@@ -138,6 +148,9 @@ async function main(argv: string[]): Promise<number> {
 
     case 'attach':
       return runAttach(positionals[0] ?? '', flags.get('config'));
+
+    case 'agent':
+      return runAgentCommand(positionals, flags);
 
     case 'init': {
       const connector = flags.get('connector');
@@ -307,6 +320,11 @@ async function main(argv: string[]): Promise<number> {
         // Steps only the Operator can take. Printed after the write, because a hook
         // that is installed but not yet enabled looks identical to one that works.
         for (const step of outcome.todo) process.stdout.write(`  ⚠ ${step}\n`);
+        // Boss Agent's own Codex hooks are trusted through Codex itself (ADR-0050).
+        if (outcome.agent === 'codex' && outcome.result?.action === 'installed') {
+          const trusted = await trustCodexHooksHere(flags.get('config'));
+          if (!trusted) process.stdout.write(`  ⚠ ${english.t('setup.hookTrust')}\n`);
+        }
       }
       return 0;
     }
@@ -500,6 +518,20 @@ const SHORT_FLAGS: Record<string, string> = { f: 'follow', n: 'lines' };
 const BARE_FLAGS = new Set(['follow', 'json', 'force', 'offline', 'install', 'install-hooks', 'uninstall-hooks', 'status', 'forms', 'rotate', 'insecure']);
 
 /** `--key value`, `--key=value`, bare `--flag`, `-f`/`-n <n>`, and positional arguments. */
+/** Trusts Boss Agent's own Codex hooks through the Codex this Leader runs; false when Codex did not keep it. */
+async function trustCodexHooksHere(configPath: string | undefined): Promise<boolean> {
+  try {
+    const config = loadConfig(configPath);
+    const command = config.agent.perKind.codex?.bin ?? (config.agent.kind === 'codex' && config.agent.bin !== 'codex' ? config.agent.bin : null);
+    const located = locateAgent({ kind: 'codex', command, paths: agentPaths(process.env, config.home), pathDirs: (process.env.PATH ?? '').split(':').filter(Boolean) });
+    if (!located) return false;
+    await trustOwnCodexHooks({ bin: located.path, cwd: process.env.HOME ?? '/', hooksPath: resolveCodexHooksPath(process.env), owns: (hook) => hook.includes(`--owner=${OWNER_SENTINEL}`) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function parseArgs(argv: string[]): { flags: Map<string, string>; positionals: string[] } {
   const flags = new Map<string, string>();
   const positionals: string[] = [];

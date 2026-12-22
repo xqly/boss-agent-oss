@@ -59,6 +59,7 @@
             <button id="shell-close" data-shell="close" type="button" class="ghost"><span class="icon" data-icon="x"></span><span data-i18n="web.shell.close">Close terminal</span></button>
           </div>
           <div class="bar-actions" data-view="manage">
+            <button id="agents-update-all" type="button" class="ghost" hidden></button>
             <button id="add-node-open" type="button" aria-controls="add-node" aria-expanded="false" data-i18n="web.manage.add">Add Leader</button>
           </div>
           <div class="bar-actions" data-view="projects">
@@ -412,6 +413,7 @@
             </div>
             <label class="setting send-key-setting"><span data-i18n="web.settings.sendKey">Send key</span> <select id="send-key"></select></label>
             <label class="setting"><span data-i18n="web.settings.autoUpdate">Update Leaders after HQ updates</span> <input id="auto-update" type="checkbox" disabled></label>
+            <label class="setting"><span data-i18n="web.settings.agentUpdates">Agent updates</span> <select id="agent-updates" disabled><option value="off" data-i18n="web.settings.agentUpdatesOff">Off</option><option value="remind" data-i18n="web.settings.agentUpdatesRemind">Reminder</option><option value="auto" data-i18n="web.settings.agentUpdatesAuto">Automatic</option></select></label>
             <div class="setting app-setting" hidden><span class="app-setting-name" data-i18n="web.settings.app">App</span> <span class="app-setting-value"><span class="app-setting-version version"></span> <button type="button" class="ghost app-setting-update" hidden data-i18n="web.appUpdate.update">Update app</button> <a class="app-setting-download" href="/api/v1/android/app.apk" download hidden data-i18n="web.settings.download">Download</a></span></div>
           </div>
           <p class="result app-setting-result" role="status"></p>
@@ -434,6 +436,13 @@
         <section id="system" class="view" aria-label="System status" data-i18n-aria-label="web.status.title" hidden>
           <section id="user-hub" class="hub-update" aria-label="HQ version" data-i18n-aria-label="web.hubUpdate.title" hidden></section>
           <div id="system-content"></div>
+        </section>
+
+        <!-- A Leader's agents (ADR-0050), drawn by agents.js. -->
+        <section id="agents" class="view" aria-labelledby="agents-title" hidden>
+          <h2 id="agents-title" class="visually-hidden" tabindex="-1" data-i18n="web.agents.title">Agents</h2>
+          <p id="agents-result" class="result" role="status"></p>
+          <div id="agents-detail" class="agents-view"></div>
         </section>
 
         <section id="server" class="view" aria-labelledby="server-title" hidden>
@@ -484,6 +493,7 @@
                 <label id="new-node-field" class="composer-field"><span data-i18n="web.newTask.node">Leader</span><select id="new-node" required></select></label>
                 <label id="new-project-field" class="composer-field"><span data-i18n="web.newTask.project">Project</span><select id="new-project" required disabled></select></label>
                 <label id="new-agent-field" class="composer-field"><span data-i18n="web.newTask.agent">Intern</span><select id="new-agent"></select></label>
+                <button id="new-agent-settings" type="button" class="ghost icon-button" hidden><span class="icon" data-icon="settings"></span><span class="visually-hidden" data-i18n="web.newTask.agentSettings">Agent settings</span></button>
                 <label id="new-model-field" class="composer-field" hidden><span data-i18n="web.newTask.model">Model</span><select id="new-model"></select></label>
                 <label id="new-model-id-field" class="composer-model-id-field" hidden><span class="visually-hidden" data-i18n="web.newTask.modelId">Model ID</span><input id="new-model-id" class="composer-model-id" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="2000" data-i18n-placeholder="web.newTask.modelPlaceholder" placeholder="Enter a model ID" /></label>
                 <label id="new-effort-field" class="composer-field" hidden><span data-i18n="web.newTask.reasoningEffort">Reasoning effort</span><select id="new-effort"></select></label>
@@ -493,6 +503,7 @@
               </div>
               <button id="new-start" type="submit" class="send" disabled><span class="icon" data-icon="arrow-up"></span><span class="visually-hidden" data-i18n="web.newTask.start">Create conversation</span></button>
             </div>
+            <p id="new-agents-offer" class="agents-offer" hidden></p>
             <p id="new-project-path" class="aside project-path" hidden></p>
             <p id="new-project-result" class="result" role="status"></p>
             <p id="new-model-hint" class="aside hint" hidden></p>

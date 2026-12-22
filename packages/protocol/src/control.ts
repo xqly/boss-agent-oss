@@ -496,6 +496,16 @@ export interface AgentOptionsResultEvent extends ControlBase {
   error: boolean;
 }
 
+/** A Leader's agents, answering `agents.query` and `agents.change` (ADR-0050). */
+export interface AgentsResultEvent extends ControlBase {
+  type: 'agents.result';
+  request_id: string;
+  /** Null only when `error` says why there is nothing to show. */
+  state: import('./agents.js').AgentsState | null;
+  /** Why a change was refused; the state is the one it left. */
+  error: import('./agents.js').AgentProblem | null;
+}
+
 /** How this Node is, answering `node.query`. */
 export interface NodeResultEvent extends ControlBase {
   type: 'node.result';
@@ -605,7 +615,15 @@ export interface ShellsQueryCommand extends ControlBase { type: 'shells.query'; 
  * Opens a Shell with the caller's id, or answers with the one that already has it, so
  * a retried request opens nothing twice. Answered by `shells.result`.
  */
-export interface ShellOpenCommand extends ControlBase { type: 'shell.open'; request_id: string; shell_id: string; cwd: string | null; cols: number; rows: number }
+export interface ShellOpenCommand extends ControlBase {
+  type: 'shell.open'; request_id: string; shell_id: string; cwd: string | null; cols: number; rows: number;
+  /**
+   * An agent kind: a new Shell starts its sign-in at once, typed into the shell as the Boss
+   * would type it (ADR-0050). Requires the `shell.login` feature; an older Leader opens a
+   * plain Shell.
+   */
+  login?: string;
+}
 /** Ends a Shell and everything running in it. Answered by `shells.result`. */
 export interface ShellCloseCommand extends ControlBase { type: 'shell.close'; request_id: string; shell_id: string }
 /** Attaches one viewer, sending it up to `history` lines of scrollback first. */
@@ -703,6 +721,7 @@ export type ControlEvent =
   | AgentSkillsResultEvent
   | AgentOptionsResultEvent
   | NodeResultEvent
+  | AgentsResultEvent
   | SessionsResultEvent
   | HistoryResultEvent
   | PullRequestsResultEvent
@@ -847,6 +866,30 @@ export interface ProjectsQueryCommand extends ControlBase {
   request_id: string;
 }
 
+/**
+ * Answered with `agents.result`. `refresh` looks again for every agent, its own login
+ * shell's paths and its maker's newest release included. Requires `agents.manage`.
+ */
+export interface AgentsQueryCommand extends ControlBase {
+  type: 'agents.query';
+  request_id: string;
+  refresh?: boolean;
+}
+
+/**
+ * One change to the Leader's agents, answered with `agents.result` once it is made or
+ * started: an install or update goes on and is read from later answers. Never
+ * journaled: an environment value it carries is stored on the Leader alone, and an
+ * install asked for again is asked for afresh. Requires `agents.manage`.
+ */
+export interface AgentsChangeCommand extends ControlBase {
+  type: 'agents.change';
+  request_id: string;
+  change: import('./agents.js').AgentsChange;
+  /** HQ asks for this update itself, because its User keeps their agents updated. */
+  automatic?: boolean;
+}
+
 /** Register an existing folder in this Node's configuration. Requires `project.add`. */
 export interface ProjectAddCommand extends ControlBase {
   type: 'project.add';
@@ -957,6 +1000,8 @@ export type ControlCommand =
   | InventoryQueryCommand
   | NodeQueryCommand
   | ProjectsQueryCommand
+  | AgentsQueryCommand
+  | AgentsChangeCommand
   | ProjectAddCommand
   | ProjectRemoveCommand
   | DirectoryCreateCommand
@@ -987,6 +1032,7 @@ export const QUERY_RESULT_TYPES: ReadonlySet<ControlEventType> = new Set<Control
   'agent.skills.result',
   'agent.options.result',
   'node.result',
+  'agents.result',
   'sessions.result',
   'history.result',
   'pull_requests.result',
@@ -1047,6 +1093,7 @@ const EVENT_TYPES = new Set<string>([
   'agent.skills.result',
   'agent.options.result',
   'node.result',
+  'agents.result',
   'sessions.result',
   'history.result',
   'pull_requests.result',
@@ -1071,6 +1118,8 @@ const COMMAND_TYPES = new Set<string>([
   'inventory.query',
   'node.query',
   'projects.query',
+  'agents.query',
+  'agents.change',
   'project.add',
   'project.remove',
   'directory.create',

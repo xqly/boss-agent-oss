@@ -11,13 +11,20 @@ export * from './terminal-requests.js';
 export * from './options.js';
 export * from './skills.js';
 export * from './thread-title.js';
+export * from './hook-trust.js';
 
 /** How many title helpers a Node runs at once. */
 export const CODEX_TITLERS_AT_ONCE = 2;
 
+export interface CodexAdapterFactoryOptions extends Omit<CodexAdapterOptions, 'bin'> {
+  /** The executable, or how to find it at each start: one installed meanwhile is the one started (ADR-0050). */
+  bin?: string | (() => string);
+}
+
 /** The factory the Daemon is handed at start-up, for Projects that run on Codex. Its Sessions share one bounded titler. */
-export function createCodexAdapterFactory(options: CodexAdapterOptions = {}): AgentAdapterFactory {
-  const titleThread = options.titleThread ?? limitCodexThreadTitler((request) => requestCodexThreadTitle(request, { bin: options.bin ?? 'codex' }), CODEX_TITLERS_AT_ONCE);
+export function createCodexAdapterFactory(options: CodexAdapterFactoryOptions = {}): AgentAdapterFactory {
+  const bin = () => (typeof options.bin === 'function' ? options.bin() : options.bin) ?? 'codex';
+  const titleThread = options.titleThread ?? limitCodexThreadTitler((request) => requestCodexThreadTitle(request, { bin: bin() }), CODEX_TITLERS_AT_ONCE);
   const shared = { ...options, titleThread };
-  return (spec: AgentSpawnSpec) => new CodexAdapter(spec, shared);
+  return (spec: AgentSpawnSpec) => new CodexAdapter(spec, { ...shared, bin: bin() });
 }

@@ -663,8 +663,60 @@ div.confirm-row > .note { margin: 8px 0; }
 .network-addresses { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; }
 .network-addresses li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
 .network-addresses code { overflow-wrap: anywhere; }
-.agent-detail + .agent-detail { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
-.agent-detail h4 { margin: 0 0 8px; overflow-wrap: anywhere; }
+/* A Leader's agents (ADR-0050): Orca's grouped rows, one per agent. */
+.agents-view { display: grid; gap: 20px; max-width: 880px; }
+.agents-head label, .agents-default { display: inline-flex; gap: 8px; align-items: center; }
+.agents-head label > span, .agents-default > span { white-space: nowrap; }
+.agents-group h3 { margin: 0 0 8px; font-size: 14px; }
+.agents-group-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.agent-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.agent-row { border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 10px 12px; display: grid; gap: 10px; }
+.agent-row.off .agent-main, .agent-row.absent .agent-main { opacity: .7; }
+.agent-summary { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; }
+.agent-tile { width: 28px; height: 28px; border-radius: var(--radius-md); display: grid; place-items: center; background: var(--sunken); font-weight: 600; }
+.agent-main { display: grid; gap: 3px; min-width: 0; }
+.agent-name { font-weight: 600; }
+.agent-line { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.agent-line.error { color: var(--error); }
+.agent-line.warn { color: var(--warn); }
+.agent-progress { width: 100%; max-width: 320px; }
+.agent-steps { display: flex; gap: 12px; list-style: none; margin: 0; padding: 0; font-size: 12px; color: var(--muted); }
+.agent-steps .current { color: var(--text); font-weight: 600; }
+.agent-steps .done { color: var(--ok); }
+.agent-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.agent-switch { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
+.agent-details-toggle[aria-expanded="true"] .icon { transform: rotate(90deg); }
+.agent-menu { display: flex; gap: 6px; flex-wrap: wrap; }
+/* Docs is a link to the maker's page, drawn as the menu's other ghost buttons. */
+.agent-menu a.button { display: inline-flex; align-items: center; min-height: var(--control-size); padding: 6px 14px; border-radius: var(--radius-md); color: var(--text); text-decoration: none; font-weight: 500; font-size: 14px; }
+.agent-menu a.button:hover { background: var(--sunken); }
+.agent-details { display: grid; gap: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+.agent-command { display: flex; gap: 6px; align-items: center; }
+.agent-command label { display: flex; gap: 6px; align-items: center; flex: 1; min-width: 0; }
+.agent-command label > span { white-space: nowrap; }
+.agent-command input { font-family: var(--mono); }
+.agent-env h4 { margin: 0 0 6px; font-size: 13px; }
+.agent-env ul { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 6px; }
+/* One variable a line: its name, that it is saved, a box to replace it, and remove. */
+.agent-env li { display: grid; grid-template-columns: minmax(0, max-content) max-content minmax(0, 1fr) max-content; gap: 8px; align-items: center; }
+.agent-env li code { overflow-wrap: anywhere; }
+.agent-env form.inline { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.agent-env button, .agent-command button, .agent-env-add button { white-space: nowrap; flex-shrink: 0; }
+.agent-env-add { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) max-content; gap: 6px; align-items: center; }
+.agent-env-add input:first-child { font-family: var(--mono); }
+.agent-command-line { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; }
+.agents-offer { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.event-remedy { margin-inline-start: 8px; }
+@media (max-width: 760px) {
+  .agent-summary { grid-template-columns: auto 1fr; }
+  .agent-actions { grid-column: 1 / -1; justify-content: flex-start; }
+  .agent-env li { grid-template-columns: minmax(0, 1fr) max-content; }
+  .agent-env li form.inline { grid-column: 1; grid-row: 2; }
+  .agent-env li > button { grid-column: 2; grid-row: 2; }
+  .agent-env-add { grid-template-columns: minmax(0, 1fr) max-content; }
+  .agent-env-add input:nth-child(2) { grid-column: 1; grid-row: 2; }
+  .agent-env-add button { grid-row: 1 / span 2; grid-column: 2; }
+}
 .note { margin: -4px 0 12px; font-size: 13px; color: var(--muted); }
 .note.warn { color: var(--warn); }
 
@@ -1694,6 +1746,8 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
 .room-meter { display: block; width: 100%; max-width: 18ch; height: 6px; margin: 2px 0 4px; }
 .sessions td.agents { font: 12px var(--mono); }
 .sessions td.agents .agent { display: block; }
+.sessions td.agents .agents-link { color: inherit; text-decoration: none; display: block; }
+.sessions td.agents .agents-link:hover .agent, .sessions td.agents .agents-link:focus-visible .agent { text-decoration: underline; }
 .sessions td.agents .agent.missing { color: var(--muted); }
 .sessions td.node-state { white-space: normal; min-width: 12ch; }
 .sessions td.node-state .chips { margin-top: 6px; }

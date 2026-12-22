@@ -4,11 +4,10 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { atomicJson, capture, checkout, run, setupTranslator, toolsEnvironment, toolsHome } from './setup-common.mjs';
 
-// Native adapters are verified against these versions. A newer working binary is
-// retained; a missing/older one is installed privately, never over a user's file.
+// A newer working binary is retained; a missing/older one is installed privately, never
+// over a user's file. The agents are not here: a Leader gets Claude Code or Codex when
+// its Boss installs one, from HQ or with `boss agent install` (ADR-0050).
 export const DEPENDENCIES = {
-  claude: { package: '@anthropic-ai/claude-code', version: '2.1.321', scripts: '@anthropic-ai/claude-code' },
-  codex: { package: '@openai/codex', version: '0.166.0', scripts: '@openai/codex' },
   pnpm: { package: 'pnpm', version: '9.15.9', before: '10.0.0' },
 };
 // Below this, preparation downloads the latest Node 24 release privately.
@@ -78,7 +77,7 @@ export async function ensureDependencies({
   };
   const exec = (command, args, options = {}) => execute(command, args, { env, cwd: root, ...options });
   const nodeRole = roles.includes('node');
-  const names = ['pnpm', ...(nodeRole ? ['claude', 'codex'] : [])];
+  const names = ['pnpm'];
   const good = (name, bin = name) => {
     const output = probe(bin);
     const spec = DEPENDENCIES[name];

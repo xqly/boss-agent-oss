@@ -4,15 +4,15 @@
     "platform": "자동 설치는 {platform}/{arch}를 지원하지 않습니다. Ubuntu/Debian(systemd가 활성화된 WSL2 포함) 또는 Homebrew와 Command Line Tools가 설치된 macOS를 사용하세요.",
     "foreign": "설치 프로그램이 관리하지 않는 기존 파일을 보존했습니다: {path}.",
     "locked": "다른 의존성 설치가 {path}를 사용 중입니다. 오래된 잠금을 삭제하기 전에 pid를 확인하세요.",
-    "dependencies": "실행 환경, 빌드 도구와 에이전트 의존성을 준비하는 중…",
+    "dependencies": "실행 환경과 빌드 도구를 준비하는 중…",
     "systemPermission": "다음 시스템 의존성을 설치하려면 관리자 권한이 필요합니다: {tools}. sudo를 사용할 수 있는 상태에서 설치 프로그램을 한 번 실행하세요. 백그라운드 업데이트는 비밀번호를 요청할 수 없습니다.",
     "missing": "의존성 검증 실패: {tools}. 서비스를 전환하지 않았습니다.",
     "downloadInvalid": "다운로드한 {tool}이(가) 검증을 통과하지 못했습니다.",
     "configRequired": "통합하기 전에 리더 설정을 생성하거나 선택하세요.",
-    "hookTrust": "Codex /hooks에서 Boss Agent 훅을 확인하고 신뢰하세요. 설치 프로그램이 대신 신뢰를 부여하지 않습니다.",
+    "hookTrust": "Codex가 Boss Agent 훅에 대한 신뢰를 유지하지 않았습니다. Codex /hooks에서 신뢰하세요.",
     "credentialRequired": "계속하기 전에 필요한 인증 정보를 이 비공개 파일에 저장하세요: {path}.",
     "admin": "본부 관리자: {username}\n초기 비밀번호: {password}\n이 비밀번호를 저장하세요. 계정 생성 시에만 표시됩니다.",
-    "agentLogin": "새 기기에서는 Claude와 Codex에 로그인하거나 제공업체를 설정하세요. 최초 사용 확인과 실제 휴대폰 및 카드 검증은 직접 완료해야 합니다. 기존 로그인은 유지됩니다.",
+    "agentLogin": "본부의 이 리더 에이전트 페이지나 boss agent install로 Claude Code 또는 Codex를 설치한 뒤 로그인하세요. 최초 사용 확인과 실제 휴대폰 및 카드 검증은 직접 완료해야 합니다. 기존 로그인은 유지됩니다.",
     "ready": "의존성과 설치된 서비스가 준비 상태 검사를 통과했습니다.",
     "authorization": "계정 승인 및 검증:\n{steps}",
     "notReady": "설치된 서비스가 준비 상태 검사를 통과하지 못했습니다. 서비스 로그를 확인하세요. 설치가 완료되지 않았습니다."
@@ -267,7 +267,11 @@
     "sideChatNested": "사이드 채팅 안에서는 다시 사이드 채팅을 열 수 없습니다.",
     "sideChatUnsupported": "사이드 채팅을 사용하려면 이 리더를 업데이트하세요.",
     "terminalKeptAfterSwitch": "데스크가 새 코드로 바뀐 뒤 인턴이 이 단계를 확인하지 않았습니다. 인턴은 계속 실행 중입니다. 메시지를 다시 보내거나 중지하세요.",
-    "autoUpdateFailed": "{commit}(으)로 자동 업데이트하지 못했습니다: {reason}"
+    "autoUpdateFailed": "{commit}(으)로 자동 업데이트하지 못했습니다: {reason}",
+    "agentMissing": "이 리더에 {agent}이(가) 설치되어 있지 않습니다. 설치한 뒤 다시 시도하세요.",
+    "agentOutdated": "{agent}이(가) 너무 오래되어 여기서 실행할 수 없습니다. 업데이트한 뒤 다시 시도하세요.",
+    "agentSignedOut": "이 리더에서 {agent}에 로그인되어 있지 않습니다. 로그인한 뒤 다시 보내세요.",
+    "agentAutoUpdateFailed": "{agent}을(를) {version}(으)로 자동 업데이트하지 못했습니다: {reason}"
   },
   "web": {
     "language": "언어",
@@ -315,7 +319,11 @@
       "autoUpdate": "본부 업데이트 후 리더 자동 업데이트",
       "app": "앱",
       "androidApp": "Android 앱",
-      "download": "다운로드"
+      "download": "다운로드",
+      "agentUpdates": "에이전트 업데이트",
+      "agentUpdatesOff": "끄기",
+      "agentUpdatesRemind": "알림",
+      "agentUpdatesAuto": "자동"
     },
     "secretary": {
       "model": "모델",
@@ -474,7 +482,9 @@
       "effortDefault": "Agent 기본값 ({effort})",
       "effortUnsupported": "이 모델은 추론 강도 설정을 지원하지 않습니다.",
       "permissionDefault": "Agent 기본값 ({mode})",
-      "autoUnsupported": "이 모델은 자동 모드를 지원하지 않습니다."
+      "autoUnsupported": "이 모델은 자동 모드를 지원하지 않습니다.",
+      "noAgents": "이 리더에서 실행할 수 있는 에이전트가 없습니다",
+      "agentSettings": "에이전트 설정"
     },
     "directory": {
       "folder": "작업 폴더",
@@ -1247,9 +1257,6 @@
       "heap": "JavaScript 힙",
       "network": "네트워크 인터페이스",
       "noNetwork": "보고된 인터페이스 주소가 없습니다.",
-      "agents": "설치된 에이전트",
-      "executable": "실행 파일",
-      "noAgents": "보고된 에이전트 정보가 없습니다.",
       "hold": {
         "waiting": "내 처리 대기",
         "working": "실행 중",
@@ -1523,7 +1530,19 @@
         "leadersAutoUpdateOn": "켜기: 본부 업데이트 후 리더 자동 업데이트",
         "leadersAutoUpdateOff": "끄기: 본부 업데이트 후 리더 자동 업데이트",
         "secretaryModel": "비서를 {model}(으)로 전환",
-        "secretaryModelDefault": "비서를 본부 기본 모델로 되돌리기"
+        "secretaryModelDefault": "비서를 본부 기본 모델로 되돌리기",
+        "agentInstall": "{node}에 {agent} 설치",
+        "agentUpdate": "{node}의 {agent} 업데이트",
+        "agentRemove": "{node}에서 {agent} 제거",
+        "agentDefault": "{node} 기본 에이전트: {agent}",
+        "agentDefaultAuto": "{node} 기본 에이전트: 자동",
+        "agentEnabledOn": "{node}에서 새 작업에 {agent} 사용",
+        "agentEnabledOff": "{node}에서 새 작업에 {agent} 사용 안 함",
+        "agentCommand": "{node}의 {agent}을(를) {command}(으)로 실행",
+        "agentCommandReset": "{node}이(가) {agent}을(를) 다시 직접 찾게 하기",
+        "agentsUpdatesOff": "에이전트 업데이트: 끄기",
+        "agentsUpdatesRemind": "에이전트 업데이트: 알림",
+        "agentsUpdatesAuto": "에이전트 업데이트: 자동"
       },
       "failedRounds": "비서가 답하기 전에 단계를 모두 썼습니다. 더 구체적으로 다시 물어보세요.",
       "answerApproval": "{node}의 {task} 결재 요청: {tool}",
@@ -1547,6 +1566,92 @@
       "filesFull": "비서에게 보낸 파일이 이미 200MB입니다. 며칠 뒤 다시 시도하세요.",
       "noKey": "비서의 키가 없습니다. 설정에서 추가하세요.",
       "failedNoKey": "비서의 키가 삭제되었습니다. 설정에서 추가하세요."
+    },
+    "agents": {
+      "title": "에이전트",
+      "loading": "에이전트를 읽는 중…",
+      "unsupported": "이 리더를 업데이트해야 에이전트를 관리할 수 있습니다.",
+      "loginUnsupported": "이 리더를 업데이트해야 여기서 에이전트에 로그인할 수 있습니다.",
+      "newTasks": "새 작업",
+      "default": "기본 에이전트",
+      "auto": "자동",
+      "autoIs": "자동 ({agent})",
+      "installed": "설치됨 · {count}",
+      "available": "설치 가능 · {count}",
+      "noneInstalled": "설치된 에이전트 없음",
+      "refresh": "새로고침",
+      "refreshing": "새로고침 중…",
+      "source": {
+        "command": "내 명령",
+        "own": "내가 설치",
+        "boss": "Boss Agent 설치"
+      },
+      "notInstalled": "설치되지 않음",
+      "notInstalledSize": "설치되지 않음 · {size} MB 다운로드",
+      "notAnswering": "응답 없음",
+      "damaged": "손상됨",
+      "needsUpdate": "업데이트 필요",
+      "install": "설치",
+      "installAgent": "{agent} 설치",
+      "update": "업데이트",
+      "updateTo": "{version}(으)로 업데이트",
+      "reinstall": "다시 설치",
+      "remove": "제거",
+      "confirmRemove": "{node}에서 {agent}을(를) 제거할까요? 사용 중인 인턴은 멈춥니다.",
+      "cancel": "취소",
+      "cancelled": "취소됨",
+      "retry": "다시 시도",
+      "failed": "실패",
+      "docs": "문서",
+      "signIn": "로그인",
+      "enabled": "사용",
+      "enabledFor": "새 작업에 {agent} 사용",
+      "actions": "{agent} 작업",
+      "details": "{agent} 세부 정보",
+      "notWritable": "업데이트 불가: {directory}에 설치되어 있고 이 계정은 쓸 수 없음",
+      "command": "명령",
+      "commandPlaceholder": "실행 파일의 전체 경로",
+      "save": "저장",
+      "reset": "초기화",
+      "env": "환경 변수",
+      "envName": "이름",
+      "envValue": "값",
+      "envSaved": "저장됨",
+      "envReplace": "새 값",
+      "replace": "바꾸기",
+      "envRemove": "{name} 제거",
+      "envAdd": "추가",
+      "downloading": "다운로드 중 {done} / {total} MB · {percent}%",
+      "downloadingSize": "다운로드 중 {done} MB",
+      "updating": "업데이트 중…",
+      "removing": "제거 중…",
+      "stage": {
+        "preparing": "준비 중",
+        "downloading": "다운로드 중",
+        "unpacking": "압축 해제 중",
+        "checking": "확인 중",
+        "finishing": "마무리 중"
+      },
+      "steps": {
+        "download": "다운로드",
+        "unpack": "압축 해제",
+        "check": "확인"
+      },
+      "option": {
+        "missing": "{agent} (설치되지 않음)",
+        "outdated": "{agent} (업데이트 필요)"
+      },
+      "updateAll": "에이전트 업데이트 ({count})",
+      "updatingAll": "에이전트 업데이트 중…",
+      "summary": {
+        "working": "{agent}: {stage}",
+        "missing": "{agent} 설치되지 않음",
+        "outdated": "{agent} {version} · 업데이트 필요",
+        "update": "{agent} {version} · 업데이트 있음",
+        "off": "{agent} {version} · 꺼짐",
+        "version": "{agent} {version}"
+      },
+      "signInCommand": "이 리더에서 {agent}에 로그인되어 있지 않습니다. 이 리더에서 {command}을(를) 실행한 뒤 다시 보내세요."
     }
   },
   "push": {
@@ -1988,5 +2093,25 @@
       "connecting": "본부에 연결 중…",
       "signedOut": "본부 로그인이 만료되었습니다. 앱을 열어 다시 로그인하세요."
     }
+  },
+  "agentJob": {
+    "noSpace": "{agent}에는 이 리더에 {size} MB의 여유 공간이 필요합니다. 공간을 확보한 뒤 다시 시도하세요.",
+    "download": "{host}에서 {agent}을(를) 내려받지 못했습니다. 네트워크나 프록시를 확인한 뒤 다시 시도하세요.",
+    "checksum": "내려받은 {agent}이(가) 체크섬과 맞지 않아 아무것도 설치하지 않았습니다. 다시 시도하세요.",
+    "cannotRun": "{agent}이(가) 이 리더에서 실행되지 않아 설치하지 않았습니다.",
+    "timeout": "{agent} 변경이 너무 오래 걸렸습니다. 다시 시도하세요.",
+    "unsupported": "{agent}에는 이 리더의 시스템용 빌드가 없습니다.",
+    "busy": "{agent}을(를) 이미 변경하고 있습니다. 끝날 때까지 기다리세요.",
+    "inUse": "인턴이 {agent}(으)로 작업 중입니다. 쉬고 있을 때 다시 시도하세요.",
+    "notOwned": "이 {agent}은(는) Boss Agent가 설치한 것이 아니므로 여기서 제거하지 않습니다.",
+    "present": "{agent}은(는) 이미 설치되어 있습니다.",
+    "notWritable": "{agent}은(는) {directory}에 설치되어 있고 이 계정은 쓸 수 없습니다. 실행하세요: {command}",
+    "failed": "{agent}을(를) 변경하지 못했습니다: {error}"
+  },
+  "agentConfig": {
+    "saveFailed": "이 리더의 에이전트 설정을 저장하지 못했습니다. 설정 파일에 쓸 수 있는지 확인한 뒤 다시 시도하세요.",
+    "changed": "그사이에 이 리더의 설정이 바뀌었습니다. 새로고침한 뒤 다시 시도하세요.",
+    "unavailable": "이 리더는 에이전트를 관리할 수 없습니다.",
+    "invalid": "이 리더는 에이전트에 그 변경을 할 수 없습니다."
   }
 }

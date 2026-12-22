@@ -17,7 +17,7 @@ export const HISTORY_BYTE_BUDGET = 2 * 1024 * 1024;
 export const HISTORY_INPUT_STRING_MAX = 2_000;
 
 /** The kinds history is made of. `turn.activity` is not one, and a long task has thousands. */
-const HISTORY_KINDS = ['session.message', 'turn.accepted', 'turn.started', 'turn.output', 'turn.completed', 'session.settled', 'approval.requested', 'approval.decided', 'session.exited', 'plan.ready', 'plan.updated', 'plan.resolved', 'execution.recovery'] as const;
+const HISTORY_KINDS = ['session.message', 'turn.accepted', 'turn.started', 'turn.output', 'turn.completed', 'session.settled', 'approval.requested', 'approval.decided', 'session.exited', 'plan.ready', 'plan.updated', 'plan.resolved', 'execution.recovery', 'agent.unavailable'] as const;
 
 /**
  * What happened in one Session, as a surface shows it when the Operator opens it:
@@ -136,6 +136,10 @@ export function readHistory(log: EventLog, sessionId: string, limit = HISTORY_EV
         entry.decided_by = typeof p.decided_by === 'string' ? p.decided_by : null;
         break;
       }
+      case 'agent.unavailable':
+        // Its agent could not start, and why, with the remedy the page offers beside it (ADR-0050).
+        entries.push({ kind: 'problem', at: row.at, key: str(p.key), params: Object.fromEntries(Object.entries(record(p.params)).filter((entry): entry is [string, string] => typeof entry[1] === 'string')) });
+        break;
       case 'session.exited':
         // Every finished task is released, which is recorded as an eviction; it says
         // nothing the Turn's end did not. Only an ending that meant something is shown.

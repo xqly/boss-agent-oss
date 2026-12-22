@@ -32,6 +32,7 @@ import type { HubSelfUpdate } from './self-update.js';
 import type { AndroidOffer } from './android-app.js';
 import { HubMetrics } from './hub-metrics.js';
 import { LeaderFollow } from './leader-follow.js';
+import { AgentFollow } from './agent-follow.js';
 import { EventFeed } from './feed.js';
 import { NoopPushSender, PushDispatcher } from './push.js';
 import { PushStreams } from './push-stream.js';
@@ -145,6 +146,8 @@ export class HubServer {
   readonly assistantPrices: AssistantPrices;
   /** Brings the Leaders of Users who asked for it along after HQ updates (ADR-0042). */
   readonly follow: LeaderFollow;
+  /** Agents HQ keeps updated for the Users who ask (ADR-0050). */
+  readonly agentFollow: AgentFollow;
   /** The connections the phone apps hold for their pushes (ADR-0046). */
   readonly pushStreams: PushStreams;
   private filesSweep: NodeJS.Timeout | null = null;
@@ -246,6 +249,7 @@ export class HubServer {
       ...(options.selfUpdate ? { selfUpdate: options.selfUpdate } : {}),
       ...(options.sourceRepository ? { isAncestor: (ancestor: string, descendant: string) => isAncestor(ancestor, descendant, options.sourceRepository) } : {}),
     });
+    this.agentFollow = new AgentFollow({ store: options.store, registry: this.registry, feed: this.feed, logger: this.logger, i18n: translator(options.config.language) });
     this.server.on('upgrade', (req, socket, head) => this.onUpgrade(req, socket, head));
   }
 
@@ -285,6 +289,7 @@ export class HubServer {
     this.knowledge.start();
     this.metrics.start();
     this.follow.start();
+    this.agentFollow.start();
     this.options.android?.start();
     this.clientPing = setInterval(() => this.pingClients(), this.options.pingIntervalMs ?? 30_000);
     this.clientPing.unref();
@@ -304,6 +309,7 @@ export class HubServer {
     this.knowledge.stop();
     this.metrics.stop();
     this.follow.stop();
+    this.agentFollow.stop();
     this.options.android?.stop();
     const nodesClosed = this.registry.close();
     for (const client of this.clients) client.socket.close(1001, 'hub shutting down');

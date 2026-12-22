@@ -421,8 +421,9 @@ export function createShellViews(options) {
     refresh,
     refreshNodes,
     /** Opens a new Shell on a Node, in `cwd` or its home: `{shellId}` or `{error}`. */
-    async open(node, cwd = null) {
-      const response = await api('POST', `/api/v1/nodes/${encodeURIComponent(node)}/shells`, { cwd }, submissionId?.());
+    /** `login` names an agent whose own sign-in the new Shell starts with (ADR-0050). */
+    async open(node, cwd = null, login = null) {
+      const response = await api('POST', `/api/v1/nodes/${encodeURIComponent(node)}/shells`, { cwd, ...(login ? { login } : {}) }, submissionId?.());
       if (response.status !== 200 && response.status !== 201) return { error: response.status === 0 ? t('web.outcome.offlineNotSent') : errorText(response.status, response.body) };
       void refresh(node);
       return { shellId: response.body.shell.shell_id };
