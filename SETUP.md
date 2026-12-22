@@ -1128,8 +1128,9 @@ or its Agents column; `boss agent` does the same on the Leader itself.
   sign-in must be allowed in the ChatGPT account's security settings first.
 - **Once, on the first start after updating**, a Leader carries an earlier
   configuration over: an executable recorded in `agent.<kind>.bin` or `agent.bin`
-  that it finds by itself anyway is removed, and `agent.kind` `claude`, which
-  `boss init` wrote, becomes `auto`; `codex` stays.
+  that it finds by itself anyway, or that is Boss Agent's own copy, is removed, and
+  `agent.kind` `claude`, which `boss init` wrote, becomes `auto`; `codex` stays. Every
+  start removes a Command into `~/.local/share/boss-tools` whose file is gone.
 
 **Check:** `boss agent list` names each agent's executable, where it came from and
 its version, as HQ's Agents page does.
@@ -2455,7 +2456,7 @@ directory the file is in.
 | `logLevel` | `"info"` | `debug`, `info`, `warn` or `error`: the least severe level written to the service manager's journal. The files in `logs/` record every level whatever this says. |
 | `language` | `null` | The language the bot speaks: a tag with a catalog in `packages/i18n/locales/`, such as `"zh-CN"`. `null` is English. |
 | `agent.kind` | `"auto"` | The agent a Project gets unless it names one: `claude`, `codex`, or `auto` for the first of them the Leader can run, Claude Code before Codex. The Agents page on HQ sets it. |
-| `agent.bin` | `"claude"` | That agent's executable, from before each agent had its own `bin`. A Leader moves one it finds by itself anyway out once ([Agents on a Leader](#agents-on-a-leader)). |
+| `agent.bin` | `null` | That agent's executable, from before each agent had its own `bin`. `null`, or an agent's bare name, finds one. A Leader moves one it finds by itself anyway out once ([Agents on a Leader](#agents-on-a-leader)). |
 | `agent.model` | `null` | Its model. `null` leaves the choice to the agent. |
 | `agent.titleTasks` | `true` | Ask the agent's own titler to name a task Boss Agent started that its agent has not named: one small model request per untitled task ([ADR-0021](./docs/adr/0021-tasks-are-titled-by-their-agents-own-titler.md)). `false` makes none. Terminal interns are never affected. |
 | `agent.claude.bin`, `agent.codex.bin` | `null` | The executable the Boss set for that agent, its Command on the Agents page. `null` finds one: the Boss's own install, then Boss Agent's copy. |

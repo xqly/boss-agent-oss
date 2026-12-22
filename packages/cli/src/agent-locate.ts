@@ -145,14 +145,14 @@ export function bossCopy(kind: AgentKind, paths: AgentPaths): string | null {
   return legacyCopy(legacy, paths) && executable(legacy) ? legacy : null;
 }
 
-/** An agent link in the private toolchain that points into its own releases. */
-export function legacyCopy(path: string, paths: AgentPaths): boolean {
+/** What an agent link in the private toolchain points to in its own releases; null for any other file. */
+export function legacyCopy(path: string, paths: AgentPaths): string | null {
   try {
-    if (!lstatSync(path).isSymbolicLink()) return false;
+    if (!lstatSync(path).isSymbolicLink()) return null;
     const target = resolve(dirname(path), readlinkSync(path));
-    return target.startsWith(join(paths.tools, 'releases') + '/');
+    return target.startsWith(join(paths.tools, 'releases') + '/') ? target : null;
   } catch {
-    return false;
+    return null;
   }
 }
 

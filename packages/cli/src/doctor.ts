@@ -3,7 +3,7 @@ import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { NAMES, createLinkPair, createLogger, createMemoryStore, silentLogger } from '@boss/protocol';
-import { ConfigError, agentKindFor, loadConfig, type DaemonConfig, type UpstreamConfig } from '@boss/daemon';
+import { ConfigError, agentCommandFor, agentKindFor, loadConfig, type DaemonConfig, type UpstreamConfig } from '@boss/daemon';
 import { TelegramConnector, parseTelegramConfig } from '@boss/connector-telegram';
 import { FeishuConnector, parseFeishuConfig } from '@boss/connector-feishu';
 import { DingTalkConnector, parseDingTalkConfig } from '@boss/connector-dingtalk';
@@ -140,7 +140,7 @@ function agentKindsInUse(config: DaemonConfig): string[] {
  */
 function agentCheck(config: DaemonConfig, kind: AgentKind, named: boolean): { check: Check; usable: boolean; bare: string | null } | null {
   const name = `agent (${kind})`;
-  const command = config.agent.perKind[kind]?.bin ?? (config.agent.kind === kind && config.agent.bin !== kind ? config.agent.bin : null);
+  const command = agentCommandFor(config, kind);
   const located = locateAgent({ kind, command, paths: agentPaths(process.env, config.home), pathDirs: (process.env.PATH ?? '').split(':').filter(Boolean) });
   const bare = command && !command.includes('/') ? command : null;
   if (!located) {

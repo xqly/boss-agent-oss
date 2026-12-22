@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { ClaudeTerminalHost, TerminalHostError, readClaudeSessionRegistry, terminalRoot, terminalProcessStart, type TerminalBinding } from '@boss/agent-claude';
-import { loadConfig, type DaemonConfig } from '@boss/daemon';
+import { agentCommandFor, loadConfig, type DaemonConfig } from '@boss/daemon';
 import { translator } from '@boss/i18n';
 import { NAMES, OWNER_SENTINEL } from '@boss/protocol';
 import { resolveHookEntry, shellQuote } from './hook-command.js';
@@ -47,8 +47,7 @@ export function isManagedClaudeInvocation(args: string[], tty: boolean): boolean
  * then their own install, then Boss Agent's copy, never this wrapper itself.
  */
 export function claudeExecutable(config: DaemonConfig, env: NodeJS.ProcessEnv = process.env): string {
-  const command = config.agent.perKind.claude?.bin ?? (config.agent.kind === 'claude' && config.agent.bin !== 'claude' ? config.agent.bin : null);
-  const located = locateAgent({ kind: 'claude', command, paths: agentPaths(env, config.home), pathDirs: (env.PATH ?? '').split(':').filter(Boolean) });
+  const located = locateAgent({ kind: 'claude', command: agentCommandFor(config, 'claude'), paths: agentPaths(env, config.home), pathDirs: (env.PATH ?? '').split(':').filter(Boolean) });
   if (!located || !existsSync(located.path) || isClaudeWrapper(located.path)) throw new TerminalHostError('binaryMissing');
   return resolve(located.path);
 }

@@ -2,10 +2,10 @@ import { execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createWriteStream, chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, renameSync, rmSync, statfsSync, symlinkSync, unlinkSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
-import { dirname, join, relative, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import type { AgentJobStage } from '@boss/protocol';
 import { AGENT_FACTS, type AgentKind } from './agent-catalog.js';
-import { legacyCopy, type AgentPaths } from './agent-locate.js';
+import { executable, legacyCopy, type AgentPaths } from './agent-locate.js';
 import type { AgentRelease } from './agent-releases.js';
 
 /**
@@ -92,7 +92,7 @@ export async function installRelease(options: InstallOptions): Promise<{ version
     const target = join(paths.copies, kind, release.version);
     if (existsSync(target)) renameSync(target, join(paths.copies, kind, `.old-${randomUUID()}`));
     renameSync(folder, target);
-    const link = linkCopy(kind, target, paths);
+    const link = linkCopy(kind, copyExecutable(kind, target), paths);
     pruneCopies(kind, paths, target);
     return { version: release.version, path: link };
   } finally {
@@ -100,18 +100,35 @@ export async function installRelease(options: InstallOptions): Promise<{ version
   }
 }
 
-/** Points `<copyBin>/<command>` at a release folder, replacing the link in one rename. */
-export function linkCopy(kind: AgentKind, folder: string, paths: AgentPaths): string {
+/**
+ * Points `<copyBin>/<command>` at a copy's executable, replacing the link in one rename.
+ * Refuses one that cannot run, before the link it would replace is touched.
+ */
+export function linkCopy(kind: AgentKind, path: string, paths: AgentPaths): string {
+  if (!executable(path)) throw new Error(`${path} cannot be run`);
   const name = AGENT_FACTS[kind].command;
   mkdirSync(paths.copyBin, { recursive: true, mode: 0o755 });
   const link = join(paths.copyBin, name);
   const temporary = `${link}.${process.pid}.${randomUUID().slice(0, 8)}`;
-  symlinkSync(relative(paths.copyBin, copyExecutable(kind, folder)), temporary);
+  symlinkSync(relative(paths.copyBin, path), temporary);
   renameSync(temporary, link);
   // The toolchain's own link to an npm copy, from before ADR-0050, goes: this one replaces it.
   const legacy = join(paths.toolsBin, name);
   if (legacyCopy(legacy, paths)) rmSync(legacy, { force: true });
   return link;
+}
+
+/**
+ * Links an npm copy again whose link points at a file its package does not have, as the
+ * first version of ADR-0050's carry-over left them. Any other link stays as it is.
+ */
+export function relinkCopy(kind: AgentKind, paths: AgentPaths): void {
+  const name = AGENT_FACTS[kind].command;
+  const link = join(paths.copyBin, name);
+  const target = legacyCopy(link, paths);
+  if (!target || executable(target)) return;
+  const release = legacyReleases(kind, paths).find((folder) => target.startsWith(folder + '/'));
+  if (release && executable(join(release, 'bin', name))) linkCopy(kind, join(release, 'bin', name), paths);
 }
 
 /**
@@ -154,7 +171,7 @@ export function pruneCopies(kind: AgentKind, paths: AgentPaths, keep: string): v
     if (running === null || [...running].some((exe) => exe.startsWith(resolve(folder) + '/'))) continue;
     // A legacy release still linked from the toolchain is the copy in use.
     const legacy = join(paths.toolsBin, AGENT_FACTS[kind].command);
-    if (legacyCopy(legacy, paths) && resolve(dirname(legacy), readlinkSync(legacy)).startsWith(resolve(folder) + '/')) continue;
+    if (legacyCopy(legacy, paths)?.startsWith(resolve(folder) + '/')) continue;
     rmSync(folder, { recursive: true, force: true });
   }
 }

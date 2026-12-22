@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
 import { command, createLinkPair, createLogger, type ControlEvent } from '@boss/protocol';
-import { Daemon, validateConfig } from '@boss/daemon';
+import { Daemon, agentBinFor, validateConfig } from '@boss/daemon';
 import { CLAUDE_HOOK_PARK_CAP_MS, createClaudeAdapterFactory, readClaudeSkills } from '@boss/agent-claude';
 import { claudeSandbox, inClaudeSandbox } from './claude-sandbox.js';
 import { buildHookCommand } from './hook-command.js';
@@ -50,7 +50,7 @@ describe('smoke: the real agent, the real hook, one Approval', { skip: !ENABLED 
     const daemon = new Daemon({
       config,
       logger,
-      createAdapter: inClaudeSandbox(createClaudeAdapterFactory({ bin: config.agent.bin, runtimeDir: join(home, 'pty') }), claudeSandbox(home, [workdir])),
+      createAdapter: inClaudeSandbox(createClaudeAdapterFactory({ bin: agentBinFor(config, 'claude'), runtimeDir: join(home, 'pty') }), claudeSandbox(home, [workdir])),
       link: daemonSide,
       hookCommand: buildHookCommand({ socketPath: config.socketPath, auditPath: config.auditLogPath }),
       modes: AGENT_MODES,
@@ -306,7 +306,7 @@ async function smokeDaemon(
   const daemon = new Daemon({
     config,
     logger,
-    createAdapter: inClaudeSandbox(createClaudeAdapterFactory({ bin: config.agent.bin, runtimeDir: join(home, 'pty') }), claudeSandbox(home, [workdir])),
+    createAdapter: inClaudeSandbox(createClaudeAdapterFactory({ bin: agentBinFor(config, 'claude'), runtimeDir: join(home, 'pty') }), claudeSandbox(home, [workdir])),
     link: daemonSide,
     hookCommand: buildHookCommand({ socketPath: config.socketPath, auditPath: config.auditLogPath }),
     modes: AGENT_MODES,

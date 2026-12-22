@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { createMemoryStore, silentLogger } from '@boss/protocol';
 import { durableCommand, loadConfig } from '@boss/daemon';
 import { ownHooks } from '@boss/agent-codex';
-import { agentPaths, locateAgent } from './agent-locate.js';
+import { agentPaths, bossCopy, locateAgent } from './agent-locate.js';
 import { AgentJobError, installRelease } from './agent-install.js';
 import { latestRelease } from './agent-releases.js';
 import { AgentManager, type AgentRunner } from './agent-manager.js';
@@ -16,7 +16,8 @@ import { AgentManager, type AgentRunner } from './agent-manager.js';
  * A Leader's agents (ADR-0050). What is guarded: the executable a task runs is the Boss's
  * command, then their own install, then Boss Agent's copy, never the wrapper; a download
  * that does not match its checksum is never linked; what the makers publish is read as
- * published; the earlier configuration is carried over once and never again; a variable's
+ * published; the earlier configuration is carried over once and never again, losing no
+ * agent the Leader had and taking none for another; a variable's
  * value never leaves the Leader's config; one install runs at a time; a signed-out agent
  * is told apart from one a gateway's token signs in; and Codex trust goes to Boss Agent's
  * own hooks alone.
@@ -41,6 +42,18 @@ function machine() {
     return loadConfig(path, env);
   };
   return { root, home, env, paths, exe, config };
+}
+
+/** An npm copy as integration installed one before ADR-0050, through the links npm and the toolchain made. */
+function npmCopy(m: ReturnType<typeof machine>, kind: 'claude' | 'codex', version: string, file: string): { file: string; link: string } {
+  const release = join(m.paths.tools, 'releases', `${kind}-${version}`);
+  const real = m.exe(join(release, 'lib', 'node_modules', file));
+  mkdirSync(join(release, 'bin'), { recursive: true });
+  symlinkSync(join('..', 'lib', 'node_modules', file), join(release, 'bin', kind));
+  mkdirSync(m.paths.toolsBin, { recursive: true });
+  const link = join(m.paths.toolsBin, kind);
+  symlinkSync(join(release, 'bin', kind), link);
+  return { file: realpathSync(real), link };
 }
 
 const versions = (answers: Record<string, string>): AgentRunner => async (file, args) => {
@@ -143,6 +156,51 @@ describe('the manager', () => {
     const again = loadConfig(config.configPath!, m.env);
     new AgentManager({ config: again, logger: silentLogger, env: m.env, paths: m.paths, store, run: versions({}), lookup: noRelease, readLoginPath: async () => [] }).migrate();
     assert.equal(JSON.parse(readFileSync(config.configPath!, 'utf8')).agent.kind, 'claude');
+  });
+
+  /** The manager of a Leader that starts with this `agent` section, and that section as the start leaves it. */
+  function started(m: ReturnType<typeof machine>, agent: Record<string, unknown>, store = createMemoryStore()) {
+    const config = m.config(agent);
+    const manager = new AgentManager({ config, logger: silentLogger, env: m.env, paths: m.paths, store, run: versions({}), lookup: noRelease, readLoginPath: async () => [] });
+    manager.start();
+    return { manager, saved: JSON.parse(readFileSync(config.configPath!, 'utf8')).agent as unknown };
+  }
+
+  it('moves npm copies by the file each package has, and drops a command integration recorded to one', () => {
+    const m = machine();
+    const claude = npmCopy(m, 'claude', '2.1.321', '@anthropic-ai/claude-code/bin/claude.exe');
+    const codex = npmCopy(m, 'codex', '0.166.0', '@openai/codex/bin/codex.js');
+    // The Boss has another Claude of their own, so the recorded one is not what the Leader finds first.
+    const own = m.exe(join(m.home, '.local', 'bin', 'claude'));
+    const { manager, saved } = started(m, { kind: 'claude', claude: { bin: claude.link } });
+    assert.deepEqual(saved, { kind: 'auto' });
+    assert.equal(manager.binFor('claude'), own);
+    assert.equal(realpathSync(bossCopy('claude', m.paths)!), claude.file);
+    assert.equal(realpathSync(manager.binFor('codex')), codex.file);
+  });
+
+  it('finds an npm copy again that an earlier release unlinked, and leaves a command of the Boss\'s own alone', () => {
+    const m = machine();
+    const claude = npmCopy(m, 'claude', '2.1.321', '@anthropic-ai/claude-code/bin/claude.exe');
+    // As that release left it: a link to a file the package does not have, and a command to the link it removed.
+    rmSync(claude.link);
+    mkdirSync(m.paths.copyBin, { recursive: true });
+    symlinkSync(join(dirname(claude.file), 'claude'), join(m.paths.copyBin, 'claude'));
+    const store = createMemoryStore();
+    store.set('agents_migrated', '1');
+    const theirs = join(m.root, 'opt', 'codex');
+    const { manager, saved } = started(m, { kind: 'claude', claude: { bin: claude.link }, codex: { bin: theirs } }, store);
+    assert.deepEqual(saved, { kind: 'claude', codex: { bin: theirs } });
+    assert.equal(realpathSync(manager.binFor('claude')), claude.file);
+  });
+
+  it('never runs Claude as a default Codex whose executable the config does not name', () => {
+    const m = machine();
+    m.exe(join(m.home, '.local', 'bin', 'claude'));
+    const codex = m.exe(join(m.home, '.local', 'bin', 'codex'));
+    const { manager, saved } = started(m, { kind: 'codex', bin: 'codex' });
+    assert.deepEqual(saved, { kind: 'codex' });
+    assert.equal(manager.binFor('codex'), codex);
   });
 
   it('keeps a variable\'s value in the Leader\'s config, and names only the variable in what it tells', async () => {
