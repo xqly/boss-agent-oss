@@ -9,6 +9,7 @@ import ts from 'typescript';
 
 const logic: any = await import(new URL('../web/logic.js', import.meta.url).href);
 const boxes: any = await import(new URL('../web/boxes.js', import.meta.url).href);
+const agents: any = await import(new URL('../web/agents.js', import.meta.url).href);
 const { createAttachmentTray } = await import(new URL('../web/attachments.js', import.meta.url).href);
 logic.setTranslator(english);
 const source = ts.createSourceFile('app.js', readFileSync(new URL('../web/app.js', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
@@ -63,7 +64,7 @@ describe('web project selection state', () => {
 });
 
 /** Exercise the real forms and handlers, using only fake API responses. */
-function page(realOverview = false) {
+function page(realOverview = false, realAgents = false) {
   const { document, Event } = parseHTML(readFileSync(new URL('../web/index.html', import.meta.url), 'utf8'));
   let focused: any = null;
   Object.defineProperty(document, 'activeElement', { get: () => focused });
@@ -93,6 +94,7 @@ function page(realOverview = false) {
     'knowledgeKey', 'knowledgeState', 'knowledgeRow', 'askInitialize', 'initializeKnowledge', 'editKnowledge', 'saveKnowledge',
     'confirmation', 'chips', 'moreButton', 'actionsRow', 'actionsOpen', 'rowControl', 'columnCount', 'inPlace',
     'selectNode', 'overviewState', 'overviewHash', 'overviewAddress', ...(realOverview ? ['loadOverview'] : []),
+    ...(realAgents ? ['loadAgentStates'] : []),
   ];
   const functions = source.statements.filter((statement) => ts.isFunctionDeclaration(statement) && names.includes(statement.name!.text));
   assert.equal(functions.length, names.length);
@@ -135,7 +137,8 @@ function page(realOverview = false) {
     },
     answer: () => assert.fail('unexpected API request'),
     // What each Leader says of its agents (ADR-0050): unknown here, so every agent is offered.
-    agentStates: new Map(), loadAgentStates: async () => {}, renderAgentOffer() {}, agentUnusable: () => null, agentUsable: () => true, agentOffered: () => true,
+    agentStates: new Map(), loadAgentStates: async () => {}, agentUnusable: () => null, agentUsable: () => true, agentOffered: () => true,
+    ...(realAgents ? agents : {}),
   };
   const view = runInNewContext(`
     ${functions.map((statement) => statement.getText(source)).join('\n')}
@@ -300,6 +303,29 @@ describe('web project forms', () => {
     assert.equal(saved().model, '');
     await view.startTask({ preventDefault() {} });
     assert.equal(requests.find((request) => request[0] === 'POST')[2].model, null, 'Agent default sends no override');
+  });
+
+  it('says that no agent can run on a Leader, and offers one once it is installed from Leader management', async () => {
+    const { view, context, $ } = page(false, true);
+    let installed: string[] = [];
+    context.answer = async (_method: string, path: string) => path.endsWith('/agents')
+      ? { status: 200, body: { state: { agents: ['claude', 'codex'].map((kind) => ({
+        kind, source: installed.includes(kind) ? 'boss' : null, available: installed.includes(kind), error: null, enabled: true, below_minimum: false,
+      })) } } }
+      : info('alpha', [project('work', '/work')]);
+    let now = 1_000_000;
+    context.Date = { now: () => now };
+    view.renderNewTaskNodes();
+    $('new-node').value = 'alpha';
+    await view.loadNewTaskNode();
+    await flush();
+    assert.equal($('new-no-agent').hidden, false);
+    assert.equal($('new-no-agent-open').getAttribute('href'), '#agents=alpha');
+    installed = ['claude'];
+    now += 5_000;
+    await view.loadAgentStates('alpha');
+    assert.equal($('new-no-agent').hidden, true);
+    assert.equal($('new-agent').value, 'claude', 'the Project names Codex, which is still missing');
   });
 
   it('binds creation to the sidebar project, preserves drafts and restores choices outside it', async () => {

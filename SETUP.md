@@ -1079,8 +1079,8 @@ grants trust or runs an instruction.
 
 A Leader runs Claude Code, Codex, both or neither
 ([ADR-0050](./docs/adr/0050-a-leaders-agents-are-kept-from-hq-as-orca-keeps-them.md)).
-HQ's Leader management links each Leader's Agents page from its Agent column;
-`boss agent` does the same on the Leader itself.
+HQ's Leader management opens each Leader's Agents page, from its row's Agents action
+or its Agents column; `boss agent` does the same on the Leader itself.
 
 - **Which executable.** For each agent, in this order: the Command the Boss set
   (`agent.claude.bin`, `agent.codex.bin`); else one the Boss installed themselves,

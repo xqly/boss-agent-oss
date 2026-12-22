@@ -1793,6 +1793,7 @@ function tick() {
   void pollNodeUpdates();
   // Each Node's list is asked again only once a minute; Shells opened elsewhere appear.
   if (!document.hidden) syncShells();
+  if (!document.hidden && !$('overview').hidden) void loadAgentStates(newProjects.state.node);
   // Only the ages move on their own; redrawing the rows on a timer would take a
   // button out from under a click.
   if (!document.hidden) refreshAges();
@@ -2757,44 +2758,11 @@ function renderAgents() {
   select.value = usable.includes(wanted) ? wanted : kept ? usable[0] ?? '' : wanted;
   newAgentFolder = folder;
   select.disabled = state.creating;
-  $('new-agent-settings').hidden = !selected || !kept;
-  renderAgentOffer(selected?.node ?? null, kept);
+  // Agents are kept in Leader management, not here: with none that can run, the form says so and leads there.
+  const none = !!kept && !kept.some(agentUsable);
+  $('new-no-agent').hidden = !none;
+  if (none) $('new-no-agent-open').setAttribute('href', `#agents=${enc(selected.node)}`);
   renderModes();
-}
-
-/** When a Leader has no agent it can run, the two it can install, there in the form. */
-function renderAgentOffer(node, agents) {
-  const offer = $('new-agents-offer');
-  const none = !!node && !!agents && !agents.some(agentUsable);
-  offer.hidden = !none;
-  if (!none) return;
-  clear(offer);
-  const running = agents.find((agent) => agent.job && !['succeeded', 'failed', 'cancelled'].includes(agent.job.stage));
-  offer.append(el('span', {}, t('web.newTask.noAgents')),
-    ...agents.filter((agent) => !agent.source || agent.error === 'damaged').map((agent) => el('button', {
-      type: 'button', disabled: !!running,
-      on: { click: async () => {
-        const { status, body } = await api('POST', `/api/v1/nodes/${enc(node)}/agents`, { action: agent.source ? 'reinstall' : 'install', kind: agent.kind });
-        if (body?.state) agentStates.set(node, { state: body.state, at: Date.now() });
-        if (status !== 200) setResult($('new-result'), 'error', errorText(status, body));
-        renderAgents();
-        void watchAgentInstall(node);
-      } },
-    }, t('web.agents.installAgent', { agent: agentLabel(agent.kind) }))),
-    ...(running ? [el('span', { class: 'aside' }, `${agentLabel(running.kind)} · ${t(`web.agents.stage.${running.job.stage}`)}`)] : []));
-}
-
-/** Reads a Leader's agents while one installs from the form, until it is done. */
-async function watchAgentInstall(node) {
-  for (let tries = 0; tries < 1200; tries++) {
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    if (newProjects.state.node !== node) return;
-    const { status, body } = await api('GET', `/api/v1/nodes/${enc(node)}/agents`);
-    if (status !== 200) return;
-    agentStates.set(node, { state: body.state, at: Date.now() });
-    renderAgents();
-    if (!body.state.agents.some((agent) => agent.job && !['succeeded', 'failed', 'cancelled'].includes(agent.job.stage))) return;
-  }
 }
 
 /** The agent explicitly selected for a new conversation. */
@@ -4994,14 +4962,20 @@ function agentRemedy(node, remedy) {
   void agentsView.change(node, { action: remedy.action, kind: remedy.kind });
 }
 
-/** The agents a Leader can be asked about, read for the New task form when it is not known lately. */
+/**
+ * Reads the agents of the Leader a new task goes to: once a minute, as they are changed in
+ * Leader management and on other devices, and every five seconds while none of them can run.
+ */
 async function loadAgentStates(node) {
   const known = agentStates.get(node);
-  if (known && Date.now() - known.at < 30_000) return;
+  const none = !!known?.state && !known.state.agents.some(agentUsable);
+  if (!nodeOnline(node) || known && Date.now() - known.at < (none ? 5_000 : 60_000)) return;
   agentStates.set(node, { state: known?.state ?? null, at: Date.now() });
   const { status, body } = await api('GET', `/api/v1/nodes/${enc(node)}/agents`);
-  agentStates.set(node, { state: status === 200 ? body.state : null, at: Date.now() });
-  if (newProjects.state.node === node) renderAgents();
+  // A read that failed leaves what is known.
+  const next = status === 200 ? body.state : known?.state ?? null;
+  agentStates.set(node, { state: next, at: Date.now() });
+  if (newProjects.state.node === node && JSON.stringify(next?.agents) !== JSON.stringify(known?.state?.agents)) renderAgents();
 }
 
 /** Every agent with a newer release HQ can update in place, on the Leaders that are online. */
@@ -5445,6 +5419,7 @@ function renderManage() {
     const updateLabel = nodeUpdateLabel(node, state.hubBuild);
     const buttons = () => [
       el('button', { type: 'button', 'data-role': 'update', disabled: !!updateDisabled || asking !== null, on: { click: () => askNode(node.name, 'update') } }, t(updateLabel)),
+      el('button', { type: 'button', 'data-role': 'manage-agents', disabled: asking !== null, on: { click: () => openAgents(node.name) } }, t('web.manage.agents')),
       el('button', { type: 'button', 'data-role': 'rotate', disabled: asking !== null, on: { click: () => askNode(node.name, 'rotate') } }, t('web.manage.rotate')),
       el(
         'button',
@@ -6577,7 +6552,7 @@ $('settings-open').addEventListener('click', () => openPanel('settings'));
 $('auto-update').addEventListener('change', (event) => void saveAutoUpdate(event.target.checked));
 $('agent-updates').addEventListener('change', (event) => void saveAgentUpdates(event.target.value));
 $('agents-update-all').addEventListener('click', () => void updateAllAgents());
-$('new-agent-settings').addEventListener('click', () => { const node = newProjects.state.node; if (node) openAgents(node); });
+$('new-no-agent-open').addEventListener('click', inPlace(() => openAgents(newProjects.state.node)));
 $('admin-settings-open').addEventListener('click', () => showAdminSettings(true));
 $('admin-settings-back').addEventListener('click', () => showAdminSettings(false));
 $('server-refresh').addEventListener('click', () => void serverReader.refresh());

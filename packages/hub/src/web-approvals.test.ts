@@ -70,6 +70,7 @@ function page(language = 'en') {
     refreshAges: () => {},
     followHash: () => {},
     syncShells: () => {},
+    newProjects: { state: { node: null } }, loadAgentStates: async () => {},
     matchMedia: () => ({ matches: false }),
     setTimeout: (callback: () => Promise<void>) => timers.push(callback),
     setInterval: (callback: () => void, delay: number) => intervals.push({ callback, delay }),

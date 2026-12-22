@@ -483,8 +483,7 @@
       "effortUnsupported": "このモデルは推論の強度の設定に対応していません。",
       "permissionDefault": "Agent の既定（{mode}）",
       "autoUnsupported": "このモデルは自動モードに対応していません。",
-      "noAgents": "このリーダーで動かせるエージェントがありません",
-      "agentSettings": "エージェント設定"
+      "noAgents": "このリーダーで動かせるエージェントがありません"
     },
     "directory": {
       "folder": "作業フォルダー",
@@ -1592,7 +1591,6 @@
       "damaged": "破損",
       "needsUpdate": "要更新",
       "install": "インストール",
-      "installAgent": "{agent} をインストール",
       "update": "更新",
       "updateTo": "{version} に更新",
       "reinstall": "再インストール",
