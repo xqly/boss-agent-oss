@@ -333,6 +333,8 @@ export async function runAction(deps: CardDeps, userId: string, card: AssistantC
       }));
     case 'leaders.auto_update':
       return done(await call({ method: 'PUT', path: '/api/v1/settings', body: { auto_update_leaders: action.on } }));
+    case 'secretary.model':
+      return done(await call({ method: 'PUT', path: '/api/v1/settings/assistant', body: { model: typeof action.model === 'string' ? action.model : null } }));
     case 'hq.check': {
       // What the page's Check shows before its Update: how far behind, the target, and the commits on the way.
       const checked = await call({ method: 'POST', path: '/api/v1/hub/update/check', body: {} });

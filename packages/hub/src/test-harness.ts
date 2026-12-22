@@ -79,6 +79,12 @@ export interface StartHubOptions {
   assistantFilesDir?: string;
   /** The Android app HQ offers; none by default. */
   android?: import('./android-app.js').AndroidOffer;
+  /**
+   * Each account on its own key (ADR-0049), with every request to DeepSeek — the model, the
+   * balance, the model list and the price page — answered by `fetch`, so none leaves the
+   * test. Keys go in `keysDir`, a fresh folder under TMPDIR by default.
+   */
+  deepseek?: { fetch: typeof fetch; keysDir?: string; sharedKeyPath?: string };
 }
 
 export async function startHub(options: StartHubOptions = {}): Promise<TestHub> {
@@ -91,7 +97,9 @@ export async function startHub(options: StartHubOptions = {}): Promise<TestHub> 
       allowedOrigins: options.allowedOrigins ?? [],
       ...(options.eventBufferSize !== undefined ? { eventBufferSize: options.eventBufferSize } : {}),
       // Never the machine's own key: a test that reached DeepSeek would spend tokens.
-      assistant: options.assistantClient ? { keyPath: '/nonexistent/boss-test/deepseek.key' } : false,
+      assistant: options.assistantClient || options.deepseek
+        ? { keyPath: options.deepseek?.sharedKeyPath ?? '/nonexistent/boss-test/deepseek.key', baseUrl: 'https://api.deepseek.com/anthropic' }
+        : false,
     },
     { configPath: null },
   );
@@ -113,6 +121,7 @@ export async function startHub(options: StartHubOptions = {}): Promise<TestHub> 
     ...(options.assistantClient ? { assistantClient: options.assistantClient } : {}),
     ...(options.android ? { android: options.android } : {}),
     ...(options.assistantFilesDir || options.assistantClient ? { assistantFilesDir: options.assistantFilesDir ?? mkdtempSync(join(tmpdir(), 'boss-secretary-files-')) } : {}),
+    ...(options.deepseek ? { deepseekFetch: options.deepseek.fetch, assistantKeysDir: options.deepseek.keysDir ?? mkdtempSync(join(tmpdir(), 'boss-secretary-keys-')) } : {}),
   });
   const { port } = await server.start();
   let stopped = false;

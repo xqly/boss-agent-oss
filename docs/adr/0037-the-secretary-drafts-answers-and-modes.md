@@ -4,6 +4,8 @@ status: accepted
 
 # The Secretary drafts answers and permission Modes, and the Admin gets one too
 
+> **Amended 2026-12-22 by [ADR-0049](./0049-each-account-runs-its-secretary-on-its-own-key.md).** Each account's Secretary runs on that account's own DeepSeek key, set in Settings; HQ's one key file is read once, to give it to an HQ's only User, and no account spends another's. `assistant.model` is the default for an account that has picked no model of its own.
+
 ADR-0013 kept the Secretary from answering anything: an Approval, a question, a form or
 a plan was the Operator's alone, and the Secretary only said what was waiting. ADR-0032
 kept it from choosing a permission Mode. ADR-0036 gave it everything its account

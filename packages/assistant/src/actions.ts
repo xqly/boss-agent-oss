@@ -165,6 +165,11 @@ export const ACTIONS: ActionSpec[] = [
     required: ['on'], direct: always,
   },
   {
+    type: 'secretary.model',
+    description: 'Run you, the Secretary, on another model from your next turn: model, one of those read_account secretary (or read_hq secretary) lists, or without it HQ\'s default. Your key is not yours to see or change; it is set on the page alone.',
+    required: [], optional: ['model'], roles: ['user', 'admin'], direct: always,
+  },
+  {
     type: 'hq.check', description: 'See what an update of HQ would bring: how many commits it is behind origin/main, the target and their subjects. Changes nothing. Needs the update permission.',
     required: [], roles: ['user', 'admin'], direct: always,
   },

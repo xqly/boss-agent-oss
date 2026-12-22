@@ -321,6 +321,38 @@
       "androidApp": "Android app",
       "download": "Download"
     },
+    "secretary": {
+      "model": "Model",
+      "modelDefault": "{model} · default",
+      "key": "Key",
+      "keySaved": "{tail} · saved {time}",
+      "keyPlaceholder": "DeepSeek key",
+      "save": "Save",
+      "cancel": "Cancel",
+      "replace": "Replace",
+      "remove": "Remove",
+      "removeConfirm": "Remove the Secretary's key? The Secretary stops working.",
+      "balance": "Balance",
+      "balanceUnknown": "Unavailable",
+      "keyMalformed": "That is not a whole key. Paste the key as DeepSeek shows it.",
+      "keyRefused": "DeepSeek refused this key.",
+      "keyRefusedNow": "DeepSeek refused this key. Replace it.",
+      "unreachable": "DeepSeek could not be reached. Try again later.",
+      "modelGone": "This key cannot use that model. Pick another.",
+      "usage": "Usage",
+      "period": "Period",
+      "turns": "Turns",
+      "input": "Input",
+      "cacheHit": "Cache hits",
+      "output": "Output",
+      "cost": "Estimated cost",
+      "today": "Today",
+      "month": "This month",
+      "all": "All",
+      "prices": "Prices",
+      "pricesAt": "updated {date}",
+      "noCost": "No price yet"
+    },
     "topbar": {
       "connecting": "connecting…",
       "reconnecting": "reconnecting…",
@@ -1174,13 +1206,13 @@
         "start": "Nothing runs until you press Start. Start files the proposal as a Todo and starts its steps. A Plan first step's intern writes a plan that you review and execute as usual.",
         "waiting": "Plans, Approvals and questions from those tasks appear in the Secretary’s window as well, and you answer them there. Ask the Secretary to answer one and it drafts the answer on a proposal: nothing is answered until you press Send.",
         "continue": "When a step must wait for another, the Secretary proposes the first. Say continue once it is done, and it proposes the next steps for the same Todo. A Todo's Plan button hands it to the Secretary.",
-        "model": "The Secretary runs on DeepSeek, with the key kept on this HQ. What it reads to answer you, task history, intern replies, logs and files included, is sent to DeepSeek. It never reads key or credential files, and anything shaped like a token or password in what it reads is masked first.",
+        "model": "The Secretary runs on DeepSeek, on a key each account adds in Settings. Settings also picks its model and shows the key's balance, and what the Secretary used today, this month and in all, with what it cost. The cost is estimated from the prices DeepSeek publishes, which HQ reads each day; a public holiday is priced as a working day. What it reads to answer you, task history, intern replies, logs and files included, is sent to DeepSeek. It never reads key or credential files, and anything shaped like a token or password, in what it reads or in what you send it, is masked first.",
         "debug": "A message the Secretary has taken up shows its debug ID underneath. When a reply goes wrong, copy that ID and pass it on: on HQ, boss hq secretary-log <ID> prints everything the Secretary read, called and wrote for it.",
         "knowledge": "In Project management, Initialize asks a Project's own intern to write its profile, reading only and asking nothing; the Secretary routes work by that profile. Edit it there, or Re-initialize. One profile serves every Leader that has the same Repository.",
         "manage": "It runs HQ for you, as far as your account reaches: ask it to archive tasks, add a folder as a Project, tick a Todo, switch a notification, message or halt an intern, or open a terminal, and it does so at once. Each time its window keeps a record of what it changed and how each change went; say undo and it reverses what it can. It reads logs, files, channels and Activity to answer.",
         "confirm": "What the page asks you to confirm, it puts on a proposal even when you ask for it: letting an intern go, deleting a Todo, removing a Project or a Leader, a new badge, an update, closing a terminal, removing a channel. So it does with any change it suggests itself. Nothing on such a proposal changes until you press Confirm; its changes then run in order, as you, and the first that fails stops the rest. A proposal that shows or takes a secret, such as a new badge or a channel’s credentials, or that restarts a channel, is confirmed on the page, where you type the secret yourself.",
         "modes": "A step or a task may come with a permission Mode the Secretary chose; on the page you can change it before you start. It never picks Bypass permissions or Full Access: only you can.",
-        "admin": "The Admin has a Secretary too, beside the accounts. It reads the accounts and HQ; asked to enable an account or change who may update HQ, it does so at once. New accounts, new passwords, disabling an account and HQ’s update it proposes, for the Admin to confirm. A new password is shown once, on the page.",
+        "admin": "The Admin has a Secretary too, beside the accounts, on a key of its own added in the Admin's Settings. It reads the accounts and HQ; asked to enable an account or change who may update HQ, it does so at once. New accounts, new passwords, disabling an account and HQ’s update it proposes, for the Admin to confirm. A new password is shown once, on the page.",
         "commands": "Ask the Secretary to check something on a Leader, such as a service or a log, and it proposes one command that changes nothing. On Run it runs once there, with no terminal and a two-minute limit, and the Secretary reads you what it printed. A fix goes to an intern. A Leader whose config says commands: false runs none.",
         "files": "Attach screenshots or logs in the Secretary’s window, on the page. It reads text files, sees pictures by name only, and hands them to the intern a proposal is for. HQ keeps them for seven days."
       }
@@ -1388,7 +1420,7 @@
     },
     "assistant": {
       "title": "Secretary",
-      "unavailable": "The Secretary is not set up on this HQ. Add its key as Help describes.",
+      "unavailable": "The Secretary is off on this HQ.",
       "earlier": "Earlier",
       "placeholder": "Message the Secretary",
       "send": "Send",
@@ -1431,7 +1463,7 @@
       "cardRefused": "Proposal #{card} was refused by its Leader.",
       "stopped": "Stopped.",
       "failed": "The Secretary could not answer. Send it again.",
-      "failedKey": "The model refused the Secretary's key. Check the key on HQ.",
+      "failedKey": "DeepSeek refused your key. Replace it in Settings.",
       "failedBalance": "The Secretary's model account is out of credit. Top it up, then send again.",
       "failedBusy": "The Secretary's model is busy. Send again in a minute.",
       "failedReach": "The Secretary's model could not be reached. Send again.",
@@ -1501,7 +1533,9 @@
         "hqUpdate": "Update HQ to the newest version",
         "hqUpdateTo": "Update HQ to {commit}",
         "leadersAutoUpdateOn": "Turn on: Update Leaders after HQ updates",
-        "leadersAutoUpdateOff": "Turn off: Update Leaders after HQ updates"
+        "leadersAutoUpdateOff": "Turn off: Update Leaders after HQ updates",
+        "secretaryModel": "Run the Secretary on {model}",
+        "secretaryModelDefault": "Run the Secretary on HQ's default model"
       },
       "failedRounds": "The Secretary ran out of steps before answering. Ask again, more narrowly.",
       "answerApproval": "Approval from {task} on {node}: {tool}",
@@ -1522,7 +1556,9 @@
       "commandOutput": "Output",
       "stepFilesUnsupported": "Update {node} to start a task with files.",
       "fileGone": "A file sent to the Secretary is gone. Send it again.",
-      "filesFull": "You have 200 MB of files with the Secretary already. Try again in a few days."
+      "filesFull": "You have 200 MB of files with the Secretary already. Try again in a few days.",
+      "noKey": "The Secretary has no key. Add one in Settings.",
+      "failedNoKey": "The Secretary's key was removed. Add one in Settings."
     }
   },
   "push": {

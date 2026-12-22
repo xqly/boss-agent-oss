@@ -97,3 +97,34 @@ empty, one `propose_command` with `df -h` and a 30-second limit; a message carry
 became `read_attachment`, then `list_nodes` and `list_projects`, and the request cap ended
 the turn before it proposed the step, so handing the file to a step was not seen on the
 real model. The token-free tests cover that path.
+
+## The account API and the price page (2026-12-22)
+
+Measured with the Operator's key while deciding
+[ADR-0049](../adr/0049-each-account-runs-its-secretary-on-its-own-key.md); neither call
+spends a token.
+
+- `GET https://api.deepseek.com/user/balance` with `Authorization: Bearer <key>` answers
+  `{"is_available": true, "balance_infos": [{"currency": "CNY", "total_balance": "…",
+  "granted_balance": "…", "topped_up_balance": "…"}]}`, the amounts as strings. A key
+  DeepSeek does not know answers 401 `authentication_error`, "Authentication Fails, Your
+  api key: ****<last four> is invalid": the message names only the key's last four
+  characters. HQ checks a key with this before keeping it.
+- `GET https://api.deepseek.com/models` lists `deepseek-flash` (DeepSeek-V4.1-Flash,
+  text and image) and `deepseek-v4-pro` (text only), each with `context_window`,
+  `max_output_tokens`, `effort` levels `low`, `high`, `max` and
+  `api_capabilities.anthropic_messages`; HQ offers the ones marked so. Under
+  `/anthropic`, `GET /v1/models` is 404.
+- `usage` follows Anthropic's meaning: `input_tokens` is the input DeepSeek had not
+  cached, `cache_read_input_tokens` what it had, and `output_tokens` includes thinking
+  (`output_tokens_details.thinking_tokens`). Billed: cache hits, cache misses and output,
+  each per million tokens.
+- The price page has a Markdown copy, `…/zh-cn/quick_start/pricing.md` in yuan and
+  `…/quick_start/pricing.md` in dollars. Its table writes a merged cell again in each row
+  it spans: a row naming the models, then one row per price and time of day
+  (`| 价格(2) | 百万tokens输入 / （缓存命中） | 空闲时段 | 0.02元 | 0.15元 |`). Since 2026-12
+  every price has a peak and an off-peak rate, off-peak half of peak; note (2) gives the
+  peak hours, in Beijing time on the Chinese page (Monday to Friday 9:00–12:00 and
+  14:00–18:00) and in UTC on the English one, with Chinese public holidays off-peak all
+  day. On 2026-12-22 `deepseek-flash` cost ¥0.04 / ¥2 / ¥8 at peak for a million cached,
+  uncached and output tokens, and `deepseek-v4-pro` ¥0.30 / ¥9 / ¥27.

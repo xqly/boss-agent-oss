@@ -143,6 +143,8 @@ export async function runHubStart(options: HubStartOptions = {}): Promise<void> 
   const server: HubServer = new HubServer({
     config, store, logger, version: BOSS_VERSION, build: buildInfo, channels, logDirectory, selfUpdate, android,
     assistantFilesDir: join(dirname(config.databasePath), 'assistant-files'),
+    // And each account's own Secretary key (ADR-0049), one file each.
+    assistantKeysDir: join(dirname(config.databasePath), 'assistant-keys'),
   });
   const stop = async () => {
     try {

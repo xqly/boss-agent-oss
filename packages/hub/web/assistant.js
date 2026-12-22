@@ -79,9 +79,14 @@ export function timeline(entries, cards) {
  * knows them; `markdown(text)` renders the Assistant's words; `openTodos()` opens the
  * Todos view; `modeLabel` and `agentLabel` name a Mode and an agent; `copyButton(text)`
  * is a button that copies a turn's id, which finds the turn's log on HQ. `drafts` keeps the
- * box's unsent words in this tab: `load()` and `save(text)`.
+ * box's unsent words in this tab: `load()` and `save(text)`. `openSettings()` opens the
+ * Settings that hold the account's own key (ADR-0049), for the window without one and for
+ * a turn that failed on it.
  */
-export function createAssistant({ elements, api, t, errorText, markdown, nodes, openTodos, modeLabel, agentLabel, when, copyButton, showSecret, openChannel, tray = null, drafts = null }) {
+/** The failures a key or its balance causes, which Settings can put right. */
+const KEY_FAILURES = new Set(['web.assistant.failedKey', 'web.assistant.failedNoKey', 'web.assistant.failedBalance']);
+
+export function createAssistant({ elements, api, t, errorText, markdown, nodes, openTodos, modeLabel, agentLabel, when, copyButton, showSecret, openChannel, tray = null, drafts = null, openSettings = null }) {
   const { timeline: list, more, form, input, send, stop, status, result, unavailable } = elements;
   const doc = list.ownerDocument;
   /** A change's or a step's failure in the page's language: its key's words, else its code's, else its own. */
@@ -649,7 +654,11 @@ export function createAssistant({ elements, api, t, errorText, markdown, nodes, 
     const text = eventText(entry.event);
     if (!text) return null;
     const tone = entry.event.type === 'failed' ? ' error' : '';
-    return el('li', { class: `assistant-event${tone}`, 'data-seq': String(entry.seq) }, text);
+    // A turn that failed on the key or its balance points to where both are seen to.
+    const settings = entry.event.type === 'failed' && KEY_FAILURES.has(entry.event.key) && openSettings
+      ? el('button', { type: 'button', class: 'ghost assistant-open-settings', on: { click: () => openSettings() } }, t('web.settings.title'))
+      : null;
+    return el('li', { class: `assistant-event${tone}`, 'data-seq': String(entry.seq) }, text, settings);
   }
 
   function renderDraft() {
@@ -734,6 +743,12 @@ export function createAssistant({ elements, api, t, errorText, markdown, nodes, 
     const view = state.view;
     unavailable.hidden = !state.loaded || view?.available !== false;
     form.hidden = view?.available === false;
+    if (!unavailable.hidden) {
+      // HQ runs no Secretary, or this account has yet to add its key (ADR-0049).
+      const noKey = view?.setup === 'key';
+      unavailable.querySelector('.assistant-unavailable-text').textContent = t(noKey ? 'web.assistant.noKey' : 'web.assistant.unavailable');
+      unavailable.querySelector('.assistant-open-settings').hidden = !noKey || !openSettings;
+    }
     if (!view) return;
     const running = !!view.running;
     stop.hidden = !running;
@@ -776,5 +791,6 @@ export function createAssistant({ elements, api, t, errorText, markdown, nodes, 
   input.addEventListener('input', () => drafts?.save(input.value));
   stop.addEventListener('click', () => void halt());
   more.addEventListener('click', () => void earlier());
+  unavailable.querySelector('.assistant-open-settings')?.addEventListener('click', () => openSettings?.());
   return { state, load, schedule, delta, activity, render, renderSend, restoreDraft, plan, follow: thread.follow, atEnd: thread.atEnd };
 }

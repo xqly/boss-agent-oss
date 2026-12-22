@@ -11,3 +11,5 @@ export type { AccountAspect, ActionsProposal, AdminReader, AnswerChoice, AnswerP
 export { ACTION_FIELDS, ACTIONS, actionSpec, finishesLater, isDanger, isDirect, isPageOnly, MAX_ACTIONS, MAX_DIRECT, offeredFor, proposableBy } from './actions.js';
 export type { ActionSpec, ActionUse } from './actions.js';
 export { MASK, redact } from './redact.js';
+export { AccountError, billedTokens, deepseekRoot, isPeak, parsePricing, PRICING_PAGES, PricingError, readBalance, readModels, readPricing, requestCost } from './deepseek.js';
+export type { AccountModel, Balance, BilledTokens, Currency, ModelPrices, PeakHours, PriceTable } from './deepseek.js';

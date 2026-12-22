@@ -54,7 +54,7 @@ export function assistantAccess(deps: AssistantAccessDeps, userId: string, decid
     }
   };
   return {
-    available: () => deps.assistant.available(),
+    available: () => deps.assistant.available(userId),
     say(text) {
       deps.assistant.say(userId, { text: text.slice(0, 16_000), surface: CHANNEL, submission: null });
     },

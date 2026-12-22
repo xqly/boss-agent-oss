@@ -25,6 +25,7 @@ import { createStatusView } from './status.js';
 import { createSoundNotifier } from './sound.js';
 import { createTodos } from './todos.js';
 import { createAssistant } from './assistant.js';
+import { createSecretarySettings } from './secretary-settings.js';
 import { createNotifications } from './notifications.js';
 import { createBarFolding } from './bars.js';
 import { Marked } from '/marked.js';
@@ -453,6 +454,7 @@ const assistant = createAssistant({
     state.channelKind = kind;
     openPanel('channels');
   },
+  openSettings: () => openPanel('settings'),
 });
 
 /**
@@ -480,6 +482,18 @@ const adminAssistant = createAssistant({
     showPassword(secret.username, secret.password, secret.created ? 'web.admin.createdOnce' : 'web.admin.resetOnce');
   },
   openChannel: () => {},
+  openSettings: () => showAdminSettings(true),
+});
+
+/* ── Each account's own Secretary in Settings (ADR-0049) ─────────────────── */
+
+const secretarySettings = createSecretarySettings({
+  root: $('secretary-settings'), api, t, errorText,
+  confirm: (question, yes, onYes, onKeep) => confirmation(null, question, yes, onYes, onKeep),
+});
+const adminSecretarySettings = createSecretarySettings({
+  root: $('admin-secretary-settings'), api, t, errorText,
+  confirm: (question, yes, onYes, onKeep) => confirmation(null, question, yes, onYes, onKeep),
 });
 
 /** What Activity shows and what the User's channels and phones send (ADR-0029, ADR-0044), one switch per category and surface. */
@@ -4374,6 +4388,7 @@ function openPanel(name) {
   } else if (name === 'settings') {
     renderSendKeys();
     void loadSettings();
+    void secretarySettings.load();
   } else if (name === 'help') {
     renderHelp();
     // What each app says of itself comes with the channels, and so does which are connected.
@@ -5602,6 +5617,7 @@ function showAdminSettings(open, navigate = true) {
   if (navigate) history.pushState(null, '', open ? '#settings' : location.pathname + location.search);
   if (!open) return;
   renderSendKeys();
+  void adminSecretarySettings.load();
   $('admin-settings-back').focus();
 }
 

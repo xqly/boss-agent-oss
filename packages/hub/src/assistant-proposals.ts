@@ -221,6 +221,9 @@ async function checkOne(deps: ProposalDeps, userId: string, action: ProposedActi
     }
     case 'leaders.auto_update':
       return action;
+    case 'secretary.model':
+      if (action.model !== undefined && (typeof action.model !== 'string' || !/^[A-Za-z0-9._:-]{1,100}$/.test(action.model))) throw new ToolError('model must be a model id that read_account secretary lists');
+      return action;
     case 'hq.check':
     case 'hq.update': {
       const user = deps.store.user(userId);
@@ -269,6 +272,7 @@ export function actionLabel(action: CardAction): { type: string; label_key: stri
   let suffix = '';
   if (action.type === 'task.recover') suffix = action.choice === 'cancel' ? 'Cancel' : 'Continue';
   if (action.type === 'todo.step') suffix = action.done ? 'Done' : 'Undone';
+  if (action.type === 'secretary.model' && typeof action.model !== 'string') suffix = 'Default';
   if (action.type === 'notifications.set' || action.type === 'leaders.auto_update') suffix = `${action.surface === 'activity' ? 'Activity' : ''}${action.on ? 'On' : 'Off'}`;
   if (action.type === 'todo.update' && action.title === undefined && action.notes === undefined) suffix = action.done ? 'Done' : 'Reopen';
   if (action.type === 'hq.update' && typeof action.commit === 'string') {
@@ -316,6 +320,9 @@ function checkCommit(action: ProposedAction): void {
 
 function checkAdmin(deps: ProposalDeps, action: ProposedAction): CardAction {
   checkCommit(action);
+  if (action.type === 'secretary.model' && action.model !== undefined && (typeof action.model !== 'string' || !/^[A-Za-z0-9._:-]{1,100}$/.test(action.model))) {
+    throw new ToolError('model must be a model id that read_hq secretary lists');
+  }
   if (typeof action.username === 'string') {
     if (!isUsername(action.username)) throw new ToolError('that is no username; list_accounts lists them');
     const existing = deps.store.userByName(action.username);

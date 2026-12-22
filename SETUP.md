@@ -2133,7 +2133,8 @@ manages certificates.
    With **Intern output** off, each instruction's completion carries the final answer.
    A Leader's own channel, used without an HQ, always sends everything.
 
-   **With the Secretary.** While HQ can run the Secretary (§6), an
+   **With the Secretary.** While the User's Secretary can run (§6: HQ runs
+   Secretaries and the User has added a key of their own), an
    HQ-hosted Feishu chat is its window ([ADR-0032](./docs/adr/0032-the-assistant-runs-in-the-hub.md)):
    typed text goes to the Secretary, which answers there and makes Proposals
    with Start or Confirm and Dismiss, and `/confirm <proposal>` starts or confirms
@@ -2143,7 +2144,7 @@ manages certificates.
    The chat starts no task of its own: `/new`, `/task`, `/continue`
    and `/settings` answer as unknown, and an older project picker starts
    nothing. Approvals, questions, forms, plans, `/stop` and `/kill` work as
-   before. Without the key the chat behaves as described in step 7. Telegram
+   before. A User without a key of their own has the chat behave as described in step 7. Telegram
    and DingTalk are unchanged.
 
 7. **Accept the fleet path.** `/projects` lists connected Leaders' Projects by
@@ -2205,30 +2206,61 @@ run one or to start a task with files. The code is
 called the Assistant until 2026-12-01; the code, the `assistant` key in `hub.json`,
 `hub.db` and the API keep that name.
 
-1. **The key.** Put a DeepSeek API key in `~/.boss/deepseek.key`, mode `0600`:
+Each account's Secretary runs on that account's own DeepSeek key
+([ADR-0049](./docs/adr/0049-each-account-runs-its-secretary-on-its-own-key.md)), the
+Admin's as well as each User's: its turns, its confirmed Proposals and its usage are
+paid for by that key alone, and an account without one has no Secretary.
 
-   ```bash
-   (umask 077 && printf '%s\n' '<key>' > ~/.boss/deepseek.key)
-   ```
+1. **The keys.** Each account adds its own key on the page: **Settings**, under
+   Management (the Admin's **Settings** beside the accounts), group **Secretary**,
+   **Key**: paste the key and press **Save**. HQ checks it with DeepSeek's balance
+   endpoint, which costs nothing, before keeping it; a key DeepSeek refuses is not
+   kept. Installing agents never handle a key: the Operator pastes it. HQ keeps each
+   key as `assistant-keys/<account id>.key` beside `hub.db` (§7), mode `0600` in a
+   `0700` folder, and nowhere else: never in `hub.db`, a log or an answer of the API,
+   which shows the key's first and last characters only. It is read for every
+   request, so **Replace** or **Remove** applies to the next request without a
+   restart. The Secretary has no way to read or set a key; a key pasted into a
+   message to it is masked like any token.
 
-   It is read for every turn, so a new key needs no restart. Every User of HQ,
-   and the Admin, spends this key, and every confirmed Proposal spends a turn of
-   it. What the Secretary reads to answer — task history, agent
-   replies, service logs, file contents, channel status and Activity included — is
-   sent to DeepSeek. It never reads key, token or credential files, nor the folders
-   that keep them (`~/.ssh`, `~/.boss`, `.env` files and the like), and anything
-   shaped like a token, key or password in what it reads is masked before DeepSeek
-   or `hub.db` sees it; the masking is a heuristic, so a secret in an unknown shape
-   can pass.
+   The same group picks the model the account's Secretary runs on, from the models
+   DeepSeek lists for that key (read when the key is saved and every 24 hours), and
+   shows the key's balance and what the Secretary used today, this month and since
+   this build: turns, input tokens and the cached part of them, output tokens, and a
+   cost estimated from the prices DeepSeek publishes. HQ reads the Markdown copies of
+   DeepSeek's price pages, in yuan and in dollars, when it starts and every 24 hours,
+   and prices each request when it is made, at that hour's price; a public holiday
+   is priced as a working day. A price page HQ cannot read keeps the last prices in
+   use and logs a warning.
+
+   What the Secretary reads to answer — task history, agent replies, service logs,
+   file contents, channel status and Activity included — is sent to DeepSeek. It
+   never reads key, token or credential files, nor the folders that keep them
+   (`~/.ssh`, `~/.boss`, `.env` files and the like), and anything shaped like a
+   token, key or password, in what it reads and in what the Operator sends it, is
+   masked before DeepSeek or `hub.db` sees it; the masking is a heuristic, so a
+   secret in an unknown shape can pass.
 
 2. **The config.** None is needed: `assistant` in `hub.json` (§7) defaults to
-   `deepseek-flash` at DeepSeek's Anthropic-compatible address. `"assistant": false`
-   turns it off.
+   `deepseek-flash`, the model an account runs on until it picks another, at
+   DeepSeek's Anthropic-compatible address. `"assistant": false` turns every
+   Secretary off and hides the Settings group.
 
-3. **HQ.** Apply the build that has it (§8). An HQ without the key shows the
-   Secretary view as not set up and is otherwise unchanged.
+3. **HQ.** Apply the build that has it (§8). Before it, HQ's Secretaries shared one
+   key, `~/.boss/deepseek.key` (`assistant.keyPath`). The first time this build
+   starts, an HQ with exactly one User gives that key to the User, once; the
+   Admin's Secretary needs a key of its own. With more Users, or none, nobody gets
+   it, and each account adds its own. The old file is left where it was, no longer
+   read, so an older build put back still runs on it; delete it once it is no
+   longer wanted. An account without a key shows the Secretary view as needing one,
+   with a **Settings** button, and its chat channel behaves as it does without the
+   Secretary.
 
-   **Check:** on the page, open Secretary and ask 「现在哪些任务在等我？」: the
+   **Check:** open **Settings**: the group **Secretary** shows the key as
+   `sk-…` and its last four characters, its balance, the model, and a usage table
+   with a cost and the date of the prices. Paste a wrong key under **Replace**:
+   「DeepSeek 拒绝了这个密钥。」 appears and the old key stays. Then, on the page,
+   open Secretary and ask 「现在哪些任务在等我？」: the
    reply names what is awaiting the Boss's call. This spends a few model tokens. Then ask for
    something to be done in a Project: a Proposal appears with its steps, and no task
    starts. Dismiss it: still none starts. Start another: a Todo with its steps
@@ -2319,11 +2351,12 @@ tests.
 | `telegram.token`, `feishu.secret`, `dingtalk.secret` | The IM credential, mode `0600`. |
 | `hub-node.token` | The Leader's badge for its HQ, mode `0600`. |
 | `hub-password` | The password `boss service-logs --hq` signs in with, mode `0600`. See [Service logs](#service-logs). |
-| `deepseek.key` | The DeepSeek API key HQ's Secretary runs on, mode `0600`. See [Configure the Secretary](#6-configure-the-secretary). |
+| `deepseek.key` | The DeepSeek API key HQ's Secretaries shared before each account had its own, mode `0600`. Read once, the first time a build with keys of their own starts, to give it to an HQ's only User; then no longer read. See [Configure the Secretary](#6-configure-the-secretary). |
 | `hub.json` | HQ's config. |
 | `attachments/` | Files attached to messages on HQ's page ([Message attachments](#message-attachments)): a mode-`0700` directory with one mode-`0700` folder per file, named by its id, holding the file under the name it was sent with. Each is removed 7 days after it arrived. A custom `socketPath` keeps the directory beside the socket. |
 | `channel-secrets/` | Web-managed IM credentials beside `hub.json`: a mode-`0700` directory of generated `<user-id>-<kind>-<random>.secret` files, each mode `0600`. A custom HQ config keeps this directory beside itself. |
 | `hub.db` | HQ's accounts, Leaders and sign-ins, what each Leader last reported about itself and its Projects, each User's persistent Connector state, each User's Todos with their steps, each User's Secretary window and Proposals, each User's Project profiles, the notification categories each User switched off, whether each User's Leaders follow HQ's updates, and which files each User sent their Secretary. |
+| `assistant-keys/` | On HQ, beside `hub.db`: each account's own DeepSeek key for its Secretary ([ADR-0049](./docs/adr/0049-each-account-runs-its-secretary-on-its-own-key.md)), a mode-`0700` directory of `<account id>.key` files, each mode `0600`, written from the page's Settings and read for every request. `.shared-key-moved` records that `deepseek.key` was dealt with, so it is never moved again. |
 | `assistant-files/` | On HQ: files the Boss sent their Secretary on the page ([ADR-0038](./docs/adr/0038-the-secretary-runs-commands-and-hands-on-files.md)), one mode-`0700` folder per file, named by its id, holding the file under the name it was sent with, mode `0600`. Each is removed 7 days after it arrived; a User keeps at most 200 MB. A Proposal hands a file to the Leader of the intern it is for when it starts or is sent. |
 | `logs/` | The services' own logs, a mode-`0700` directory of mode-`0600` files: `node`, `runtime` and `hub`, each with `.info.log` and `.debug.log` and one rotated `.1` generation, at most 1 MiB per file. Read them with `boss service-logs` ([Service logs](#service-logs)). A Leader keeps the directory in its `home`; an HQ keeps it beside its `databasePath`. |
 | `terminal-<socket-hash>/` | The terminal host's private directory, mode `0700`, beside `daemon.sock`: its tmux socket and config, the persistent Claude terminals' records, and `terminfo/`, where the Leader compiles the `xterm-boss` terminal type that Terminals are drawn with. See [Optional persistent Claude terminals](#optional-persistent-claude-terminals-linux) and [Terminals on HQ's page](#terminals-on-hqs-page-linux). |
@@ -2462,10 +2495,10 @@ Read by `parseHubServerConfig` in `packages/hub/src/config.ts`.
 | `eventBufferSize` | `1000` | How many numbered feed frames HQ saves on disk across all Users, from 10 to 100000. They restore recent Activity on opening, refreshing or signing in, and bridge reconnects. Older frames are removed; live drafts are excluded. |
 | `connectors`, `connectors[].user`, `connectors[].kind` | `[]` | IM Connectors hosted on HQ, one per User and kind. `user` names an existing enabled User, not an Admin. `kind` and the remaining entry fields use the same platform settings as the Leader Connector tables above, with credential paths relative to `hub.json`. The bot sees only that User's Leaders. Duplicate bot/app credentials are refused. |
 | `connectors[].enabled` | `true` | Whether to run this entry. The web page saves this switch and applies it immediately; a manual file edit needs a safe HQ restart. Disabled entries retain their credentials and state. |
-| `assistant` | `{}` | The Secretary (ADR-0032). `false` turns it off; otherwise it runs once its key file exists. |
-| `assistant.keyPath` | `<home>/deepseek.key` | A mode-`0600` file holding the DeepSeek API key, relative to `hub.json`. It is read for every turn, so a new key needs no restart. |
-| `assistant.model` | `"deepseek-flash"` | The model each User's Secretary runs on; `deepseek-v4-pro` is the other DeepSeek offers. |
-| `assistant.baseUrl` | `"https://api.deepseek.com/anthropic"` | Where the Anthropic-compatible Messages API is served. A local stand-in for tests may use plain `http`. |
+| `assistant` | `{}` | The Secretary (ADR-0032). `false` turns every account's off; otherwise each account's runs once it has added its own key in Settings (ADR-0049). |
+| `assistant.keyPath` | `<home>/deepseek.key` | The file, relative to `hub.json`, holding the key HQ's Secretaries shared before each account had its own. Read once, to give it to an HQ's only User (§6); each account's key is then its own, set in Settings. |
+| `assistant.model` | `"deepseek-flash"` | The model an account's Secretary runs on until the account picks another in Settings, from the models DeepSeek lists for its key; `deepseek-v4-pro` is the other DeepSeek offers. |
+| `assistant.baseUrl` | `"https://api.deepseek.com/anthropic"` | Where the Anthropic-compatible Messages API is served. A local stand-in for tests may use plain `http`. Only at DeepSeek's own address does HQ check keys, list models, read balances and price usage. |
 
 ## 8. A deployment running from this checkout
 

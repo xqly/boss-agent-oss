@@ -445,6 +445,38 @@ MIGRATIONS.push(`
   ALTER TABLE users ADD COLUMN activity_off TEXT;
 `);
 
+// v22: each account's Secretary on a key of its own (ADR-0049): the model it picked and the
+// models its key may use, what each model request used and cost, and the prices HQ last read
+// from DeepSeek. The keys themselves are files, never rows (assistant-keys.ts).
+MIGRATIONS.push(`
+  CREATE TABLE assistant_settings (
+    owner_id  TEXT PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+    model     TEXT,
+    models    TEXT,
+    models_at INTEGER,
+    currency  TEXT
+  );
+  CREATE TABLE assistant_usage (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    turn     TEXT NOT NULL,
+    at       INTEGER NOT NULL,
+    model    TEXT NOT NULL,
+    hit      INTEGER NOT NULL,
+    miss     INTEGER NOT NULL,
+    output   INTEGER NOT NULL,
+    currency TEXT NOT NULL,
+    cost     REAL
+  );
+  CREATE INDEX assistant_usage_owner ON assistant_usage (owner_id, at);
+  CREATE INDEX assistant_usage_unpriced ON assistant_usage (currency) WHERE cost IS NULL;
+  CREATE TABLE assistant_prices (
+    currency   TEXT PRIMARY KEY,
+    body       TEXT NOT NULL,
+    fetched_at INTEGER NOT NULL
+  );
+`);
+
 /** The column each surface's switched-off categories are kept in; never built from a request. */
 const OFF_COLUMN: Readonly<Record<NotificationSurface, 'notifications_off' | 'activity_off'>> = {
   push: 'notifications_off',
@@ -459,6 +491,42 @@ export interface AssistantFileRow {
   mime: string;
   image: number;
   created_at: number;
+}
+
+/** An account's own Secretary settings (ADR-0049); the key is a file of its own. */
+export interface AssistantSettingsRow {
+  owner_id: string;
+  /** The model it picked; null runs on HQ's default. */
+  model: string | null;
+  /** JSON of the models its key may use, as DeepSeek last listed them, and when. */
+  models: string | null;
+  models_at: number | null;
+  /** The currency its DeepSeek balance is in, as last read. */
+  currency: string | null;
+}
+
+/** One model request a Secretary made, and what it cost once HQ had prices for it. */
+export interface AssistantUsageRow {
+  id: number;
+  owner_id: string;
+  turn: string;
+  at: number;
+  model: string;
+  hit: number;
+  miss: number;
+  output: number;
+  currency: string;
+  cost: number | null;
+}
+
+/** What an account's Secretary used over a time: turns, tokens, and each currency's cost. */
+export interface AssistantUsageTotal {
+  turns: number;
+  hit: number;
+  miss: number;
+  output: number;
+  /** `unpriced` counts the requests with no cost yet, which the amount leaves out. */
+  costs: Array<{ currency: string; amount: number; unpriced: number }>;
 }
 
 export interface KnowledgeRow {
@@ -1462,6 +1530,59 @@ export class HubStore {
 
   removeAssistantFile(id: string): void {
     this.db.prepare('DELETE FROM assistant_files WHERE id = ?').run(id);
+  }
+
+  /* ── each account's own Secretary (ADR-0049) ─────────────────────────── */
+
+  assistantSettings(ownerId: string): AssistantSettingsRow | null {
+    return (this.db.prepare('SELECT * FROM assistant_settings WHERE owner_id = ?').get(ownerId) as AssistantSettingsRow | undefined) ?? null;
+  }
+
+  /** Null puts the account back on HQ's default model. */
+  setAssistantModel(ownerId: string, model: string | null): void {
+    this.db.prepare('INSERT INTO assistant_settings (owner_id, model) VALUES (?, ?) ON CONFLICT (owner_id) DO UPDATE SET model = excluded.model').run(ownerId, model);
+  }
+
+  setAssistantModels(ownerId: string, models: unknown[], at: number): void {
+    this.db.prepare('INSERT INTO assistant_settings (owner_id, models, models_at) VALUES (?, ?, ?) ON CONFLICT (owner_id) DO UPDATE SET models = excluded.models, models_at = excluded.models_at')
+      .run(ownerId, JSON.stringify(models), at);
+  }
+
+  setAssistantCurrency(ownerId: string, currency: string): void {
+    this.db.prepare('INSERT INTO assistant_settings (owner_id, currency) VALUES (?, ?) ON CONFLICT (owner_id) DO UPDATE SET currency = excluded.currency').run(ownerId, currency);
+  }
+
+  addAssistantUsage(row: Omit<AssistantUsageRow, 'id'>): void {
+    this.db.prepare('INSERT INTO assistant_usage (owner_id, turn, at, model, hit, miss, output, currency, cost) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(row.owner_id, row.turn, row.at, row.model, row.hit, row.miss, row.output, row.currency, row.cost);
+  }
+
+  /** What an account's Secretary used from `since` on. */
+  assistantUsageSince(ownerId: string, since: number): AssistantUsageTotal {
+    const sums = this.db.prepare(`SELECT COUNT(DISTINCT turn) AS turns, COALESCE(SUM(hit), 0) AS hit, COALESCE(SUM(miss), 0) AS miss, COALESCE(SUM(output), 0) AS output
+      FROM assistant_usage WHERE owner_id = ? AND at >= ?`).get(ownerId, since) as Omit<AssistantUsageTotal, 'costs'>;
+    const costs = this.db.prepare(`SELECT currency, COALESCE(SUM(cost), 0) AS amount, SUM(cost IS NULL) AS unpriced
+      FROM assistant_usage WHERE owner_id = ? AND at >= ? GROUP BY currency ORDER BY currency`).all(ownerId, since) as AssistantUsageTotal['costs'];
+    return { ...sums, costs };
+  }
+
+  /** Requests in `currency` that have no cost yet: those made before HQ had its prices. */
+  unpricedAssistantUsage(currency: string): AssistantUsageRow[] {
+    return this.db.prepare('SELECT * FROM assistant_usage WHERE cost IS NULL AND currency = ? ORDER BY id').all(currency) as AssistantUsageRow[];
+  }
+
+  priceAssistantUsage(costs: Array<{ id: number; cost: number }>): void {
+    const update = this.db.prepare('UPDATE assistant_usage SET cost = ? WHERE id = ? AND cost IS NULL');
+    this.db.transaction(() => { for (const { id, cost } of costs) update.run(cost, id); })();
+  }
+
+  assistantPrices(currency: string): { body: string; fetched_at: number } | null {
+    return (this.db.prepare('SELECT body, fetched_at FROM assistant_prices WHERE currency = ?').get(currency) as { body: string; fetched_at: number } | undefined) ?? null;
+  }
+
+  setAssistantPrices(currency: string, body: string, at: number): void {
+    this.db.prepare('INSERT INTO assistant_prices (currency, body, fetched_at) VALUES (?, ?, ?) ON CONFLICT (currency) DO UPDATE SET body = excluded.body, fetched_at = excluded.fetched_at')
+      .run(currency, body, at);
   }
 
   /* ── devices ─────────────────────────────────────────────────────────── */

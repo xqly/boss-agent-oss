@@ -41,6 +41,8 @@ import { API_VERSION, isNodeName, isRecord } from './wire.js';
 import { internalAccount } from './api-internal.js';
 import { AssistantFileError } from './assistant-files.js';
 import type { AssistantFiles } from './assistant-files.js';
+import { AssistantKeyError } from './assistant-account.js';
+import type { AssistantAccounts } from './assistant-account.js';
 import type { PushStreams } from './push-stream.js';
 import type { AndroidOffer, AndroidPackage } from './android-app.js';
 import type { InternalAnswer, InternalCall } from './api-internal.js';
@@ -103,6 +105,8 @@ export interface ApiContext {
   watchCards?: () => void;
   /** Files the Operator sends their Secretary (ADR-0038); absent from fixtures that send none. */
   assistantFiles?: AssistantFiles;
+  /** Each account's own Secretary key, model and usage (ADR-0049). */
+  assistantAccounts?: AssistantAccounts;
   /** The connections the phone apps hold for their pushes (ADR-0046); absent from fixtures that hold none. */
   pushStreams?: PushStreams;
   /** The release of the Android app HQ offers its phones (ADR-0048); absent from fixtures that offer none. */
@@ -160,6 +164,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, ctx: 
       else sendError(res, error.status, error.code, error.message);
     } else if (error instanceof AssistantUnavailableError) {
       sendError(res, 409, 'assistant_unavailable', error.message);
+    } else if (error instanceof AssistantKeyError) {
+      sendJson(res, error.status, { error: { code: error.code, message: english.t(error.key), key: error.key } });
     } else if (error instanceof AssistantFileError) {
       sendJson(res, error.status, { error: { code: error.code, message: english.t(error.key as MessageKey, error.params), key: error.key, params: error.params } });
     } else if (error instanceof AttachmentUploadError) {
@@ -330,6 +336,9 @@ async function route(req: IncomingMessage, res: ServerResponse, url: URL, ctx: A
       if (user.role !== 'admin') throw new HttpError(403, 'admin_only', 'only the Admin manages accounts');
       return userRoute(req, res, method, rest.slice(1), ctx);
   }
+
+  // Each account's own Secretary settings (ADR-0049), the Admin's as well as a User's.
+  if (rest[0] === 'settings' && rest[1] === 'assistant' && rest.length === 2) return assistantSettingsRoute(req, res, url, method, user, ctx);
 
   // The Admin's own Secretary (ADR-0037): accounts and HQ, never a Node.
   if (rest[0] === 'assistant' && user.role === 'admin') return assistantRoute(req, res, url, method, rest.slice(1), user, `hub:${user.username}`, ctx);
@@ -1852,6 +1861,7 @@ const MAX_STEP_PROMPT = 8000;
  * nothing else; Start, Confirm and Dismiss here are the Operator's own acts.
  */
 async function assistantRoute(req: IncomingMessage, res: ServerResponse, url: URL, method: string, parts: string[], user: UserRow, decidedBy: string, ctx: ApiContext): Promise<void> {
+  if (parts.length === 1 && parts[0] === 'key') return assistantKeyRoute(req, res, method, user, ctx);
   const host = ctx.assistant;
   if (parts.length === 0) {
     allow(method, ['GET']);
@@ -1922,6 +1932,74 @@ async function assistantRoute(req: IncomingMessage, res: ServerResponse, url: UR
     return sendJson(res, started.starting ? 202 : 200, started);
   }
   throw new HttpError(404, 'not_found', 'no such endpoint');
+}
+
+/**
+ * An account's own Secretary key (ADR-0049): its first and last characters, a new one
+ * checked with DeepSeek before it is kept, or none. It is under /assistant, which nothing
+ * inside HQ reaches, the Secretary least of all; no answer carries the key itself.
+ */
+async function assistantKeyRoute(req: IncomingMessage, res: ServerResponse, method: string, user: UserRow, ctx: ApiContext): Promise<void> {
+  const accounts = ctx.assistantAccounts;
+  if (!accounts?.enabled) throw new AssistantUnavailableError();
+  allow(method, ['GET', 'PUT', 'DELETE']);
+  if (method === 'GET') return sendJson(res, 200, { key: accounts.keyInfo(user.id) });
+  if (method === 'DELETE') {
+    await readBody(req);
+    if (accounts.removeKey(user.id)) ctx.logger.info('a Secretary key was removed', { user: user.username });
+    ctx.assistant?.changed(user.id);
+    res.writeHead(204).end();
+    return;
+  }
+  const body = await readJsonObject(req);
+  if (Object.keys(body).length !== 1 || typeof body.key !== 'string' || body.key.length > 1_000) {
+    throw new HttpError(400, 'bad_request', '"key" must be a string, with no other fields');
+  }
+  const saved = await accounts.saveKey(user.id, body.key);
+  ctx.logger.info('a Secretary key was saved', { user: user.username });
+  ctx.assistant?.changed(user.id);
+  return sendJson(res, 200, saved);
+}
+
+/**
+ * An account's own Secretary (ADR-0049): the model it runs on and may pick, its key's
+ * balance, and what it has used, as days and months fall in `tz`. Reachable from inside
+ * HQ, so the Secretary can say what it costs and pick a model when asked to.
+ */
+async function assistantSettingsRoute(req: IncomingMessage, res: ServerResponse, url: URL, method: string, user: UserRow, ctx: ApiContext): Promise<void> {
+  const accounts = ctx.assistantAccounts;
+  allow(method, ['GET', 'PUT']);
+  if (!accounts?.enabled) {
+    if (method === 'PUT') throw new AssistantUnavailableError();
+    return sendJson(res, 200, { enabled: false });
+  }
+  if (method === 'PUT') {
+    const body = await readJsonObject(req);
+    if (Object.keys(body).length !== 1 || !('model' in body) || (body.model !== null && typeof body.model !== 'string')) {
+      throw new HttpError(400, 'bad_request', '"model" must be a model id or null, with no other fields');
+    }
+    if (!accounts.setModel(user.id, body.model)) throw new HttpError(409, 'unknown_model', 'this account\'s key may not use that model', {}, 'web.secretary.modelGone');
+    ctx.logger.info('a Secretary model was picked', { user: user.username, model: body.model });
+    ctx.assistant?.changed(user.id);
+    return sendJson(res, 200, await assistantSettingsView(user, url, accounts, false));
+  }
+  return sendJson(res, 200, await assistantSettingsView(user, url, accounts, url.searchParams.get('balance') !== '0'));
+}
+
+async function assistantSettingsView(user: UserRow, url: URL, accounts: AssistantAccounts, withBalance: boolean): Promise<Record<string, unknown>> {
+  let zone = 'UTC';
+  const asked = url.searchParams.get('tz');
+  if (asked && asked.length <= 64) {
+    try { zone = new Intl.DateTimeFormat('en', { timeZone: asked }).resolvedOptions().timeZone; } catch { zone = 'UTC'; }
+  }
+  const key = accounts.has(user.id);
+  return {
+    enabled: true,
+    key,
+    model: accounts.models(user.id),
+    balance: key && withBalance ? await accounts.balance(user.id) : { status: 'none' },
+    usage: accounts.usage(user.id, zone),
+  };
 }
 
 /**

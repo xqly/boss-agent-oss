@@ -58,7 +58,7 @@ const FILES = {
 const LEADER_ASPECTS: LeaderAspect[] = ['status', 'logs', 'metrics', 'terminals', 'folders', 'agents', 'skills', 'updates'];
 /** The catalogs Help can be read in: the languages the page speaks. */
 const HELP_LANGUAGES = ['en', 'zh-CN', 'zh-TW', 'ja-JP', 'ko-KR'];
-const ACCOUNT_ASPECTS: AccountAspect[] = ['channels', 'notifications', 'hq', 'activity'];
+const ACCOUNT_ASPECTS: AccountAspect[] = ['channels', 'notifications', 'hq', 'activity', 'secretary'];
 const TASK_ASPECTS: TaskAspect[] = ['settings', 'pull_requests', 'background', 'side_chats'];
 
 export const TOOL_DEFINITIONS: ToolDefinition[] = [
@@ -227,7 +227,9 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
       'The Operator\'s own account on HQ. aspect: channels (their message channels: whether each is set up, running, as which bot and ' +
       'for which chat account, when last checked, its fields with their labels and choices, and any scan under way); notifications ' +
       '(which notification categories are on); hq (HQ\'s version and own update when they may update it, whether their Leaders follow HQ\'s updates, then their Nodes at a glance); ' +
-      'activity (the newest things that happened on their Nodes, with what each turn said, cost and took, and who decided what). ' + SECRETS,
+      'activity (the newest things that happened on their Nodes, with what each turn said, cost and took, and who decided what); ' +
+      'secretary (you yourself: the model you run on and those you may run on, your key\'s balance, and what you used today, this month and in all, ' +
+      'with its cost estimated from DeepSeek\'s prices). ' + SECRETS,
     input_schema: {
       type: 'object',
       properties: {
@@ -471,11 +473,12 @@ export const ADMIN_TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     name: 'read_hq',
     description: 'HQ itself. aspect: status (accounts, Leaders and resources at a glance), metrics (HQ\'s CPU, memory and disk over range, summarised), ' +
-      'logs (HQ\'s own service log, newest last; filter by level and contains), update (the build HQ runs and its latest update). ' + SECRETS,
+      'logs (HQ\'s own service log, newest last; filter by level and contains), update (the build HQ runs and its latest update), ' +
+      'secretary (you yourself: the model you run on and those you may run on, your key\'s balance, and what you used and cost). ' + SECRETS,
     input_schema: {
       type: 'object',
       properties: {
-        aspect: { type: 'string', enum: ['status', 'metrics', 'logs', 'update'] },
+        aspect: { type: 'string', enum: ['status', 'metrics', 'logs', 'update', 'secretary'] },
         range: { type: 'string', enum: ['1h', '24h', '7d'], description: 'metrics: how far back, default 24h.' },
         level: { type: 'string', enum: ['debug', 'info', 'warn', 'error'], description: 'logs: the least level.' },
         contains: { type: 'string', description: 'logs: words a line must hold.' },
@@ -550,7 +553,7 @@ async function dispatchAdmin(admin: AdminReader, cards: CardSink, name: string, 
     case 'list_accounts': return admin.accounts(signal);
     case 'read_hq': {
       const aspect = optionalString(args, 'aspect');
-      if (!aspect || !['status', 'metrics', 'logs', 'update'].includes(aspect)) throw new ToolError('aspect must be one of status, metrics, logs, update');
+      if (!aspect || !['status', 'metrics', 'logs', 'update', 'secretary'].includes(aspect)) throw new ToolError('aspect must be one of status, metrics, logs, update, secretary');
       const range = optionalString(args, 'range');
       const level = optionalString(args, 'level');
       const contains = optionalString(args, 'contains');

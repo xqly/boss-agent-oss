@@ -4,6 +4,8 @@ status: accepted
 
 # The Secretary reaches what its account reaches, through the Client API
 
+> **Amended 2026-12-22 by [ADR-0049](./0049-each-account-runs-its-secretary-on-its-own-key.md).** Each account's Secretary runs on that account's own DeepSeek key, set in Settings; HQ's one key file is read once, to give it to an HQ's only User, and no account spends another's. `assistant.model` is the default for an account that has picked no model of its own.
+
 > **Amended 2026-12-03** by [ADR-0037](./0037-the-secretary-drafts-answers-and-modes.md):
 > it also drafts answers and permission Modes, and the Admin's account has a Secretary.
 >

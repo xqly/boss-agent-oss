@@ -163,11 +163,12 @@ function clipText(text: string): string {
 
 /**
  * Nothing is meant to log a credential, and these files can be read over the network,
- * so the two token shapes this system mints are cut out anyway. It is a net under the
- * rule, not a replacement for it.
+ * so the two token shapes this system mints are cut out anyway, and so is a model key,
+ * since HQ's log is the Admin's and each account's Secretary key is that account's own
+ * (ADR-0049). It is a net under the rule, not a replacement for it.
  */
 function redact(line: string): string {
-  return line.replace(/\b(ba[lu]_)[A-Za-z0-9_-]{16,}/g, '$1[redacted]');
+  return line.replace(/\b(ba[lu]_)[A-Za-z0-9_-]{16,}/g, '$1[redacted]').replace(/\b(sk-)[A-Za-z0-9_-]{16,}/g, '$1[redacted]');
 }
 
 /**
