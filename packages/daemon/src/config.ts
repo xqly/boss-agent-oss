@@ -35,8 +35,11 @@ export interface AgentConfig {
    * first of them the Leader can run (ADR-0050).
    */
   kind: string;
-  /** Executable name or path for the `kind` agent, from before agents had their own sections. */
-  bin: string;
+  /**
+   * Executable name or path for the `kind` agent, from before agents had their own
+   * sections; null when the config names none. Read it through {@link agentCommandFor}.
+   */
+  bin: string | null;
   model: string | null;
   /**
    * Per-agent settings, keyed by kind — `agent.codex.bin` and so on: the command the Boss
@@ -146,7 +149,6 @@ export const CONFIG_DEFAULTS = {
   agentKind: 'claude',
   /** `agent.kind` when the config names none. */
   agentDefault: 'auto',
-  agentBin: 'claude',
   titleTasks: true,
   shells: true,
   commands: true,
@@ -235,7 +237,7 @@ export function validateConfig(raw: unknown, options: ValidateOptions = {}): Dae
   if (raw.agent !== undefined && !isRecord(raw.agent)) problems.push('agent must be an object');
   const agent: AgentConfig = {
     kind: agentRaw.kind === undefined ? CONFIG_DEFAULTS.agentDefault : requireString(agentRaw.kind, 'agent.kind', problems, CONFIG_DEFAULTS.agentDefault),
-    bin: agentRaw.bin === undefined ? CONFIG_DEFAULTS.agentBin : requireString(agentRaw.bin, 'agent.bin', problems, CONFIG_DEFAULTS.agentBin),
+    bin: optionalString(agentRaw.bin, 'agent.bin', problems),
     model: optionalString(agentRaw.model, 'agent.model', problems),
     perKind: {},
     titleTasks: CONFIG_DEFAULTS.titleTasks,
@@ -386,12 +388,22 @@ export function agentKindFor(config: DaemonConfig, project: ProjectConfig | unde
   return config.agent.resolveAuto?.() ?? CONFIG_DEFAULTS.agentKind;
 }
 
-/** The executable for an agent kind: its own section, else `agent.bin` if it is the default, else its name. */
-export function agentBinFor(config: DaemonConfig, kind: string): string {
-  return config.agent.perKind[kind]?.bin ?? (kind === config.agent.kind ? config.agent.bin : kind);
+/**
+ * The executable the config names for an agent: its own section's, else `agent.bin` where
+ * it is the default. Null when it names none, and the Leader then finds the agent itself.
+ * An agent's bare name names none: `claude` left in `agent.bin` is not Codex's command.
+ */
+export function agentCommandFor(config: DaemonConfig, kind: string): string | null {
+  const bin = config.agent.perKind[kind]?.bin || (kind === config.agent.kind ? config.agent.bin : null);
+  return bin && !(KNOWN_AGENT_KINDS as readonly string[]).includes(bin) ? bin : null;
 }
 
-/** The default model for an agent kind, the same way round as agentBinFor. */
+/** The executable for an agent kind: the one the config names, else its name. */
+export function agentBinFor(config: DaemonConfig, kind: string): string {
+  return agentCommandFor(config, kind) ?? kind;
+}
+
+/** The default model for an agent kind, the same way round as agentCommandFor. */
 export function agentModelFor(config: DaemonConfig, kind: string): string | null {
   return config.agent.perKind[kind]?.model ?? (kind === config.agent.kind ? config.agent.model : null);
 }

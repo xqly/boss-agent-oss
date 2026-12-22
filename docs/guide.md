@@ -274,9 +274,8 @@ Feishu, Telegram and DingTalk.
   "language": null,                  // what the bot speaks: "zh-CN", "zh-TW", "ja-JP", "ko-KR". null = English
   "agent": {
     "kind": "claude",                  // the agent a Project gets unless it names one
-    "bin": "claude",
     "model": null,
-    "codex": { "bin": "codex", "model": null }   // only if some Project uses Codex
+    "codex": { "model": null }         // only if some Project uses Codex
   },
   "projects": [
     { "name": "app", "cwd": "/home/me/code/app", "model": null },

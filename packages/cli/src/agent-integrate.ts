@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { trustOwnCodexHooks } from '@boss/agent-codex';
-import type { DaemonConfig } from '@boss/daemon';
+import { agentCommandFor, type DaemonConfig } from '@boss/daemon';
 import { OWNER_SENTINEL, describeError, type Logger } from '@boss/protocol';
 import { AGENT_KINDS, type AgentKind } from './agent-catalog.js';
 import { agentPaths, locateAgent } from './agent-locate.js';
@@ -93,8 +93,7 @@ export async function integrateAgents(options: IntegrateOptions): Promise<string
   const paths = agentPaths(env, options.config.home);
   const pending: string[] = [];
   for (const kind of AGENT_KINDS) {
-    const command = options.config.agent.perKind[kind]?.bin ?? (options.config.agent.kind === kind && options.config.agent.bin !== kind ? options.config.agent.bin : null);
-    const located = locateAgent({ kind, command, paths, platform: options.platform, pathDirs: (env.PATH ?? '').split(delimiter).filter(Boolean) });
+    const located = locateAgent({ kind, command: agentCommandFor(options.config, kind), paths, platform: options.platform, pathDirs: (env.PATH ?? '').split(delimiter).filter(Boolean) });
     if (!located || !existsSync(located.path)) continue;
     pending.push(...await integrateAgent(kind, located.path, options));
   }

@@ -10,7 +10,7 @@ import { runService } from './service.js';
  * The unit files, and the one property that is not cosmetic: a supervised Daemon
  * must be able to find the agent.
  *
- * `agent.bin` defaults to the bare name `claude`, resolved through `PATH`. Neither
+ * An agent whose command is a bare name is resolved through `PATH`. Neither
  * supervisor passes the login shell's `PATH`, and neither default contains
  * `~/.local/bin`, which is where Claude Code installs itself. The symptom is
  * `spawn claude ENOENT` from a Daemon that `doctor` has just called healthy.

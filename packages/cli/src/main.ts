@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import './tool-path.js';
-import { defaultSocketPath, defaultAuditLogPath, ConfigError, loadConfig } from '@boss/daemon';
+import { agentCommandFor, defaultSocketPath, defaultAuditLogPath, ConfigError, loadConfig } from '@boss/daemon';
 import { buildHookCommand } from './hook-command.js';
 import { formatChecks, runDoctor, worstStatus } from './doctor.js';
 import { runInit } from './init.js';
@@ -522,8 +522,7 @@ const BARE_FLAGS = new Set(['follow', 'json', 'force', 'offline', 'install', 'in
 async function trustCodexHooksHere(configPath: string | undefined): Promise<boolean> {
   try {
     const config = loadConfig(configPath);
-    const command = config.agent.perKind.codex?.bin ?? (config.agent.kind === 'codex' && config.agent.bin !== 'codex' ? config.agent.bin : null);
-    const located = locateAgent({ kind: 'codex', command, paths: agentPaths(process.env, config.home), pathDirs: (process.env.PATH ?? '').split(':').filter(Boolean) });
+    const located = locateAgent({ kind: 'codex', command: agentCommandFor(config, 'codex'), paths: agentPaths(process.env, config.home), pathDirs: (process.env.PATH ?? '').split(':').filter(Boolean) });
     if (!located) return false;
     await trustOwnCodexHooks({ bin: located.path, cwd: process.env.HOME ?? '/', hooksPath: resolveCodexHooksPath(process.env), owns: (hook) => hook.includes(`--owner=${OWNER_SENTINEL}`) });
     return true;

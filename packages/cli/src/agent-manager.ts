@@ -3,16 +3,15 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { accessSync, constants, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { validateConfig, type DaemonConfig } from '@boss/daemon';
+import { agentCommandFor, validateConfig, type DaemonConfig } from '@boss/daemon';
 import {
   AGENT_DEFAULT_AUTO, describeError,
   type AgentJob, type AgentProblem, type AgentReport, type AgentsChange, type AgentsState, type AgentState, type KeyValueStore, type Logger,
 } from '@boss/protocol';
 import { AGENT_FACTS, AGENT_KINDS, isAgentKind, olderThan, type AgentKind } from './agent-catalog.js';
-import { AgentJobError, installRelease, removeCopy } from './agent-install.js';
-import { agentPaths, bossCopy, legacyCopy, locateAgent, readLoginShellPath, type AgentPaths, type Located } from './agent-locate.js';
+import { AgentJobError, installRelease, linkCopy, relinkCopy, removeCopy } from './agent-install.js';
+import { agentPaths, bossCopy, executable, legacyCopy, locateAgent, readLoginShellPath, type AgentPaths, type Located } from './agent-locate.js';
 import { latestRelease, type AgentRelease } from './agent-releases.js';
-import { linkCopy } from './agent-install.js';
 
 /** The product names the page and the notices say; the same in every language. */
 export const AGENT_NAMES: Readonly<Record<AgentKind, string>> = { claude: 'Claude Code', codex: 'Codex' };
@@ -87,9 +86,10 @@ export class AgentManager {
     this.run = options.run ?? runFile;
   }
 
-  /** Done once at start: an earlier layout's settings are carried over, then the paths are read. */
+  /** Done at start: an earlier layout's settings are carried over once, lost copies are found again, then the paths are read. */
   start(): void {
     try { this.migrate(); } catch (error) { this.options.logger.warn('could not carry the agent settings over', { error: describeError(error) }); }
+    try { this.repair(); } catch (error) { this.options.logger.warn('could not put the agent settings right', { error: describeError(error) }); }
     void this.refreshLoginPath();
   }
 
@@ -229,12 +229,7 @@ export class AgentManager {
   }
 
   private command(kind: AgentKind): string | null {
-    const own = this.options.config.agent.perKind[kind]?.bin;
-    if (own) return own;
-    // `agent.bin` named the default agent's executable before ADR-0050.
-    const { agent } = this.options.config;
-    if (agent.kind === kind && agent.bin && agent.bin !== AGENT_FACTS[kind].command) return agent.bin;
-    return null;
+    return agentCommandFor(this.options.config, kind);
   }
 
   private enabled(kind: AgentKind): boolean {
@@ -527,9 +522,9 @@ export class AgentManager {
 
   /**
    * Carries one earlier layout over, once (ADR-0050): a recorded executable the Leader
-   * finds by itself anyway is no longer the Boss's command, a default of Claude that
-   * `boss init` wrote becomes `auto`, and the npm copies the toolchain linked first on
-   * every path move to the end of it.
+   * finds by itself anyway, Boss Agent's own copy included, is no longer the Boss's
+   * command, a default of Claude that `boss init` wrote becomes `auto`, and the npm
+   * copies the toolchain linked first on every path move to the end of it.
    */
   migrate(): void {
     const store = this.options.store;
@@ -542,9 +537,9 @@ export class AgentManager {
       try { recorded.set(kind, realpathSync(command.includes('/') ? command : this.locate(kind)?.path ?? command)); } catch { /* Not there: kept as it is. */ }
     }
     for (const kind of AGENT_KINDS) {
-      const legacy = join(this.paths.toolsBin, AGENT_FACTS[kind].command);
-      if (!legacyCopy(legacy, this.paths)) continue;
-      try { linkCopy(kind, dirname(realpathSync(legacy)), this.paths); } catch (error) {
+      const copy = legacyCopy(join(this.paths.toolsBin, AGENT_FACTS[kind].command), this.paths);
+      if (!copy) continue;
+      try { linkCopy(kind, copy, this.paths); } catch (error) {
         // Not where a copy's link can point: left where it is, still found as Boss Agent's copy.
         this.options.logger.debug('could not move an npm copy', { agent: kind, error: describeError(error) });
       }
@@ -554,8 +549,10 @@ export class AgentManager {
       this.save((section) => {
         for (const [kind, path] of recorded) {
           const found = locateAgent({ kind, command: null, paths: this.paths, platform: this.options.platform, pathDirs: (this.env.PATH ?? '').split(':').filter(Boolean) });
-          let same = false;
-          try { same = !!found && realpathSync(found.path) === path; } catch { /* Different. */ }
+          // Its own copy as well as what it runs first: integration recorded either, and the copy's link has just moved.
+          const same = [found?.path, bossCopy(kind, this.paths)].some((candidate) => {
+            try { return !!candidate && realpathSync(candidate) === path; } catch { return false; }
+          });
           const own = section[kind] && typeof section[kind] === 'object' ? section[kind] as Record<string, unknown> : null;
           if (same) {
             if (own) delete own.bin;
@@ -575,6 +572,28 @@ export class AgentManager {
       });
     }
     store?.set(MIGRATED, '1');
+  }
+
+  /**
+   * Puts right what names a copy of Boss Agent's that is not there: the first version of
+   * {@link migrate} linked npm copies by a file name their packages do not have, and kept
+   * a command to the link it had removed, so an agent on the Leader read as not installed.
+   */
+  repair(): void {
+    for (const kind of AGENT_KINDS) relinkCopy(kind, this.paths);
+    const gone = AGENT_KINDS.filter((kind) => {
+      const bin = this.options.config.agent.perKind[kind]?.bin;
+      return !!bin?.startsWith(this.paths.tools + '/') && !executable(bin);
+    });
+    if (!gone.length || !this.options.config.configPath) return;
+    this.save((agent) => {
+      for (const kind of gone) {
+        const own = section(agent, kind);
+        delete own.bin;
+        if (Object.keys(own).length === 0) delete agent[kind];
+      }
+    });
+    this.options.logger.info('a command to a copy that is gone was dropped', { agents: gone.join(', ') });
   }
 }
 

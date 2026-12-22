@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { command, createLinkPair, createLogger, type ControlEvent } from '@boss/protocol';
-import { Daemon, validateConfig } from '@boss/daemon';
+import { Daemon, agentBinFor, validateConfig } from '@boss/daemon';
 import { createClaudeAdapterFactory } from '@boss/agent-claude';
 import { claudeSandbox, inClaudeSandbox } from './claude-sandbox.js';
 import { buildHookCommand } from './hook-command.js';
@@ -78,7 +78,7 @@ describe('how long an Approval can park before something kills the hook', { skip
       const daemon = new Daemon({
         config,
         logger,
-        createAdapter: inClaudeSandbox(createClaudeAdapterFactory({ bin: config.agent.bin, runtimeDir: join(home, 'pty') }), claudeSandbox(home, [workdir])),
+        createAdapter: inClaudeSandbox(createClaudeAdapterFactory({ bin: agentBinFor(config, 'claude'), runtimeDir: join(home, 'pty') }), claudeSandbox(home, [workdir])),
         link: daemonSide,
         hookCommand: buildHookCommand({ socketPath: config.socketPath, auditPath: config.auditLogPath }),
         modes: AGENT_MODES,
