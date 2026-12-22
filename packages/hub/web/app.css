@@ -705,7 +705,6 @@ div.confirm-row > .note { margin: 8px 0; }
 .agent-env-add { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) max-content; gap: 6px; align-items: center; }
 .agent-env-add input:first-child { font-family: var(--mono); }
 .agent-command-line { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; }
-.agents-offer { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .event-remedy { margin-inline-start: 8px; }
 @media (max-width: 760px) {
   .agent-summary { grid-template-columns: auto 1fr; }
@@ -881,6 +880,7 @@ fieldset > p { margin-bottom: 4px; }
 /* A new conversation is a box to write in, atop the overview; it scrolls away with the list (ADR-0045). */
 .new-conversation { margin-top: 20px; }
 .new-composer > :is(.aside, .options-status) { margin: 0; }
+.new-composer .aside a { color: var(--live); }
 .new-composer .options-status:has(> p:empty) { display: none; }
 .composer-model-id-field { display: contents; }
 .project-actions { display: flex; flex-wrap: wrap; gap: 8px; }

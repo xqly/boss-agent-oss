@@ -487,8 +487,7 @@
       "effortUnsupported": "This model does not support a reasoning effort setting.",
       "permissionDefault": "Agent default ({mode})",
       "autoUnsupported": "This model does not support Auto mode.",
-      "noAgents": "No agent can run on this Leader",
-      "agentSettings": "Agent settings"
+      "noAgents": "No agent can run on this Leader"
     },
     "directory": {
       "folder": "Working folder",
@@ -1604,7 +1603,6 @@
       "damaged": "Damaged",
       "needsUpdate": "Needs update",
       "install": "Install",
-      "installAgent": "Install {agent}",
       "update": "Update",
       "updateTo": "Update to {version}",
       "reinstall": "Reinstall",

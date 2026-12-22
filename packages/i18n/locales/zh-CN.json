@@ -483,8 +483,7 @@
       "effortUnsupported": "此模型不支持设置推理强度。",
       "permissionDefault": "Agent 默认（{mode}）",
       "autoUnsupported": "此模型不支持自动模式。",
-      "noAgents": "这台 Leader 没有可用的智能体",
-      "agentSettings": "智能体设置"
+      "noAgents": "这台 Leader 没有可用的智能体"
     },
     "directory": {
       "folder": "工作文件夹",
@@ -1592,7 +1591,6 @@
       "damaged": "已损坏",
       "needsUpdate": "需要更新",
       "install": "安装",
-      "installAgent": "安装 {agent}",
       "update": "更新",
       "updateTo": "更新到 {version}",
       "reinstall": "重新安装",

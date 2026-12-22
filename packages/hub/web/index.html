@@ -493,7 +493,6 @@
                 <label id="new-node-field" class="composer-field"><span data-i18n="web.newTask.node">Leader</span><select id="new-node" required></select></label>
                 <label id="new-project-field" class="composer-field"><span data-i18n="web.newTask.project">Project</span><select id="new-project" required disabled></select></label>
                 <label id="new-agent-field" class="composer-field"><span data-i18n="web.newTask.agent">Intern</span><select id="new-agent"></select></label>
-                <button id="new-agent-settings" type="button" class="ghost icon-button" hidden><span class="icon" data-icon="settings"></span><span class="visually-hidden" data-i18n="web.newTask.agentSettings">Agent settings</span></button>
                 <label id="new-model-field" class="composer-field" hidden><span data-i18n="web.newTask.model">Model</span><select id="new-model"></select></label>
                 <label id="new-model-id-field" class="composer-model-id-field" hidden><span class="visually-hidden" data-i18n="web.newTask.modelId">Model ID</span><input id="new-model-id" class="composer-model-id" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="2000" data-i18n-placeholder="web.newTask.modelPlaceholder" placeholder="Enter a model ID" /></label>
                 <label id="new-effort-field" class="composer-field" hidden><span data-i18n="web.newTask.reasoningEffort">Reasoning effort</span><select id="new-effort"></select></label>
@@ -503,7 +502,7 @@
               </div>
               <button id="new-start" type="submit" class="send" disabled><span class="icon" data-icon="arrow-up"></span><span class="visually-hidden" data-i18n="web.newTask.start">Create conversation</span></button>
             </div>
-            <p id="new-agents-offer" class="agents-offer" hidden></p>
+            <p id="new-no-agent" class="aside" hidden><span data-i18n="web.newTask.noAgents">No agent can run on this Leader</span> <a id="new-no-agent-open" href="#nodes" data-i18n="web.nodes.manage">Leader management</a></p>
             <p id="new-project-path" class="aside project-path" hidden></p>
             <p id="new-project-result" class="result" role="status"></p>
             <p id="new-model-hint" class="aside hint" hidden></p>

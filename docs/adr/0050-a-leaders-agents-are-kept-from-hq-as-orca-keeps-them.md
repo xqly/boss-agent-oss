@@ -4,6 +4,8 @@ status: accepted
 
 # A Leader's agents are kept from HQ, as Orca keeps them
 
+> **Amended 2026-12-22.** The New task form no longer keeps agents. The Boss found its settings gear out of place: 「本来 agent 的管理，应该在 leader 管理页面里面，而不是在当前的这个页面中」. The gear is gone, and so are the form's Install Claude and Install Codex. The form still says when a Leader has no agent that can run, with a link to that Leader's Agents page in Leader management, and offers an agent once one can run. Each Leader's row in Leader management has Agents among its actions, because a phone shows the table's Agent column only after scrolling sideways.
+
 On 2026-12-22 the Boss wrote: 「我希望当前能够支持 Claude 或者 Codex，如果服务器没有安装，它可以帮我们安装。前端怎么设计你可以帮我想想。我建议可以放到 leader 管理里面」. They turned down a first set of proposals, which pinned versions and left credentials alone, and asked that the design follow [Orca](https://github.com/stablyai/orca) as closely as it can: 「我希望你尽可能对标 orca」.
 
 Until then, preparing every Leader installed Claude Code 2.1.321 and Codex 0.166.0 with npm, at each update, and integration stopped when either was missing. Nothing on HQ's page could install, update or sign in to an agent. The Leaders view listed each agent's version; the New task form offered both agents whether or not they ran.

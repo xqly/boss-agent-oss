@@ -483,8 +483,7 @@
       "effortUnsupported": "이 모델은 추론 강도 설정을 지원하지 않습니다.",
       "permissionDefault": "Agent 기본값 ({mode})",
       "autoUnsupported": "이 모델은 자동 모드를 지원하지 않습니다.",
-      "noAgents": "이 리더에서 실행할 수 있는 에이전트가 없습니다",
-      "agentSettings": "에이전트 설정"
+      "noAgents": "이 리더에서 실행할 수 있는 에이전트가 없습니다"
     },
     "directory": {
       "folder": "작업 폴더",
@@ -1592,7 +1591,6 @@
       "damaged": "손상됨",
       "needsUpdate": "업데이트 필요",
       "install": "설치",
-      "installAgent": "{agent} 설치",
       "update": "업데이트",
       "updateTo": "{version}(으)로 업데이트",
       "reinstall": "다시 설치",
