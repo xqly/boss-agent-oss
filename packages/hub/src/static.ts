@@ -35,6 +35,7 @@ const FILES: Record<string, { file: string; type: string; headers?: Readonly<Rec
   '/shells.js': { file: 'shells.js', type: 'text/javascript; charset=utf-8' },
   '/todos.js': { file: 'todos.js', type: 'text/javascript; charset=utf-8' },
   '/assistant.js': { file: 'assistant.js', type: 'text/javascript; charset=utf-8' },
+  '/secretary-settings.js': { file: 'secretary-settings.js', type: 'text/javascript; charset=utf-8' },
   '/notifications.js': { file: 'notifications.js', type: 'text/javascript; charset=utf-8' },
   '/bars.js': { file: 'bars.js', type: 'text/javascript; charset=utf-8' },
   // A Shell's own document, framed by the page (ADR-0024), and what it loads.

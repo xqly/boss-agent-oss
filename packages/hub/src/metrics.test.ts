@@ -63,12 +63,12 @@ describe('resource history persistence', () => {
     original.saveFeedFrame({ seq: 1, owner_id: user.id, frame: '{"event":"kept"}' }, 10);
     original.close();
     const v5 = new Database(path);
-    v5.exec('DROP TABLE assistant_files; DROP TABLE project_knowledge; DROP TABLE todo_links; DROP TABLE todo_steps; DROP TABLE assistant_cards; DROP TABLE assistant_entries; DROP TABLE todos; DROP TABLE session_reads; DROP TABLE resource_samples; DROP TABLE node_updates; DROP TABLE hub_commands; DROP TABLE execution_receipts; ALTER TABLE node_status DROP COLUMN build; ALTER TABLE users DROP COLUMN notifications_off; ALTER TABLE users DROP COLUMN can_update; ALTER TABLE users DROP COLUMN auto_update_since; ALTER TABLE users DROP COLUMN activity_off; ALTER TABLE nodes DROP COLUMN auto_update_build');
+    v5.exec('DROP TABLE assistant_usage; DROP TABLE assistant_prices; DROP TABLE assistant_settings; DROP TABLE assistant_files; DROP TABLE project_knowledge; DROP TABLE todo_links; DROP TABLE todo_steps; DROP TABLE assistant_cards; DROP TABLE assistant_entries; DROP TABLE todos; DROP TABLE session_reads; DROP TABLE resource_samples; DROP TABLE node_updates; DROP TABLE hub_commands; DROP TABLE execution_receipts; ALTER TABLE node_status DROP COLUMN build; ALTER TABLE users DROP COLUMN notifications_off; ALTER TABLE users DROP COLUMN can_update; ALTER TABLE users DROP COLUMN auto_update_since; ALTER TABLE users DROP COLUMN activity_off; ALTER TABLE nodes DROP COLUMN auto_update_build');
     v5.pragma('user_version = 5');
     v5.close();
     const migrated = new HubStore(path);
     try {
-      assert.equal(migrated.schemaVersion, 21);
+      assert.equal(migrated.schemaVersion, 22);
       assert.equal(migrated.user(user.id)?.password_hash, 'hash');
       assert.equal(migrated.signedIn('signin')?.user.id, user.id);
       assert.equal(migrated.nodeStatus('alpha')?.report, '{"report":"kept"}');

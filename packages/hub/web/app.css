@@ -797,6 +797,21 @@ fieldset > p { margin-bottom: 4px; }
 @media (hover: none) and (pointer: coarse) { .send-key-setting { display: none; } }
 /* The Android app (ADR-0048): its version, and its Update button or, in a browser, its package. */
 .app-setting-value { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+/* The account's own Secretary (ADR-0049): its model, key, balance, and a table of what it used. */
+.secretary-settings { max-width: 640px; margin-top: 28px; }
+.secretary-settings > h3 { margin: 0 0 4px; font-size: 15px; }
+.secretary-key, .secretary-key-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.secretary-key-value { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.secretary-key-form > .secret-input { flex: 1 1 14rem; min-width: 0; }
+/* What is pasted shows as dots, in a box browsers do not take for a password to save. */
+.secret-input { -webkit-text-security: disc; font-family: var(--mono, monospace); }
+.setting > .confirm-row { grid-column: 1 / -1; }
+.secretary-usage { margin-top: 12px; }
+.secretary-usage-table :is(th, td).number { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.secretary-usage-table th[scope=row] { white-space: nowrap; font-weight: 500; }
+.secretary-usage-table .absent { color: var(--muted); }
+.assistant-unavailable { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.assistant-event .assistant-open-settings { margin-left: 8px; }
 
 /* ── New task ───────────────────────────────────────────────────────────── */
 

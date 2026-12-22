@@ -51,9 +51,10 @@ export interface HubServerConfig {
   /** Opaque upstream settings, built by the composer and restricted to one User. */
   connectors: HubConnectorConfig[];
   /**
-   * The Assistant (ADR-0032): where its model's key is kept, which model and where it is
-   * served. Null when `"assistant": false` turns it off; otherwise it runs once the key
-   * file exists.
+   * The Secretary (ADR-0032): where its model is served, and the model an account runs on
+   * until it picks another. Null when `"assistant": false` turns it off; otherwise each
+   * account's runs once that account adds its own key (ADR-0049). `keyPath` is the key
+   * the Secretaries shared before, read once to give it to an HQ's only User.
    */
   assistant: { keyPath: string; model: string; baseUrl: string } | null;
 }

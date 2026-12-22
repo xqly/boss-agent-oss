@@ -4,6 +4,8 @@ status: accepted
 
 # The Assistant runs in the Hub, and plans with the Operator in cards
 
+> **Amended 2026-12-22 by [ADR-0049](./0049-each-account-runs-its-secretary-on-its-own-key.md).** Each account's Secretary runs on that account's own DeepSeek key, set in Settings; HQ's one key file is read once, to give it to an HQ's only User, and no account spends another's. `assistant.model` is the default for an account that has picked no model of its own.
+
 > **Amended 2026-12-01.** The Operator renamed the Assistant the Secretary (秘书) on every
 > surface: the page, the Feishu chat, Help and what the model calls itself. Nothing it
 > does changed. The code, the `assistant` key in `hub.json`, `hub.db`, the frames and

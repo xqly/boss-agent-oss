@@ -334,6 +334,7 @@ The Boss asked for everything the Secretary could not reach, each change on a Pr
 - [x] **Commands and files.** A Proposal that runs one command on a Leader and shows its output; files sent to the Secretary on the page go to the intern they are meant for ([ADR-0038](./docs/adr/0038-the-secretary-runs-commands-and-hands-on-files.md)).
 - [x] **The Secretary runs HQ itself.** What the page does in one tap it does at once when the Boss asks, kept as a Record; what the page confirms, and what it suggests itself, stays a Proposal; interns get only the work inside a Project; it reads the Interns list as the page shows it, and is sent the last day of the conversation ([ADR-0039](./docs/adr/0039-the-secretary-does-what-the-page-does-at-once.md)).
 - [x] **The rest of the page's reach.** Mark read, add a Todo, check HQ's update and update to the commit seen, stop a scan; a model, effort or skill on a message or a step; withdraw a request as a draft; reads as full as the page's: waiting requests, new reports, history, Projects, skills, metrics, channels, Activity, Todos and Help in the Boss's language ([ADR-0039](./docs/adr/0039-the-secretary-does-what-the-page-does-at-once.md)).
+- [x] **Each account's own key.** Every account, the Admin's too, adds its own DeepSeek key in Settings, checked before it is kept and never shown again; picks its model from those its key may use; and sees its balance and what its Secretary used and cost, priced from DeepSeek's own price page ([ADR-0049](./docs/adr/0049-each-account-runs-its-secretary-on-its-own-key.md)).
 
 ---
 

@@ -9,7 +9,7 @@
 
 /** Folder names below which everything is withheld. */
 const SECRET_FOLDERS = new Set([
-  '.ssh', '.gnupg', '.aws', '.azure', '.kube', '.docker', '.boss', '.password-store', 'channel-secrets', '.dsh',
+  '.ssh', '.gnupg', '.aws', '.azure', '.kube', '.docker', '.boss', '.password-store', 'channel-secrets', 'assistant-keys', '.dsh',
 ]);
 
 /** Two-level folders, as `parent/child`. */

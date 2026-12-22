@@ -12,9 +12,9 @@ import type { FleetViewDeps } from './fleet-view.js';
 export class AdminHqView implements AdminReader {
   private readonly own: UserFleetView;
 
-  constructor(private readonly deps: FleetViewDeps, private readonly adminId: string) {
-    // Its cards and the Help are read as a User's are.
-    this.own = new UserFleetView(deps, adminId);
+  constructor(private readonly deps: FleetViewDeps, private readonly adminId: string, zone = 'UTC') {
+    // Its cards, the Help and the Secretary's own settings are read as a User's are.
+    this.own = new UserFleetView(deps, adminId, zone);
   }
 
   private async read(path: string): Promise<Record<string, unknown>> {
@@ -57,6 +57,7 @@ export class AdminHqView implements AdminReader {
         const { now: _now, ...rest } = await this.read('/api/v1/hub/update');
         return rest as Json;
       }
+      case 'secretary': return this.own.secretary();
     }
   }
 

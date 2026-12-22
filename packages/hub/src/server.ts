@@ -20,7 +20,11 @@ import { recoverCards } from './assistant-cards.js';
 import type { CardDeps } from './assistant-cards.js';
 import { CardWatcher } from './assistant-watch.js';
 import { AssistantFiles } from './assistant-files.js';
+import { AssistantKeys } from './assistant-keys.js';
+import { AssistantAccounts } from './assistant-account.js';
+import { AssistantPrices } from './assistant-prices.js';
 import { ProjectKnowledge } from './knowledge.js';
+import { deepseekRoot } from '@boss/assistant';
 import type { ModelClient } from '@boss/assistant';
 import type { HubServerConfig } from './config.js';
 import type { ChannelSetup } from './channels.js';
@@ -88,6 +92,10 @@ export interface HubServerOptions {
   /** Where this Hub's service logs are written, so the Admin can read them from the API. */
   /** Where the files the Operator sends their Secretary are kept (ADR-0038); none in fixtures that do not send any. */
   assistantFilesDir?: string;
+  /** Where each account's own Secretary key is kept (ADR-0049); none in fixtures, whose accounts then have no key. */
+  assistantKeysDir?: string;
+  /** Test seam: what HQ reads DeepSeek's account API, price page and Messages API through. */
+  deepseekFetch?: typeof fetch;
   logDirectory?: string;
   /** Updates this Hub from origin/main, installed by the composer. */
   selfUpdate?: HubSelfUpdate;
@@ -130,6 +138,11 @@ export class HubServer {
   readonly cardWatcher: CardWatcher;
   /** Files the Operator sent their Secretary, kept until a card hands them on (ADR-0038). */
   readonly files: AssistantFiles;
+  /** Each account's own Secretary key, model and usage (ADR-0049). */
+  readonly assistantKeys: AssistantKeys;
+  readonly assistantAccounts: AssistantAccounts;
+  /** DeepSeek's prices, read every day, that put a cost on each request. */
+  readonly assistantPrices: AssistantPrices;
   /** Brings the Leaders of Users who asked for it along after HQ updates (ADR-0042). */
   readonly follow: LeaderFollow;
   /** The connections the phone apps hold for their pushes (ADR-0046). */
@@ -200,6 +213,17 @@ export class HubServer {
       changed: (userId) => this.knowledgeChanged(userId),
     });
     this.files = new AssistantFiles(options.assistantFilesDir ?? null, options.store);
+    const assistantConfig = options.config.assistant ?? null;
+    const deepseekFetch = options.deepseekFetch ? { fetch: options.deepseekFetch } : {};
+    this.assistantKeys = new AssistantKeys(options.assistantKeysDir ?? null);
+    this.assistantPrices = new AssistantPrices({
+      store: options.store, logger: this.logger.child({ component: 'assistant' }),
+      enabled: !options.assistantClient && assistantConfig !== null && deepseekRoot(assistantConfig.baseUrl) !== null, ...deepseekFetch,
+    });
+    this.assistantAccounts = new AssistantAccounts({
+      store: options.store, keys: this.assistantKeys, config: assistantConfig, prices: this.assistantPrices,
+      logger: this.logger.child({ component: 'assistant' }), ...deepseekFetch,
+    });
     this.assistant = new AssistantHost({
       store: options.store, registry: this.registry, state: this.state, logger: this.logger.child({ component: 'assistant' }),
       config: options.config.assistant ?? null,
@@ -208,8 +232,10 @@ export class HubServer {
       // The changes it makes at once run as a confirmed card's do (ADR-0039).
       direct: () => this.cardDeps(),
       files: this.files,
+      accounts: this.assistantAccounts,
       build: options.build ?? null,
       ...(options.assistantClient ? { client: options.assistantClient } : {}),
+      ...deepseekFetch,
     });
     this.cardWatcher = new CardWatcher(this.cardDeps());
     this.feed.subscribe((frame, owner) => this.cardWatcher.onFeed(frame, owner));
@@ -242,6 +268,18 @@ export class HubServer {
     sweep();
     this.filesSweep = setInterval(sweep, 6 * 60 * 60_000);
     this.filesSweep.unref();
+    // Once, the key HQ's Secretaries shared becomes its only User's own (ADR-0049).
+    const shared = this.options.config.assistant?.keyPath;
+    if (shared) {
+      try {
+        const move = this.assistantKeys.moveShared(shared, this.options.store.listUsers());
+        if (move) this.logger.info(move.moved ? 'the shared Secretary key is now its only User\'s own' : 'each account adds its own Secretary key; the shared one is no longer read', { user: move.moved, path: shared });
+      } catch (error) {
+        this.logger.warn('the shared Secretary key could not be moved', { error: describeError(error) });
+      }
+    }
+    this.assistantPrices.start();
+    this.assistantAccounts.start();
     // And answers what Users sent just before a restart, as the stopped turn would have.
     this.assistant.resume();
     this.knowledge.start();
@@ -261,6 +299,8 @@ export class HubServer {
     this.cardWatcher.stop();
     if (this.filesSweep) clearInterval(this.filesSweep);
     this.assistant.close();
+    this.assistantPrices.stop();
+    this.assistantAccounts.stop();
     this.knowledge.stop();
     this.metrics.stop();
     this.follow.stop();
@@ -379,6 +419,7 @@ export class HubServer {
       call: (accountId, call) => this.call(accountId, call),
       watchCards: () => this.cardWatcher.poke(),
       assistantFiles: this.files,
+      assistantAccounts: this.assistantAccounts,
     };
     return this.apiContext;
   }

@@ -56,9 +56,13 @@ export interface ModelReply {
   model?: string;
 }
 
-export type ModelErrorKind = 'http' | 'stream' | 'aborted' | 'network' | 'timeout';
+/** `key` is a request never sent, because there was no key to send it with. */
+export type ModelErrorKind = 'http' | 'stream' | 'aborted' | 'network' | 'timeout' | 'key';
 
 export class ModelError extends Error {
+  /** What a reply cut short had already used, as far as the stream said before it ended. */
+  usage?: Usage;
+
   constructor(
     readonly kind: ModelErrorKind,
     message: string,
@@ -76,7 +80,10 @@ export interface ModelClient {
 export interface DeepSeekOptions {
   /** Without the `/v1/messages` path, e.g. `https://api.deepseek.com/anthropic`. */
   baseUrl: string;
-  /** Read for every request, so a key changed on disk takes effect without a restart. */
+  /**
+   * Read for every request, so a key changed on disk takes effect without a restart. One
+   * that throws, as when there is none, fails the request as `key` before anything is sent.
+   */
   key: () => string;
   fetch?: typeof fetch;
   /** A stream silent this long, keep-alives included, is given up. Default 120 s. */
@@ -103,6 +110,13 @@ export function deepseekClient(options: DeepSeekOptions): ModelClient {
         if (idle) clearTimeout(idle);
         idle = setTimeout(() => { timedOut = true; controller.abort(); }, idleMs);
       };
+      let key: string;
+      try {
+        key = options.key();
+      } catch (error) {
+        outer?.removeEventListener('abort', onAbort);
+        throw new ModelError('key', error instanceof Error ? error.message : String(error));
+      }
       try {
         touch();
         let response: Response;
@@ -111,7 +125,7 @@ export function deepseekClient(options: DeepSeekOptions): ModelClient {
             method: 'POST',
             headers: {
               'content-type': 'application/json',
-              'x-api-key': options.key(),
+              'x-api-key': key,
               'anthropic-version': '2023-06-01',
             },
             body: JSON.stringify({
@@ -141,10 +155,19 @@ export function deepseekClient(options: DeepSeekOptions): ModelClient {
           }
           parser.push(decoder.decode());
         } catch (error) {
-          if (error instanceof ModelError) throw error;
-          throw failure(error, outer, timedOut);
+          const failed = error instanceof ModelError ? error : failure(error, outer, timedOut);
+          // The tokens a reply cut short had used are spent all the same, so they are counted.
+          const spent = parser.spent();
+          if (spent) failed.usage = spent;
+          throw failed;
         }
-        return parser.finish();
+        try {
+          return parser.finish();
+        } catch (error) {
+          const spent = parser.spent();
+          if (error instanceof ModelError && spent) error.usage = spent;
+          throw error;
+        }
       } finally {
         if (idle) clearTimeout(idle);
         outer?.removeEventListener('abort', onAbort);
@@ -198,6 +221,11 @@ export class ReplyParser {
       this.buffer = this.buffer.slice(match.index + match[0].length);
       this.frame(frame);
     }
+  }
+
+  /** What the stream has said it used so far; null before it said anything. */
+  spent(): Usage | null {
+    return this.started && Object.keys(this.usage).length ? { ...this.usage } : null;
   }
 
   finish(): ModelReply {

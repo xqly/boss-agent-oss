@@ -90,6 +90,8 @@ describe('the service log', () => {
         stack: 'x'.repeat(SERVICE_LOG_FIELD_CHARS * 3),
         header: `Bearer bau_${'A'.repeat(43)}`,
         nested: { token: `bal_${'b'.repeat(43)}` },
+        // An account's Secretary key, which the Admin who reads this log must not see (ADR-0049).
+        model: `DeepSeek said: key sk-${'c'.repeat(32)} is invalid`,
         error: new Error('boom'),
         circular,
         skipped: undefined,
@@ -97,11 +99,12 @@ describe('the service log', () => {
       },
     });
     const raw = readFileSync(join(directory, 'hub.info.log'), 'utf8');
-    assert.ok(!raw.includes('A'.repeat(20)) && !raw.includes('b'.repeat(20)), 'a token reached the file');
+    assert.ok(!raw.includes('A'.repeat(20)) && !raw.includes('b'.repeat(20)) && !raw.includes('c'.repeat(20)), 'a token reached the file');
     const [entry] = read(directory).entries;
     assert.equal((entry!.fields.stack as string).length, SERVICE_LOG_FIELD_CHARS + 1);
     assert.equal(entry!.fields.header, 'Bearer bau_[redacted]');
     assert.deepEqual(entry!.fields.nested, { token: 'bal_[redacted]' });
+    assert.equal(entry!.fields.model, 'DeepSeek said: key sk-[redacted] is invalid');
     assert.match(entry!.fields.error as string, /^Error: boom/);
     assert.equal(entry!.fields.circular, '[object Object]');
     assert.equal(entry!.fields.count, 3);

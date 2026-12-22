@@ -311,7 +311,8 @@ _Avoid_: client (every program on the Client API is one), wrapper, mobile site
 
 **Secretary**:
 A model the Boss talks to in their own words about the fleet, run by HQ for
-each User on DeepSeek. It runs HQ for them: it reads whatever that User's account
+each User on DeepSeek, on that account's own key
+([ADR-0049](./docs/adr/0049-each-account-runs-its-secretary-on-its-own-key.md)). It runs HQ for them: it reads whatever that User's account
 reaches on HQ, and what the page does in one tap it does at once when the Boss asks,
 keeping a Record; it never hands HQ's work to an Intern. Work inside a Project goes to
 Interns on Proposals, and what the page asks the Boss to confirm stays a Proposal; only

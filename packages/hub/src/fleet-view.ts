@@ -46,8 +46,32 @@ export interface FleetViewDeps {
 export class UserFleetView implements FleetReader {
   private readonly get: ApiGet;
 
-  constructor(private readonly deps: FleetViewDeps, private readonly userId: string) {
+  /** `zone` is the Operator's, as their page last said, which their days and months of usage fall in. */
+  constructor(private readonly deps: FleetViewDeps, private readonly userId: string, private readonly zone = 'UTC') {
     this.get = (path) => deps.get ? deps.get(userId, path) : Promise.reject(new ToolError('this HQ cannot read that'));
+  }
+
+  /** The Secretary itself (ADR-0049): its model and those it may run on, its key's balance, and what it used and cost. */
+  async secretary(): Promise<Json> {
+    const answer = await this.read(`/api/v1/settings/assistant?tz=${encodeURIComponent(this.zone)}`);
+    if (answer.enabled !== true) return 'HQ runs no Secretary';
+    const model = (answer.model ?? {}) as { current?: string; default?: string; picked?: string | null; options?: Array<{ id?: string }> };
+    const usage = (answer.usage ?? {}) as Record<string, { turns?: number; hit?: number; miss?: number; output?: number; costs?: Array<{ currency?: string; amount?: number; unpriced?: number }> } | number | null>;
+    const period = (name: string): Json => {
+      const total = usage[name];
+      if (!total || typeof total !== 'object') return null;
+      return {
+        turns: total.turns ?? 0, input_tokens: (total.hit ?? 0) + (total.miss ?? 0), cached_input_tokens: total.hit ?? 0, output_tokens: total.output ?? 0,
+        cost: (total.costs ?? []).map((cost) => ({ currency: cost.currency ?? null, amount: Math.round((cost.amount ?? 0) * 10_000) / 10_000, requests_without_a_price: cost.unpriced ?? 0 })),
+      };
+    };
+    return {
+      has_key: answer.key === true,
+      model: model.current ?? null, hq_default_model: model.default ?? null, models_you_may_run_on: (model.options ?? []).map((option) => option.id ?? null),
+      balance: (answer.balance ?? null) as Json,
+      today: period('today'), this_month: period('month'), all: period('all'),
+      prices_read_at: typeof usage.prices_at === 'number' ? new Date(usage.prices_at).toISOString() : null,
+    };
   }
 
   /** A GET's answer, or its refusal as the model reads one. */
@@ -517,6 +541,7 @@ export class UserFleetView implements FleetReader {
         })) as unknown as Json;
       }
       case 'notifications': return trimmed(await this.read('/api/v1/notifications'));
+      case 'secretary': return this.secretary();
       case 'hq': {
         // HQ's own version and update first, so a long list of Leaders after it never pushes them out of what is read.
         const status = await this.read('/api/v1/status');

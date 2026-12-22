@@ -95,7 +95,7 @@ export class ToolError extends Error {
 /** What `read_leader` reads of one Node. */
 export type LeaderAspect = 'status' | 'logs' | 'metrics' | 'terminals' | 'folders' | 'agents' | 'skills' | 'updates';
 /** What `read_account` reads of the Operator's own account. */
-export type AccountAspect = 'channels' | 'notifications' | 'hq' | 'activity';
+export type AccountAspect = 'channels' | 'notifications' | 'hq' | 'activity' | 'secretary';
 /** What `read_task` adds to a task's history. */
 export type TaskAspect = 'settings' | 'pull_requests' | 'background' | 'side_chats';
 
@@ -199,7 +199,7 @@ export interface CardSink {
 }
 
 /** What `read_hq` reads of HQ itself: the Admin's view. */
-export type HqAspect = 'status' | 'metrics' | 'logs' | 'update';
+export type HqAspect = 'status' | 'metrics' | 'logs' | 'update' | 'secretary';
 
 /** The Admin's Secretary reads accounts and HQ, and nothing inside any account (ADR-0037). */
 export interface AdminReader {

@@ -333,7 +333,7 @@
         <!-- The User's own Todos, which belong to no Node or Project (ADR-0026). Its rows are drawn by todos.js. -->
         <section id="assistant" class="view assistant" aria-labelledby="assistant-title" hidden>
           <h2 id="assistant-title" class="visually-hidden" tabindex="-1" data-i18n="web.assistant.title">Secretary</h2>
-          <p id="assistant-unavailable" class="empty" data-i18n="web.assistant.unavailable" hidden>The Secretary is not set up on this Hub.</p>
+          <div id="assistant-unavailable" class="empty assistant-unavailable" hidden><span class="assistant-unavailable-text"></span> <button type="button" class="ghost assistant-open-settings" data-i18n="web.settings.title" hidden>Settings</button></div>
           <!-- The conversation scrolls by itself between the head and the box, as a task's does (ADR-0041). -->
           <div class="thread-wrap">
             <div id="assistant-thread" class="thread assistant-thread">
@@ -415,6 +415,13 @@
             <div class="setting app-setting" hidden><span class="app-setting-name" data-i18n="web.settings.app">App</span> <span class="app-setting-value"><span class="app-setting-version version"></span> <button type="button" class="ghost app-setting-update" hidden data-i18n="web.appUpdate.update">Update app</button> <a class="app-setting-download" href="/api/v1/android/app.apk" download hidden data-i18n="web.settings.download">Download</a></span></div>
           </div>
           <p class="result app-setting-result" role="status"></p>
+          <!-- The account's own Secretary (ADR-0049): its model, key, balance and usage, drawn by secretary-settings.js. -->
+          <section id="secretary-settings" class="secretary-settings" aria-labelledby="secretary-settings-title" hidden>
+            <h3 id="secretary-settings-title" data-i18n="web.assistant.title">Secretary</h3>
+            <div class="settings secretary-rows"></div>
+            <p class="result secretary-result" role="status"></p>
+            <div class="secretary-usage"></div>
+          </section>
         </section>
 
         <!-- How to use the chat app once a channel is connected. Its words are catalog keys, set out by renderHelp. -->
@@ -623,13 +630,19 @@
             <div class="setting app-setting" hidden><span class="app-setting-name" data-i18n="web.settings.app">App</span> <span class="app-setting-value"><span class="app-setting-version version"></span> <button type="button" class="ghost app-setting-update" hidden data-i18n="web.appUpdate.update">Update app</button> <a class="app-setting-download" href="/api/v1/android/app.apk" download hidden data-i18n="web.settings.download">Download</a></span></div>
           </div>
           <p class="result app-setting-result" role="status"></p>
+          <section id="admin-secretary-settings" class="secretary-settings" aria-labelledby="admin-secretary-settings-title" hidden>
+            <h3 id="admin-secretary-settings-title" data-i18n="web.assistant.title">Secretary</h3>
+            <div class="settings secretary-rows"></div>
+            <p class="result secretary-result" role="status"></p>
+            <div class="secretary-usage"></div>
+          </section>
         </section>
         <section id="admin-assistant" class="view assistant" aria-labelledby="admin-assistant-title" hidden>
           <div class="view-head">
             <button id="admin-assistant-back" type="button" class="ghost icon-button view-back"><span class="icon" data-icon="chevron-left"></span><span class="visually-hidden" data-i18n="web.status.backAccounts">Back to accounts</span></button>
             <h2 id="admin-assistant-title" data-i18n="web.assistant.title">Secretary</h2>
           </div>
-          <p id="admin-assistant-unavailable" class="empty" data-i18n="web.assistant.unavailable" hidden>The Secretary is not set up on this Hub.</p>
+          <div id="admin-assistant-unavailable" class="empty assistant-unavailable" hidden><span class="assistant-unavailable-text"></span> <button type="button" class="ghost assistant-open-settings" data-i18n="web.settings.title" hidden>Settings</button></div>
           <div class="thread-wrap">
             <div id="admin-assistant-thread" class="thread assistant-thread">
               <button id="admin-assistant-more" type="button" class="ghost assistant-more" data-i18n="web.assistant.earlier" hidden>Earlier</button>

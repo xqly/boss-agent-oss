@@ -214,11 +214,7 @@ It can also manage HQ for you, as far as your account reaches: ask it to add a f
 
 In that Feishu chat, typing goes to the Secretary, and tasks start only from its Proposals: Start, or `/confirm <proposal>`. `/new`, `/continue` and `/settings` are off there; the cards awaiting your call, `/stop` and `/kill` work as before.
 
-It runs on DeepSeek's API, on a key HQ's owner puts on HQ's machine:
-
-```bash
-(umask 077 && printf '%s\n' '<key>' > ~/.boss/deepseek.key)
-```
+It runs on DeepSeek's API, on a key of your own: paste it in **Settings**, group **Secretary**, where you also pick its model and see the key's balance and what your Secretary used and cost today, this month and in all ([ADR-0049](./adr/0049-each-account-runs-its-secretary-on-its-own-key.md)). Every account adds its own, the Admin's too, and nobody spends another's.
 
 [SETUP.md](../SETUP.md#6-configure-the-secretary) §6 has the rest, including what is sent to DeepSeek. In **Project management**, **Initialize** has a Project's own intern write its profile, reading only, for the Secretary to route by ([ADR-0033](./adr/0033-a-projects-knowledge-is-written-by-its-own-agent.md)).
 

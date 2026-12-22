@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { describeError } from '@boss/protocol';
 import type { BuildInfo, Logger } from '@boss/protocol';
@@ -15,6 +14,7 @@ import { actionLabel, checkActions, checkAnswer, unattended } from './assistant-
 import { doActions } from './assistant-direct.js';
 import type { DirectDeps } from './assistant-direct.js';
 import { AdminHqView } from './fleet-admin.js';
+import type { AssistantAccounts } from './assistant-account.js';
 import type { AssistantFiles } from './assistant-files.js';
 import { isSecretPath } from './secret-paths.js';
 import type { CardAction } from './assistant-proposals.js';
@@ -43,8 +43,12 @@ import type { AssistantCardRow, AssistantEntryRow, HubStore } from './store.js';
  */
 
 export interface AssistantConfig {
-  /** A file holding the DeepSeek API key, mode 0600. */
+  /**
+   * The file HQ's one shared key was kept in before each account had its own (ADR-0049):
+   * read once, when HQ first starts with keys of their own, to move it to its only User.
+   */
   keyPath: string;
+  /** The model an account's Secretary runs on until it picks another. */
   model: string;
   baseUrl: string;
 }
@@ -91,8 +95,12 @@ export interface AssistantHostDeps {
   direct?: () => DirectDeps;
   /** The build this HQ runs, stored with each turn so its log names the persona and tools it had. */
   build?: BuildInfo | null;
-  /** Test seam: the model. Defaults to DeepSeek at `config.baseUrl`. */
+  /** Each account's own key, model and usage (ADR-0049); without it, no account has a key. */
+  accounts?: AssistantAccounts;
+  /** Test seam: one model for every account, which then needs no key. Defaults to DeepSeek at `config.baseUrl`, on each account's own key. */
   client?: ModelClient;
+  /** Test seam: what the DeepSeek client sends its requests through. */
+  fetch?: typeof fetch;
 }
 
 interface Running {
@@ -113,6 +121,8 @@ interface Running {
   asked: number;
   sent: SentTrace | null;
   tokens: { input: number; cached: number; output: number };
+  /** The model the turn now running is on, picked when it began. */
+  model: string;
 }
 
 /** What one request carried: how many turns, from which, as how many messages and characters of JSON. */
@@ -178,31 +188,42 @@ export class AssistantHost {
   private readonly running = new Map<string, Running>();
   private readonly listeners = new Map<string, Set<(update: HostUpdate) => void>>();
   private readonly timeZones = new Map<string, string>();
-  private readonly client: ModelClient | null;
+  /** Each account's DeepSeek client, which reads that account's key for every request. */
+  private readonly clients = new Map<string, ModelClient>();
   private closed = false;
 
-  constructor(private readonly deps: AssistantHostDeps) {
-    const { config } = deps;
-    this.client = deps.client ?? (config ? deepseekClient({ baseUrl: config.baseUrl, key: () => this.key() }) : null);
-  }
+  constructor(private readonly deps: AssistantHostDeps) {}
 
-  /** Whether the Hub is set up to run the Assistant at all: a model and a key it can read. */
-  available(): boolean {
-    if (!this.deps.config || !this.client) return false;
+  /** Whether an account's Secretary can run: HQ runs Secretaries, and the account has its key (ADR-0049). */
+  available(userId: string): boolean {
+    if (!this.deps.config) return false;
     if (this.deps.client) return true;
-    try {
-      return this.key().length > 0;
-    } catch {
-      return false;
+    return this.deps.accounts?.has(userId) ?? false;
+  }
+
+  /** The account's own DeepSeek client; a key gone since a turn began fails its next request as `key`. */
+  private clientFor(userId: string): ModelClient {
+    if (this.deps.client) return this.deps.client;
+    let client = this.clients.get(userId);
+    if (!client) {
+      client = deepseekClient({
+        baseUrl: this.deps.config!.baseUrl,
+        key: () => {
+          const key = this.deps.accounts?.key(userId);
+          if (!key) throw new Error('this account has no Secretary key');
+          return key;
+        },
+        ...(this.deps.fetch ? { fetch: this.deps.fetch } : {}),
+      });
+      this.clients.set(userId, client);
     }
+    return client;
   }
 
-  private key(): string {
-    return readFileSync(this.deps.config!.keyPath, 'utf8').trim();
-  }
-
-  get model(): string | null {
-    return this.deps.config?.model ?? null;
+  /** The model an account's next turn runs on: the one it picked, while its key may use it, or HQ's default. */
+  modelFor(userId: string): string | null {
+    if (!this.deps.config) return null;
+    return this.deps.accounts?.modelFor(userId) ?? this.deps.config.model;
   }
 
   /** What a page shows: the newest entries (or those before `before`), cards, and the turn running now. */
@@ -214,8 +235,10 @@ export class AssistantHost {
       .map((card) => cardForPage(card, card.todo_id ? this.deps.store.todo(userId, card.todo_id)?.title ?? null : null));
     const run = this.running.get(userId);
     return {
-      available: this.available(),
-      model: this.model,
+      available: this.available(userId),
+      // What the page asks for when it cannot run: nothing when HQ runs no Secretaries, a key when only that is missing.
+      setup: !this.deps.config ? 'off' : this.available(userId) ? null : 'key',
+      model: this.modelFor(userId),
       entries,
       more: rows.length === PAGE_ENTRIES && (rows[0]?.seq ?? 1) > 1,
       cards,
@@ -229,13 +252,14 @@ export class AssistantHost {
    * answered by the turn running now's successor, or by a new turn if none runs.
    */
   say(userId: string, input: { text: string; surface: 'page' | 'channel'; submission: string | null; timeZone?: string | null; todoId?: string | null; files?: string[] }): { seq: number; created: boolean } {
-    if (!this.available()) throw new AssistantUnavailableError();
+    if (!this.available(userId)) throw new AssistantUnavailableError();
     if (input.timeZone) this.timeZones.set(userId, input.timeZone);
     // A message names the files sent with it (ADR-0038); one that is not this User's, or is gone, is left out.
     const files = (input.files ?? []).map((id) => this.deps.store.assistantFile(userId, id)).filter((row) => row !== null)
       .map((row) => ({ id: row.id, name: row.name, size: row.size, mime: row.mime, image: row.image === 1 }));
     const { entry, created } = this.deps.store.addAssistantEntry(userId, {
-      kind: 'operator', turn: null, body: { text: input.text, ...(input.todoId ? { todo_id: input.todoId } : {}), ...(files.length ? { files } : {}) }, surface: input.surface, submission: input.submission,
+      // A secret pasted into a message is masked before it is kept or sent (ADR-0049), as what the Secretary reads is.
+      kind: 'operator', turn: null, body: { text: redact(input.text), ...(input.todoId ? { todo_id: input.todoId } : {}), ...(files.length ? { files } : {}) }, surface: input.surface, submission: input.submission,
     });
     if (created) {
       this.changed(userId);
@@ -263,7 +287,7 @@ export class AssistantHost {
       const card = this.deps.store.assistantCardByNumber(userId, event.card);
       if (card) this.emit(userId, { type: 'card', card: this.summary(userId, card), created: false }, []);
     }
-    if (wake && this.available()) this.schedule(userId);
+    if (wake && this.available(userId)) this.schedule(userId);
   }
 
   /** A card changed outside a turn, as a drafted answer closed by an answer given elsewhere: pages and upstreams redraw it. */
@@ -371,8 +395,10 @@ export class AssistantHost {
    * stopped would have. Older messages wait for the User's next one.
    */
   resume(now = Date.now()): void {
-    if (!this.available()) return;
-    for (const userId of this.deps.store.usersWithUnansweredAssistantMessages(now - RESUME_WINDOW_MS)) this.schedule(userId);
+    if (!this.deps.config) return;
+    for (const userId of this.deps.store.usersWithUnansweredAssistantMessages(now - RESUME_WINDOW_MS)) {
+      if (this.available(userId)) this.schedule(userId);
+    }
   }
 
   private schedule(userId: string): void {
@@ -406,32 +432,34 @@ export class AssistantHost {
   }
 
   private async run(userId: string): Promise<void> {
-    if (this.running.has(userId) || this.closed || !this.client) return;
+    if (this.running.has(userId) || this.closed || !this.available(userId)) return;
     const controller = new AbortController();
+    const client = this.clientFor(userId);
     const run: Running = {
       turn: newTurnId(), since: Date.now(), controller, draft: '', tool: null, surfaces: [], reply: null, lastWords: false,
-      began: Date.now(), round: 0, asked: 0, sent: null, tokens: { input: 0, cached: 0, output: 0 },
+      began: Date.now(), round: 0, asked: 0, sent: null, tokens: { input: 0, cached: 0, output: 0 }, model: this.modelFor(userId)!,
     };
     this.running.set(userId, run);
     // A Secretary has its account's powers: a User's fleet, or the Admin's accounts and HQ (ADR-0037).
     const role = this.roleOf(userId);
     const ports: AssistantPorts = role === 'admin'
-      ? { role, admin: new AdminHqView(this.deps, userId), cards: this.cards(userId, () => run.surfaces) }
-      : { role, fleet: new UserFleetView(this.deps, userId), cards: this.cards(userId, () => run.surfaces) };
+      ? { role, admin: new AdminHqView(this.deps, userId, this.timeZones.get(userId) ?? 'UTC'), cards: this.cards(userId, () => run.surfaces) }
+      : { role, fleet: new UserFleetView(this.deps, userId, this.timeZones.get(userId) ?? 'UTC'), cards: this.cards(userId, () => run.surfaces) };
     try {
       while (!controller.signal.aborted && !this.closed && this.deps.store.hasUnansweredAssistantMessage(userId)) {
         const claimed = this.deps.store.claimAssistantEntries(userId, run.turn);
         run.surfaces = this.deps.store.assistantTurnSurfaces(userId, run.turn);
         run.reply = null;
         run.lastWords = false;
-        Object.assign(run, { began: Date.now(), round: 0, asked: 0, sent: null, tokens: { input: 0, cached: 0, output: 0 } });
-        const trace: TurnTrace = { model: this.deps.config!.model, build: this.deps.build ?? null };
+        // A model picked meanwhile is the next turn's (ADR-0049).
+        Object.assign(run, { began: Date.now(), round: 0, asked: 0, sent: null, tokens: { input: 0, cached: 0, output: 0 }, model: this.modelFor(userId)! });
+        const trace: TurnTrace = { model: run.model, build: this.deps.build ?? null };
         this.deps.store.addAssistantEntry(userId, { kind: 'context', turn: run.turn, body: { text: this.context(userId), trace } });
         this.deps.logger.debug('an Assistant turn started', { user: userId, turn: run.turn, claimed, surfaces: run.surfaces });
         this.changed(userId);
         const result = await runTurn({
-          client: this.client,
-          model: this.deps.config!.model,
+          client,
+          model: run.model,
           maxTokens: MAX_TOKENS,
           system: role === 'admin' ? ADMIN_PERSONA : PERSONA,
           tools: toolsFor(role),
@@ -462,6 +490,7 @@ export class AssistantHost {
                 ...(entry.id ? { id: entry.id } : {}), ...(entry.model ? { model: entry.model } : {}),
               };
               this.deps.store.addAssistantEntry(userId, { kind: 'model', turn: run.turn, body: { content: entry.content, trace } });
+              this.deps.accounts?.record(userId, run.turn, run.model, entry.usage);
               run.tokens.input += (entry.usage.input_tokens ?? 0) + (entry.usage.cache_creation_input_tokens ?? 0);
               run.tokens.cached += entry.usage.cache_read_input_tokens ?? 0;
               run.tokens.output += entry.usage.output_tokens ?? 0;
@@ -501,6 +530,8 @@ export class AssistantHost {
       }
     } catch (error) {
       if (this.closed) return;
+      // A reply cut short had used tokens all the same.
+      if (error instanceof ModelError && error.usage) this.deps.accounts?.record(userId, run.turn, run.model, error.usage);
       const stopped = controller.signal.aborted || (error instanceof ModelError && error.kind === 'aborted');
       if (run.draft.trim()) {
         const content: ContentBlock[] = [{ type: 'text', text: run.draft }];
@@ -583,7 +614,8 @@ function newTurnId(): string {
 function failure(error: unknown, run: Pick<Running, 'round' | 'asked'>): AssistantEvent {
   const round = run.round > 0 ? { round: run.round } : {};
   if (error instanceof ModelError) {
-    const key = error.kind === 'http' && (error.status === 401 || error.status === 403) ? 'web.assistant.failedKey'
+    const key = error.kind === 'key' ? 'web.assistant.failedNoKey'
+      : error.kind === 'http' && (error.status === 401 || error.status === 403) ? 'web.assistant.failedKey'
       : error.kind === 'http' && error.status === 402 ? 'web.assistant.failedBalance'
         : error.kind === 'http' && error.status === 429 ? 'web.assistant.failedBusy'
           : error.kind === 'timeout' || error.kind === 'network' ? 'web.assistant.failedReach'
