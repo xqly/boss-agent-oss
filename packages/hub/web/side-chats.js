@@ -392,7 +392,7 @@ export function createSideChats({
 
     find('tabs').replaceChildren(...list.map((session) => tab(session, session.session_id === view.selected)),
       ...(view.selected && !list.some((session) => session.session_id === view.selected) ? [el('span', { class: 'side-tab selected' }, el('span', { class: 'side-dot state-working', 'aria-hidden': 'true' }), el('span', { class: 'side-tab-label' }, t('web.side.new')))] : []),
-      can ? el('button', { type: 'button', class: `side-tab side-new${view.selected === null ? ' selected' : ''}`, 'aria-pressed': String(view.selected === null), on: { click: () => select(null) } }, t('web.side.new')) : null);
+      ...(can ? [el('button', { type: 'button', class: `side-tab side-new${view.selected === null ? ' selected' : ''}`, 'aria-pressed': String(view.selected === null), on: { click: () => select(null) } }, t('web.side.new'))] : []));
 
     const session = view.selected ? list.find((entry) => entry.session_id === view.selected) ?? chatOf(task.node, view.selected).session : null;
     const chat = view.selected ? chatOf(task.node, view.selected) : null;

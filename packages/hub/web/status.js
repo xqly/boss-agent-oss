@@ -210,7 +210,7 @@ export function createStatusView(root, actions) {
             'data-status-control': 'refresh', on: { click: () => { if (!state.loading && !state.historyLoading) actions.refresh(); } },
           }, t('web.history.refresh')),
         ),
-        info ? el('p', { class: 'aside' }, t('web.status.lastUpdated', { time: date(info.now) })) : null,
+        ...(info ? [el('p', { class: 'aside' }, t('web.status.lastUpdated', { time: date(info.now) }))] : []),
         el('p', { class: `result ${state.error ? 'error' : 'info'}`, role: 'status' },
           state.error ? t('web.status.refreshFailed') : state.loading ? t('web.status.loading') : ''),
       );

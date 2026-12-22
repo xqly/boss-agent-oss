@@ -114,6 +114,43 @@ const threadScroll = {
   },
 };
 
+// append(), replaceChildren() and their kin write null, undefined and false as text: a
+// Secretary card that added steps to a Todo once showed the word "null" where its notes box
+// is left out. Each page script's el() skips those children; a native call has to leave
+// them out itself, with a spread of [] or an if.
+
+const INSERTS = new Set(['append', 'prepend', 'replaceChildren', 'before', 'after', 'replaceWith']);
+
+/** Whether an argument can be null, undefined or false, as its source says. */
+function mayBeEmpty(node) {
+  if (node.type === 'Literal') return node.value === null || node.value === false;
+  if (node.type === 'Identifier') return node.name === 'undefined';
+  if (node.type === 'ConditionalExpression') return mayBeEmpty(node.consequent) || mayBeEmpty(node.alternate);
+  if (node.type === 'LogicalExpression') return node.operator === '&&' || mayBeEmpty(node.right);
+  return false;
+}
+
+const noNullAppend = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Hand append() and its kin nodes and strings only: they write null and false as text' },
+    messages: {
+      empty: '{{method}}() writes null, undefined and false as text, such as "null" on the page: leave the argument out with ...(test ? [node] : []) or an if, or build the parent with el().',
+    },
+  },
+  create(context) {
+    return {
+      CallExpression(node) {
+        const callee = node.callee;
+        if (callee.type !== 'MemberExpression' || callee.computed || !INSERTS.has(callee.property.name)) return;
+        for (const argument of node.arguments) {
+          if (argument.type !== 'SpreadElement' && mayBeEmpty(argument)) context.report({ node: argument, messageId: 'empty', data: { method: callee.property.name } });
+        }
+      },
+    };
+  },
+};
+
 /** The page's HTML read as text: an empty program, so a rule can look at the source itself. */
 const html = {
   meta: { name: 'boss-page-html' },
@@ -129,4 +166,8 @@ const html = {
   },
 };
 
-export default { meta: { name: 'boss' }, rules: { 'box-keys': boxKeys, 'box-kind': boxKind, 'thread-scroll': threadScroll }, parsers: { html } };
+export default {
+  meta: { name: 'boss' },
+  rules: { 'box-keys': boxKeys, 'box-kind': boxKind, 'thread-scroll': threadScroll, 'no-null-append': noNullAppend },
+  parsers: { html },
+};
