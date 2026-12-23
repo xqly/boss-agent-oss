@@ -54,7 +54,7 @@ import { inspectExecution } from './recovery.js';
 import { createNativeHistoryReader } from './native-history.js';
 import { createNativePullRequestReader } from './native-pull-requests.js';
 import { createPullRequestLookup } from './pull-request-state.js';
-import { activateRuntimeRelease, pendingRuntimeRelease, pinnedRelease, runtimeGenerationEntry } from './runtime-release.js';
+import { activateRuntimeRelease, pendingRuntimeRelease, pinnedRelease, pruneRuntimeReleases, runtimeGenerationEntry } from './runtime-release.js';
 import { realpathSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -196,6 +196,7 @@ export async function runRuntimeGenerationV1(options: StartOptions, context: Gen
     await daemon.start();
     // The build the handed-over agents ran on, before this generation records its own.
     const predecessor = context.incoming ? parseBuild(log.execution.get('runtime_build')) : null;
+    const ranBefore = log.execution.get('runtime_release');
     log.execution.set('runtime_pinned', String(pinned));
     // `boss desk stage` waits for the release it staged to appear here.
     log.execution.set('runtime_release', running ?? '');
@@ -226,6 +227,13 @@ export async function runRuntimeGenerationV1(options: StartOptions, context: Gen
     };
     persistActivation();
     server.activate();
+    // Never at a live switch: the agents handed over still call the hook of the release that started them.
+    if (running && !transferred) {
+      void pruneRuntimeReleases(config, running, ranBefore).then(
+        (deleted) => { if (deleted.length) logger.info('deleted old Desk releases', { releases: deleted }); },
+        (error) => logger.warn('could not delete old Desk releases', { error: describeError(error) }),
+      );
+    }
     await server.replayCommands().catch((error) => {
       if (!transferred) throw error;
       logger.error('Could not replay pending Runtime commands after handoff', { error: describeError(error) });

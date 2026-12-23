@@ -2434,6 +2434,7 @@ tests.
 | `logs/` | The services' own logs, a mode-`0700` directory of mode-`0600` files: `node`, `runtime` and `hub`, each with `.info.log` and `.debug.log` and one rotated `.1` generation, at most 1 MiB per file. Read them with `boss service-logs` ([Service logs](#service-logs)). A Leader keeps the directory in its `home`; an HQ keeps it beside its `databasePath`. |
 | `terminal-<socket-hash>/` | The terminal host's private directory, mode `0700`, beside `daemon.sock`: its tmux socket and config, the persistent Claude terminals' records, and `terminfo/`, where the Leader compiles the `xterm-boss` terminal type that Terminals are drawn with. See [Optional persistent Claude terminals](#optional-persistent-claude-terminals-linux) and [Terminals on HQ's page](#terminals-on-hqs-page-linux). |
 | `android/` | On HQ, beside its `databasePath`: the release of the Android app HQ offers its phones, `boss-0.<n>.apk`, and `android.json`, which describes it; a mode-`0700` directory of mode-`0600` files, holding only the current release ([ADR-0048](./docs/adr/0048-the-android-app-updates-itself-from-hq.md)). |
+| `runtime-<socket-hash>/` | The Desk's releases, a mode-`0700` directory beside `daemon.sock`: `releases/`, `current` and `pending.json`. The Desk deletes old releases itself. See [Independent Desk and restart recovery](#independent-desk-and-restart-recovery). |
 | `updates/` | Update jobs, a mode-`0700` directory of mode-`0600` files. A Leader keeps its latest remote update in `updates/<config-hash>/` under its home; an HQ keeps its own in `updates/hub/` beside its `databasePath`. See [Update HQ from its page](#update-hq-from-its-page). |
 | `daemon.log`, `hub.log` | The service manager's stderr capture on macOS. On Linux, use `journalctl --user -u boss-leader` and `journalctl --user -u boss-hq`. |
 
@@ -2704,10 +2705,10 @@ It requires a confirmed background registry and compatible handoff and database
 versions. Unsupported releases continue to wait for idle. Agents started by a Desk
 from before takeovers keep their adapter until their process ends. The **first upgrade from a Desk without this capability** also
 needs an idle window: don't force a restart to clear the pending indicator.
-Keep releases used by the process on disk. After eight distinct target modules
-have been tried in one process, further live switches wait for idle to bound
-memory use. A manual Desk restart or host reboot still stops managed agents
-and their services.
+The switch deletes no release, because the process and its agents still use theirs.
+After eight distinct target modules have been tried in one process, further live
+switches wait for idle to bound memory use. A manual Desk restart or host reboot
+still stops managed agents and their services.
 
 A Leader installed before the independent Desk has only the `boss-leader` service.
 On Linux the updater adopts the Desk for it during the same run, whether or
@@ -3328,7 +3329,16 @@ restart.
 The command waits for an idle Desk to listen again on the new release and
 exits 1 if it has not within 30 seconds. When work delays the switch it returns
 after 10 seconds, and the release stays in `pending.json`.
-Do not remove a release used by a running Desk or by one of its live adapters.
+
+Each release is a whole copy of the program, over 200 MB. When its service manager
+starts the Desk, the Desk deletes the old ones and names them in its log. It keeps
+the release it runs, one waiting in `pending.json`, and the one it ran before, to go
+back to by hand. A switch without a restart deletes nothing: the agents it takes
+over still call the hook of the release that started them, so the next start of the
+Desk cleans up. Do not remove a release by hand while a running Desk or one of its
+live adapters uses it. Hooks in an agent's own settings and the Claude wrapper outlive
+the Desk, so when the Desk writes them, as it does on installing an agent from HQ,
+their path goes through `current`.
 
 The existing `boss.db` now also journals accepted messages, FIFO queues, execution
 attempts, native delivery evidence and unacknowledged events. Critical commits

@@ -1,6 +1,7 @@
 import { OWNER_SENTINEL } from '@boss/protocol';
 import { defaultAuditLogPath, defaultSocketPath, loadConfig } from '@boss/daemon';
-import { buildHookCommand } from './hook-command.js';
+import { buildHookCommand, resolveHookEntry } from './hook-command.js';
+import { throughCurrent } from './runtime-release.js';
 import { checkCodexReadiness, codexReportsTurns, readCodexVersion, resolveCodexHooksPath } from './codex-hooks.js';
 import {
   findOwnedHooks,
@@ -172,7 +173,8 @@ function observeCodex(options: ObserveOptions, env: NodeJS.ProcessEnv): ObserveT
 
 function hookCommandFor(options: ObserveOptions, env: NodeJS.ProcessEnv, flags: string[]): string {
   const { socketPath, auditPath, owner } = hookPaths(options.configPath, env);
-  return buildHookCommand({ socketPath, auditPath, flags, owner });
+  // The Desk writes these too, when an agent is installed from HQ, and its own release does not stay.
+  return buildHookCommand({ socketPath, auditPath, flags, owner, hookPath: throughCurrent(resolveHookEntry()) });
 }
 
 /**

@@ -295,6 +295,7 @@ ClaudePtyAdapter.takeOver = function(...args) {
   assert.deepEqual(inputs.map((input) => input.prompt), ['start resident listener', 'after rollback', 'still here']);
   assert.equal(new Set(inputs.map((input) => input.pid)).size, 1, 'the same live agent received every message');
   await ping();
+  assert.ok(existsSync(join(release, 'packages/hook/dist/main.js')), 'the agent still calls the hook of the release that started it');
 });
 
 it('returns from runtime stage once an idle Runtime is back on the release, so the status read that follows finds its Daemon', { timeout: 60_000 }, async (t) => {
@@ -305,6 +306,12 @@ it('returns from runtime stage once an idle Runtime is back on the release, so t
   const env = { ...process.env, BOSS_HOME: home, CODEX_HOME: join(home, 'codex-home'), RUNTIME_FIXTURE_HOME: home };
   const config = loadConfig(configPath, env);
   const installed = stageRuntimeRelease(config);
+  // What earlier updates left behind.
+  const releases = join(runtimeDirectory(config), 'releases');
+  for (const id of ['a'.repeat(24), 'b'.repeat(24)]) {
+    mkdirSync(join(releases, id));
+    writeFileSync(join(releases, id, 'release.json'), JSON.stringify({ id }));
+  }
 
   // The service manager's part: when the Runtime exits, start whatever `current` selects.
   let child: ChildProcess | null = null, stopping = false, starts = 0, output = '';
@@ -364,6 +371,10 @@ it('returns from runtime stage once an idle Runtime is back on the release, so t
   assert.equal((await runtimeMaintenance(socket, 'renew', reservation)).build.commit, 'f'.repeat(40));
   await runtimeMaintenance(socket, 'release', reservation);
   assert.equal((await runtimeMaintenance(socket)).busy, false);
+
+  // The Desk that came back deletes what no update needs any more, once it is running.
+  const kept = [installed.id, report.runtimeRelease].sort().join();
+  await until(() => readdirSync(releases).sort().join() === kept, 'only the running release and the one before it are left');
 
   // Staging the build that is already running has nothing to wait for.
   const again = await promisify(execFile)(process.execPath, [cli, 'desk', 'stage', '--config', configPath], { env, encoding: 'utf8', timeout: 45_000 });

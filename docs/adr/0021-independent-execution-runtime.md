@@ -100,6 +100,18 @@ Session over a stopped one, so until one whole Turn has gone through the new
 code, a Turn it cannot confirm ends without stopping the agent, and an unknown
 background reads as retained.
 
+Since 2026-12-23 a Runtime its service manager has just started deletes old
+releases. Until then every update left a whole copy of the program behind. Only at
+that start is none of them in use: the agents of the process before it ended with
+it, while after a live switch an agent still calls the hook of the release that
+started it. The Runtime keeps the release it runs, one staged to follow and the one
+it ran before, for the Operator to go back to by hand.
+
+So nothing that outlives a Runtime may name its release. When a Runtime writes the
+hooks in an agent's own settings or the Claude wrapper, as it does on installing an
+agent for the Hub, their path goes through `current`, and so does the path a terminal
+opened with that wrapper keeps. Before this they named the Runtime's own release.
+
 First adoption does not wait for an idle window, although an existing PTY cannot
 be transferred to a different owner. The turns the old Node is running stop with
 it; the Runtime settles their Sessions and the retained native conversations
