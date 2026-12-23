@@ -12,8 +12,10 @@ import { NAMES, OWNER_SENTINEL } from '@boss/protocol';
 import { resolveHookEntry, shellQuote } from './hook-command.js';
 import { collectStatus } from './status.js';
 import { agentPaths, isClaudeWrapper, locateAgent } from './agent-locate.js';
+import { throughCurrent } from './runtime-release.js';
 
-const entry = fileURLToPath(new URL('./main.js', import.meta.url));
+/** The wrapper and open terminals keep this path, longer than a release does. */
+const entry = throughCurrent(fileURLToPath(new URL('./main.js', import.meta.url)));
 /** Whether a `claude` wrapper is the one `boss terminal install` writes. */
 const isOurWrapper = (text: string) => /# boss persistent Claude wrapper v1\n/.test(text);
 
@@ -164,7 +166,7 @@ export async function runTerminal(argv: string[]): Promise<number> {
   if (!nativeId && !selecting) args.push('--session-id', id);
   const row: TerminalBinding = {
     id, nativeId: nativeId ?? (!selecting ? id : null), pane: null, server: host.server(), cwd: process.cwd(), bin, args,
-    node: process.execPath, entry, config: config.configPath ?? undefined, hook: [resolveHookEntry(), `--owner=${OWNER_SENTINEL}`, '--agent=claude', '--turns', `--socket=${config.socketPath}`, `--audit=${config.auditLogPath}`],
+    node: process.execPath, entry, config: config.configPath ?? undefined, hook: [throughCurrent(resolveHookEntry()), `--owner=${OWNER_SENTINEL}`, '--agent=claude', '--turns', `--socket=${config.socketPath}`, `--audit=${config.auditLogPath}`],
     env: Object.fromEntries(Object.entries(environment).filter((entry): entry is [string, string] => entry[1] !== undefined)),
     input: { owner: 'terminal', generation: 0, pending: false, attention: false }, state: 'starting', exit: null, transcript: null, deliveries: [], createdAt: Date.now(),
   };

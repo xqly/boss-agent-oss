@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { it } from 'node:test';
 import { EventLog, validateConfig } from '@boss/daemon';
 import { NAMES } from '@boss/protocol';
-import { activateRuntimeRelease, awaitRuntimeSwitch, pinnedRelease, runtimeDirectory, stageRuntimeRelease, pendingRuntimeRelease } from './runtime-release.js';
+import { activateRuntimeRelease, awaitRuntimeSwitch, pinnedRelease, pruneRuntimeReleases, runtimeDirectory, stageRuntimeRelease, pendingRuntimeRelease } from './runtime-release.js';
 import { runService } from './service.js';
 
 it('pins a runnable dependency graph and reuses an unchanged release', (t) => {
@@ -25,6 +25,15 @@ it('pins a runnable dependency graph and reuses an unchanged release', (t) => {
   assert.ok(existsSync(join(dirname(dirname(dirname(release))), 'i18n', 'locales', 'en.json')));
   assert.deepEqual(stageRuntimeRelease(config), { id, entry, pending: false });
   assert.equal(realpathSync(entry), release);
+
+  // A Desk writes an agent's own hooks from its release when that agent is installed from
+  // HQ. A terminal intern goes on calling them after the release has been deleted.
+  const env = { ...process.env, BOSS_HOME: home, CLAUDE_CONFIG_DIR: join(home, 'claude') };
+  execFileSync(process.execPath, [entry, 'observe', '--install-hooks', '--agent', 'claude'], { env, timeout: 15_000 });
+  const command = JSON.parse(readFileSync(join(home, 'claude', 'settings.json'), 'utf8')).hooks.PermissionRequest[0].hooks[0].command as string;
+  assert.ok(command.includes(join(runtimeDirectory(config), 'current', 'packages/hook/dist/main.js')), command);
+  execFileSync('/bin/sh', ['-c', command], { env, input: '', timeout: 15_000 });
+  assert.ok(existsSync(join(home, 'hook-audit.log')), 'the hook runs by way of current');
   assert.equal(pendingRuntimeRelease(config), null);
   assert.ok(JSON.parse(readFileSync(join(runtimeDirectory(config), 'releases', release.split('/releases/')[1]!.split('/')[0]!, 'release.json'), 'utf8')).id);
 });
@@ -194,6 +203,27 @@ it('stops waiting for a release that another one replaced', async (t) => {
     assert.equal(f.time(), 500);
     assert.equal(f.current(), join('releases', f.running));
   }
+});
+
+it('deletes only the releases a Desk can neither start nor go back to', async (t) => {
+  const f = stagedForRuntime(t);
+  const releases = join(runtimeDirectory(f.config), 'releases');
+  const [before, oldest] = ['d', 'e'].map((letter) => letter.repeat(24)) as [string, string];
+  // `other` was staged after the release the Desk ran before this one, and never ran.
+  for (const [at, id] of [oldest, before, f.other, f.running, f.staged].entries()) {
+    mkdirSync(join(releases, id), { recursive: true });
+    writeFileSync(join(releases, id, 'release.json'), JSON.stringify({ id }));
+    utimesSync(join(releases, id, 'release.json'), at, at);
+  }
+  // Left by a deletion that was cut short, and one another process is staging now.
+  mkdirSync(join(releases, '.removing-1', 'packages'), { recursive: true });
+  mkdirSync(join(releases, '.staging-2'));
+  assert.deepEqual((await pruneRuntimeReleases(f.config, f.running, before)).sort(), [f.other, oldest].sort());
+  assert.deepEqual(readdirSync(releases).sort(), ['.staging-2', f.running, f.staged, before].sort());
+
+  // Restarted on the same release, the Desk no longer knows which came before it.
+  rmSync(join(runtimeDirectory(f.config), 'pending.json'));
+  assert.deepEqual(await pruneRuntimeReleases(f.config, f.running, f.running), [before], 'the newest other stays');
 });
 
 it('generates separate supervised process groups without stop propagation', () => {

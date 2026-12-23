@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EventLog, type DaemonConfig } from '@boss/daemon';
 import type { StatusReport } from './status.js';
@@ -13,6 +14,15 @@ export function runtimeDirectory(config: DaemonConfig): string {
 export function pinnedRelease(config: DaemonConfig, entry: string): string | null {
   const releases = join(runtimeDirectory(config), 'releases') + '/';
   return entry.startsWith(releases) ? entry.slice(releases.length).split('/')[0]! : null;
+}
+
+/**
+ * The same file by way of `current`, for what outlives the Desk that writes it: the hooks
+ * in an agent's own settings, the Claude wrapper, an open terminal. The release itself is
+ * deleted once the Desk has moved on. A path outside a release is returned as it is.
+ */
+export function throughCurrent(path: string): string {
+  return path.replace(/(\/runtime-[a-f0-9]{12})\/releases\/[a-f0-9]{24}\//, '$1/current/');
 }
 
 export interface StagedRelease {
@@ -164,6 +174,34 @@ export function activateRuntimeRelease(config: DaemonConfig, id: string): void {
   renameSync(next, join(base, 'current'));
   // A newer release can be staged while the incoming generation is starting.
   if (pendingRuntimeRelease(config) === id) rmSync(join(base, 'pending.json'), { force: true });
+}
+
+/**
+ * Deletes the releases nothing can run any more, and names them. Every update stages a
+ * release, and each is a whole copy of the program.
+ *
+ * Only a Desk its service manager has just started may call this: no older release is in
+ * use then. An agent calls the hook of the release that started it for as long as it runs,
+ * even once a later release has taken it over, and no agent outlives its Desk's process.
+ *
+ * It keeps the release `running`, the one `current` starts next, one staged to follow, and
+ * one to go back to by hand: `before`, the last the Desk ran, or else the newest other.
+ */
+export async function pruneRuntimeReleases(config: DaemonConfig, running: string, before?: string): Promise<string[]> {
+  const base = runtimeDirectory(config);
+  const releases = join(base, 'releases');
+  const keep = new Set([running, basename(readlinkSync(join(base, 'current'))), pendingRuntimeRelease(config)]);
+  const stagedAt = (id: string) => statSync(join(releases, id, 'release.json'), { throwIfNoEntry: false })?.mtimeMs ?? 0;
+  const others = readdirSync(releases).filter((name) => /^[a-f0-9]{24}$/.test(name) && !keep.has(name)).sort((a, b) => stagedAt(b) - stagedAt(a));
+  const previous = before && others.includes(before) ? before : others[0];
+  const old = others.filter((id) => id !== previous);
+  // Renamed before anything in it goes: staging takes a directory with a release.json for a
+  // whole release, and a deletion cut short would leave half of one under its id.
+  for (const id of old) renameSync(join(releases, id), join(releases, '.removing-' + randomUUID()));
+  for (const name of readdirSync(releases)) {
+    if (name.startsWith('.removing-')) await rm(join(releases, name), { recursive: true, force: true });
+  }
+  return old;
 }
 
 /** Only import a staged module from its own pinned directory, never via current. */
