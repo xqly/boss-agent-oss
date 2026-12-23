@@ -50,6 +50,9 @@ export function messageWords(text: string): string {
   return text.replace(PICTURE_MARK, '').split('\n').filter((line) => !PICTURE_LINE.test(line)).join('\n').trim();
 }
 
+/** Claude may wrap a whole paste in matching tags before reporting it to the hook. */
+const PASTED_CONTENT = /^<pasted_content id="([0-9a-f]+)">\r?\n(.*)\r?\n<\/pasted_content id="\1">$/s;
+
 /**
  * Whether Claude's hook reports this message. Claude cleans a paste before its hook
  * sees it: it drops invisible characters, such as the zero-width space Slack copies after
@@ -57,7 +60,12 @@ export function messageWords(text: string): string {
  * a message read the same by what can be seen of their words.
  */
 export function sameMessage(reported: string, message: string): boolean {
-  return visibleText(messageWords(reported)) === visibleText(messageWords(message));
+  const words = messageWords(reported);
+  const expected = visibleText(messageWords(message));
+  if (visibleText(words) === expected) return true;
+  // Only unwrap the hook's report: the submitted text may itself contain literal tags.
+  const paste = PASTED_CONTENT.exec(words);
+  return paste !== null && visibleText(paste[2]!) === expected;
 }
 
 /** Spacing, controls and characters nobody sees, which Claude may drop or change. */
