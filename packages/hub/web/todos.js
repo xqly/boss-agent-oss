@@ -6,6 +6,7 @@
  * A redraw never loses what the Operator is writing: an edit's words are kept here as
  * they are typed, not only in its fields, and focus goes back where it was.
  */
+import { reveal } from './threads.js';
 
 /** Open ones first, newest first; then done ones, most recently done first, as the Hub sends them. */
 export function sortTodos(todos) {
@@ -73,7 +74,7 @@ export function createTodos({ elements, api, t, errorText, confirmation, ago, wh
   };
   const path = (id) => `/api/v1/todos/${encodeURIComponent(id)}`;
   const rowOf = (id) => [...list.children, ...doneList.children].find((row) => row.dataset.todo === id) ?? null;
-  const focusIn = (id, role) => rowOf(id)?.querySelector(`[data-role="${role}"]`)?.focus();
+  const focusIn = (id, role) => rowOf(id)?.querySelector(`[data-role="${role}"]`)?.focus({ preventScroll: true });
 
   async function load() {
     const request = ++state.request;
@@ -162,14 +163,27 @@ export function createTodos({ elements, api, t, errorText, confirmation, ago, wh
     return res.status;
   }
 
+  /**
+   * Where a Todo stands now, as a function that gives focus to the one that takes its place
+   * once it has left the list. The Operator may be writing elsewhere by then, and goes on.
+   */
+  function placeOf(id, from) {
+    const index = [...from.children].findIndex((item) => item.dataset.todo === id);
+    return () => {
+      const active = doc.activeElement;
+      if (active && active !== doc.body && !from.contains(active)) return;
+      const next = from.children[Math.min(index, from.children.length - 1)];
+      (next?.querySelector('[data-role="done"]') ?? title).focus({ preventScroll: true });
+    };
+  }
+
   /** A Todo that moves to the other list leaves focus where it stood in this one. */
   async function setDone(todo, isDone) {
     const from = isDone ? list : doneList;
-    const index = [...from.children].findIndex((item) => item.dataset.todo === todo.id);
+    const focusNext = placeOf(todo.id, from);
     await change(todo, { done: isDone });
     if (rowOf(todo.id)?.parentNode === from) return focusIn(todo.id, 'done');
-    const next = from.children[Math.min(index, from.children.length - 1)];
-    (next?.querySelector('[data-role="done"]') ?? title).focus();
+    focusNext();
   }
 
   /** A step of a Todo its card started (ADR-0032): ticked, retried, or opened. */
@@ -223,6 +237,7 @@ export function createTodos({ elements, api, t, errorText, confirmation, ago, wh
     quiet();
     render();
     focusIn(todo.id, 'title');
+    reveal(rowOf(todo.id));
   }
 
   function cancelEdit() {
@@ -248,7 +263,9 @@ export function createTodos({ elements, api, t, errorText, confirmation, ago, wh
     state.confirming = todo.id;
     quiet();
     render();
-    rowOf(todo.id)?.querySelector('.confirm-row .keep')?.focus();
+    const question = rowOf(todo.id)?.querySelector('.confirm-row');
+    question?.querySelector('.keep').focus({ preventScroll: true });
+    reveal(question);
     clearTimeout(state.confirmTimer);
     state.confirmTimer = setTimeout(() => {
       if (state.confirming !== todo.id) return;
@@ -267,9 +284,11 @@ export function createTodos({ elements, api, t, errorText, confirmation, ago, wh
     state.unfolded = state.unfolded === todo.id ? null : todo.id;
     render();
     focusIn(todo.id, 'more');
+    if (state.unfolded) reveal(rowOf(todo.id));
   }
 
   async function remove(todo) {
+    const focusNext = placeOf(todo.id, todo.done_at === null ? list : doneList);
     state.confirming = null;
     state.busy.set(todo.id, null);
     render();
@@ -277,7 +296,7 @@ export function createTodos({ elements, api, t, errorText, confirmation, ago, wh
     state.busy.delete(todo.id);
     if (res.status === 204 || res.status === 404) {
       drop(todo.id);
-      title.focus();
+      focusNext();
       return;
     }
     state.failures.set(todo.id, errorText(res.status, res.body));
@@ -360,7 +379,7 @@ export function createTodos({ elements, api, t, errorText, confirmation, ago, wh
     if (!focus?.role) return;
     const control = rowOf(focus.id)?.querySelector(`[data-role="${focus.role}"]`);
     if (!control || control === doc.activeElement) return;
-    control.focus();
+    control.focus({ preventScroll: true });
     if (typeof focus.start === 'number' && control.setSelectionRange) control.setSelectionRange(focus.start, focus.end);
   }
 

@@ -51,7 +51,7 @@ function page(language = 'en') {
     restoreOverviewScope() {}, overviewState: () => ({}),
     CSS: { escape: (value: string) => value },
     announce: (text: string) => announcements.push(text),
-    follow: () => {},
+    follow: () => {}, reveal: () => {},
     nodeOnline: (node: string) => view.state.nodes.some((entry: any) => entry.name === node && entry.online),
     openTask: (...args: unknown[]) => opened.push(args),
     renderNavigation: () => {},

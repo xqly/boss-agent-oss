@@ -335,7 +335,7 @@ export function createShellViews(options) {
   function askClose() {
     confirming = true;
     render();
-    part('confirm').querySelector('[data-role="keep"]')?.focus();
+    part('confirm').querySelector('[data-role="keep"]')?.focus({ preventScroll: true });
   }
 
   async function closeShell() {
@@ -383,7 +383,7 @@ export function createShellViews(options) {
     if (confirming) holder.append(confirm(t('web.shell.closeAsk'), t('web.shell.close'), () => void closeShell(), () => {
       confirming = false;
       render();
-      part('close').focus();
+      part('close').focus({ preventScroll: true });
     }));
     renderKeys();
   }

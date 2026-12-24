@@ -20,7 +20,7 @@ function page() {
   Object.defineProperty(table, 'tBodies', { get: () => [table.querySelector('tbody')] });
   Object.defineProperty(table.querySelector('tbody'), 'rows', { get: () => [...table.querySelectorAll('tbody tr')] });
   const source = ts.createSourceFile('app.js', readFileSync(new URL('../web/app.js', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-  const names = ['el', 'clear', 'setResult', 'renderUsers', 'loadUsers', 'nodeTitle', 'setUpdatePermission', 'moreButton', 'actionsOpen', 'actionsRow', 'rowControl'];
+  const names = ['el', 'clear', 'setResult', 'renderUsers', 'focusedIn', 'onceUnder', 'fillRows', 'loadUsers', 'nodeTitle', 'setUpdatePermission', 'userFailed', 'moreButton', 'actionsOpen', 'actionsRow', 'rowControl'];
   const functions = source.statements.filter((node) => ts.isFunctionDeclaration(node) && names.includes(node.name!.text));
   assert.equal(functions.length, names.length);
   const user = (username: string, role = 'user', update = false) => ({
@@ -28,7 +28,7 @@ function page() {
   });
   const state = {
     users: [user('boss', 'admin', true), user('ann'), user('bob')], confirmUser: null,
-    permissionRequests: new Map(), usersRequest: 0,
+    permissionRequests: new Map(), usersRequest: 0, userError: null, once: null,
   };
   const sent: any[] = [];
   let answer: (method: string, path: string, body: any) => any = () => assert.fail('unexpected API request');
@@ -98,7 +98,7 @@ describe('granting Hub updates from the accounts page', () => {
     assert.equal(p.state.users.find((user: any) => user.username === 'ann')!.permissions.update, false);
     assert.equal(p.isChecked('ann'), false);
     assert.equal(p.checkbox('ann').disabled, false);
-    assert.equal(p.document.getElementById('admin-result')!.textContent, english.t('web.apiError.internal'));
+    assert.equal(p.table.querySelector('tr[data-key="ann"] .error')!.textContent, english.t('web.apiError.internal'), 'said in the row, wherever the page is');
   });
 
   it('ignores an older list reply while a permission is being saved', async () => {

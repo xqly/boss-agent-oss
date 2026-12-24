@@ -14,13 +14,13 @@ function page() {
   Object.defineProperty(table, 'tBodies', { get: () => table.querySelectorAll('tbody') });
   Object.defineProperty(document, 'activeElement', { get: () => document.body });
   const source = ts.createSourceFile('app.js', readFileSync(new URL('../web/app.js', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-  const names = ['el', 'clear', 'renderManage', 'confirmation', 'askNode', 'settleNode', 'updateNode', 'pollNodeUpdates', 'moreButton', 'actionsOpen', 'actionsRow', 'rowControl', 'inPlace'];
+  const names = ['el', 'clear', 'renderManage', 'confirmation', 'showQuestion', 'inQuestion', 'focusedIn', 'onceUnder', 'fillRows', 'askNode', 'settleNode', 'updateNode', 'pollNodeUpdates', 'moreButton', 'actionsOpen', 'actionsRow', 'rowControl', 'inPlace'];
   const functions = source.statements.filter((node) => ts.isFunctionDeclaration(node) && names.includes(node.name!.text));
   assert.equal(functions.length, names.length);
   const state: any = {
     nodes: [{ name: 'alpha', online: true, build: { commit: 'a'.repeat(40), dirty: false }, update_supported: true, sessions: {} }],
     hubBuild: { commit: 'b'.repeat(40), dirty: false }, confirmNode: null,
-    updateRequests: new Set(), updateErrors: new Map(), updatePollAt: 0, updatePolling: false, me: { id: 'operator' },
+    updateRequests: new Set(), nodeErrors: new Map(), once: null, updatePollAt: 0, updatePolling: false, me: { id: 'operator' },
   };
   let posts = 0;
   let release: (value: unknown) => void = () => {};
@@ -30,7 +30,7 @@ function page() {
     icon: () => document.createElement('span'), scheduleNodeLayout: () => {},
     formatAgo: () => '', setTimeout: () => 0, CSS: { escape: (s: string) => s }, enc: encodeURIComponent,
     openServer: () => {}, errorText: () => 'failed', scheduleRefresh: () => {}, nodeUpdateLabel: logic.nodeUpdateLabel, renderAddNode: () => {},
-    updatableAgents: () => [],
+    updatableAgents: () => [], reveal: () => {},
     api: async (method: string) => {
       if (method === 'POST') { posts++; return new Promise((resolve) => { release = resolve; }); }
       return { status: 200, body: { nodes: state.nodes, hub_build: state.hubBuild } };

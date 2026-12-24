@@ -300,6 +300,14 @@ it: `boss/thread-scroll` fails a statement that reads `scrollHeight` and sets
 conversation, a side chat and both Secretaries go through `createThread`, so each
 opens at its newest end and follows, keeps its place and jumps back alike.
 
+Every other view stays where the Boss has it ([ADR-0051](./docs/adr/0051-a-page-stays-where-the-boss-has-it.md)),
+and only `packages/hub/web/threads.js` scrolls one. `boss/page-place` fails, in any other
+page script but a Terminal's own frame (`shell-bridge.js`), a `focus()` without
+`preventScroll: true`, a call to `scrollIntoView`, `scrollTo`, `scrollBy` or `scroll`, and an
+assignment to `scrollTop`. To bring something into view, call `reveal(node)` from
+`threads.js`. A row that is redrawn carries an `id` or a `data-key`, by which its view finds
+its place again; one that stands under another row has that row's key and a `data-part`.
+
 One more page rule there, `boss/no-null-append`, fails a call to `append`, `prepend`,
 `replaceChildren`, `before`, `after` or `replaceWith` handed `null`, `undefined` or
 `false`, or a `?:`, `&&`, `||` or `??` that can give one. Those methods write such a

@@ -5,7 +5,7 @@ import {
 } from './boxes.js';
 import { createSettingsEditor } from './session-settings.js';
 import { createSideChats } from './side-chats.js';
-import { createThread, drawRows } from './threads.js';
+import { createPlace, createThread, drawRows, forgetPlaces, reveal } from './threads.js';
 import { attachmentCards, createAttachmentTray, createThumbnails, wireDrop, wirePaste } from './attachments.js';
 import { createFileViewer } from './files.js';
 import { fileHash, fileReference, inlineFileReference } from '/file-reference.js';
@@ -208,7 +208,10 @@ const state = {
   confirmNode: null,
   hubBuild: null,
   updateRequests: new Set(),
-  updateErrors: new Map(),
+  /** What last failed for a Leader, by its name, said in its row. */
+  nodeErrors: new Map(),
+  /** A token or password shown this once, under the row it was asked on: `{table, key, row}`. */
+  once: null,
   /** Moves on with every read and change of the settings HQ keeps, so an older read cannot undo a change. */
   settingsRequest: 0,
   /**
@@ -223,6 +226,8 @@ const state = {
   /** The Admin's list of accounts, and the one whose reset or disable awaits confirming. */
   users: [],
   confirmUser: null,
+  /** What last failed for an account, said in its row: `{username, text}`. */
+  userError: null,
   permissionRequests: new Map(),
   usersRequest: 0,
   hubPermissionRequest: 0,
@@ -242,7 +247,6 @@ const state = {
   internMarks: new Map(),
   newTaskScope: null,
   navigationOpen: false,
-  overviewReading: { key: null, positions: new Map(), frame: 0, pending: null },
   /** Which tasks the list shows: 'unarchived', one state or residency of those, 'archived' or 'all'. */
   states: 'unarchived',
   /** Only the Sessions in this Repository, when one was picked on the Projects view. */
@@ -345,6 +349,12 @@ const $ = (id) => document.getElementById(id);
 /** The task's conversation, read as every conversation on the page is (threads.js, ADR-0041). */
 const taskThread = createThread({ scroller: $('task-thread'), list: $('task-lines'), jump: $('task-jump') });
 const taskReadings = new Map();
+/** Every other page stays where the Boss has it (ADR-0051): the work, the Admin's, a file's, and the sidebar, which scrolls whole on a phone. */
+const mainPlace = createPlace({ scroller: $('main-content'), key: 'boss.hub.place:work', said: '[data-in-sight]' });
+const adminPlace = createPlace({ scroller: $('admin').querySelector('.content'), key: 'boss.hub.place:admin' });
+const filesPlace = createPlace({ scroller: $('files'), key: 'boss.hub.place:files', except: '.view-head' });
+createPlace({ scroller: $('navigation'), key: 'boss.hub.place:drawer' });
+createPlace({ scroller: $('navigation').querySelector('nav'), key: 'boss.hub.place:sidebar' });
 const markdownParser = new Marked({ gfm: true, breaks: true }, markedCjkFriendly());
 // A file reads as GitHub shows one: a single newline continues its paragraph (ADR-0043).
 const documentParser = new Marked({ gfm: true, breaks: false }, markedCjkFriendly());
@@ -372,8 +382,9 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
+/** At once: taken out one by one, the rows left behind are laid out in between, and the page is pulled up (ADR-0051). */
 function clear(node) {
-  while (node.firstChild) node.firstChild.remove();
+  node.replaceChildren();
 }
 
 function agentBody(text, className, title, context) {
@@ -780,6 +791,7 @@ async function enter(token) {
 async function signOut(reason) {
   const token = state.token;
   workspaceTabs?.signOut();
+  forgetPlaces();
   taskReadings.clear();
   closeFiles(false);
   state.shellViews?.dispose();
@@ -1413,7 +1425,7 @@ async function respondToPlan(session, action, text, skill) {
     applyPlanEvent(session.node, result.body.plan);
     if (action === 'continue_planning') {
       if (state.task?.node !== session.node || state.task?.session_id !== session.session_id) openTask(session.node, session.session_id);
-      $('task-text').focus();
+      $('task-text').focus({ preventScroll: true });
     }
   } else if (result.status !== 202) state.planRequests.delete(plan.plan_id);
   const message = result.status === 202 ? t('web.task.sentPending') : result.status === 200 ? t(action === 'continue_planning' ? 'plan.editing' : action === 'execute' ? 'plan.outcome.executed' : 'plan.outcome.revised') : errorText(result.status, result.body);
@@ -1517,7 +1529,7 @@ function follow() {
   const target = document.getElementById(hash);
   if (!target) return;
   state.followed = hash;
-  target.scrollIntoView({ block: 'center' });
+  reveal(target, 'center');
   target.focus({ preventScroll: true });
 }
 
@@ -1831,7 +1843,8 @@ function onKey(event) {
     const step = event.key === 'j' ? 1 : -1;
     const next = at === -1 ? (step === 1 ? 0 : open.length - 1) : Math.min(open.length - 1, Math.max(0, at + step));
     event.preventDefault();
-    open[next].focus();
+    open[next].focus({ preventScroll: true });
+    reveal(open[next]);
     return;
   }
   // Only on the card itself: with a button focused, a letter must not press another one.
@@ -2000,7 +2013,7 @@ function showBackgroundFacts() {
   // Folded away beside the work, Properties come back first; with side chats open they sit atop the conversation.
   if (panelState.folded && panelWide.matches && !$('app').classList.contains('side-open')) foldPanel(false);
   $('task-facts').open = true;
-  $('task-meta').querySelector('.fact-background, .fact-scheduled')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  reveal($('task-meta').querySelector('.fact-background, .fact-scheduled'));
 }
 
 function renderSessionState(element, session) {
@@ -2106,7 +2119,8 @@ function moreButton(table, key, render) {
         state.openActions = open ? null : { table: table.id, key };
         render();
         // Some browsers do not focus a clicked button; the redraw would leave focus nowhere.
-        rowControl(table, key, '[data-role=more]')?.focus();
+        rowControl(table, key, '[data-role=more]')?.focus({ preventScroll: true });
+        reveal(table.querySelector('.actions-row'));
       },
     },
   }, icon('ellipsis'));
@@ -2117,14 +2131,14 @@ function actionsRow(table, key, columns, buttons, render) {
   return el(
     'tr',
     {
-      class: 'actions-row', 'data-key': key,
+      class: 'actions-row', 'data-key': key, 'data-part': 'actions',
       on: {
         keydown: (event) => {
           if (event.key !== 'Escape') return;
           event.preventDefault();
           state.openActions = null;
           render();
-          rowControl(table, key, '[data-role=more]')?.focus();
+          rowControl(table, key, '[data-role=more]')?.focus({ preventScroll: true });
         },
       },
     },
@@ -2179,6 +2193,7 @@ function renderSessions() {
     const actions = sessionActions(session, online);
     const confirming = state.confirmKill === key;
     const steering = state.steering.get(key);
+    const status = steering ?? archiveHeld(session);
     const archived = isArchived(session);
     const live = session.state !== 'exited' && !archived;
     // Each place that shows the actions gets its own buttons: the row, and the ⋯ row under it.
@@ -2218,8 +2233,8 @@ function renderSessions() {
           taskLink(session, sessionTitle(session), `${sessionLabel(session)}\n${session.cwd ?? ''}\n${session.session_id}`),
           last ? el('span', { class: `last ${last.tone}`, title: last.title }, last.text) : null,
           archived && session.archive_reason === 'empty' ? el('span', { class: 'last' }, t('web.archive.empty')) : null,
-          // What became of a Stop or Kill, beside the name rather than widening the pinned actions.
-          steering ? el('span', { class: `row-status ${steering.tone}` }, steering.text) : null,
+          // What became of a Stop, a Kill or an Archive, beside the name rather than widening the pinned actions.
+          status ? el('span', { class: `row-status ${status.tone}` }, status.text) : null,
         ),
         statusCell(session),
         el('td', { class: 'active' }, Number.isFinite(at) ? el('time', {
@@ -2242,7 +2257,7 @@ function renderSessions() {
     if (confirming) body.append(confirmRow(session));
     else if (unfolded) body.append(actionsRow(table, domKey(session), columnCount(table), buttons(), renderSessions));
   }
-  if (focused?.key) rowControl(table, focused.key, `[data-role="${focused.role}"]`)?.focus();
+  if (focused?.key) rowControl(table, focused.key, `[data-role="${focused.role}"]`)?.focus({ preventScroll: true });
   scheduleSessionLayout();
 }
 
@@ -2287,7 +2302,7 @@ function confirmRow(session) {
     : isCold(session) ? 'web.sessions.confirmKillCold' : 'web.sessions.confirmKill';
   return el(
     'tr',
-    { class: 'confirm-row', 'data-key': domKey(session) },
+    { class: 'confirm-row', 'data-key': domKey(session), 'data-part': 'question' },
     el('td', { colSpan: columnCount($('sessions')) }, el('div', { class: 'row-detail' },
       el('p', {}, t(question, { session: sessionLabel(session), node: session.node })), el('div', { class: 'actions' }, kill, keep))),
   );
@@ -2297,7 +2312,7 @@ function askKill(session) {
   const key = keyOf(session);
   state.confirmKill = key;
   renderSessions();
-  $('sessions').querySelector('.confirm-row .keep')?.focus();
+  showQuestion($('sessions'));
   // Left alone, the question withdraws itself rather than waiting armed.
   setTimeout(() => {
     if (state.confirmKill === key) settleKill(null);
@@ -2306,11 +2321,12 @@ function askKill(session) {
 
 function settleKill(session) {
   const asked = state.sessions.find((item) => keyOf(item) === state.confirmKill);
+  const answered = inQuestion($('sessions'));
   state.confirmKill = null;
   renderSessions();
   if (session) void steer(session, 'kill');
-  // Kept: focus goes back to the Kill it came from, not to the top of the page.
-  else if (asked) rowControl($('sessions'), domKey(asked), '[data-role="kill"]')?.focus();
+  // Kept: focus goes back to the Kill it came from.
+  else if (asked && answered) rowControl($('sessions'), domKey(asked), '[data-role="kill"]')?.focus({ preventScroll: true });
 }
 
 /** Says in the row what became of a Stop or Kill, and keeps a line of it in Activity. */
@@ -2523,10 +2539,11 @@ function openAddProject() {
   if (state.projectSaving) return;
   const wanted = state.selected;
   openPanel('projects');
+  mainPlace.away($('project-add-panel'));
   $('project-add-panel').hidden = false;
   renderProjectNodes(wanted);
   setResult($('project-add-result'), '', '');
-  $('project-node').focus();
+  $('project-node').focus({ preventScroll: true });
 }
 
 function renderProjectNodes(wanted = $('project-node').value) {
@@ -2636,7 +2653,8 @@ function openDirectoryCreate() {
   state.directoryCreateOpen = true;
   setResult($('project-directory-create-result'), '', '');
   renderDirectoryCreate();
-  $('project-directory-name').focus();
+  $('project-directory-name').focus({ preventScroll: true });
+  reveal($('project-directory-create'));
 }
 
 function cancelDirectoryCreate() {
@@ -2644,7 +2662,7 @@ function cancelDirectoryCreate() {
   state.directoryCreateOpen = false;
   $('project-directory-name').value = '';
   renderDirectoryCreate();
-  $('project-directory-new').focus();
+  $('project-directory-new').focus({ preventScroll: true });
 }
 
 /** A Node change or a closed panel drops the row; a reply still on its way is ignored. */
@@ -2684,24 +2702,25 @@ async function createProjectDirectory() {
   if (status !== 200 && status !== 201) {
     setResult($('project-directory-create-result'), 'error', errorText(status, body));
     renderDirectoryCreate();
-    $('project-directory-name').focus();
+    $('project-directory-name').focus({ preventScroll: true });
     return;
   }
   state.directoryCreateOpen = false;
   $('project-directory-name').value = '';
   setResult($('project-directory-create-result'), 'info', t(status === 201 ? 'web.directory.created' : 'web.directory.exists', { path: body.path }));
   await directories.browse(body.path);
-  if (request === directoryCreateRequest && directories.state.listing?.path === body.path) $('project-save').focus();
+  if (request === directoryCreateRequest && directories.state.listing?.path === body.path) $('project-save').focus({ preventScroll: true });
 }
 
 function cancelAddProject() {
   if (state.projectSaving) return;
+  mainPlace.back();
   $('project-add-panel').hidden = true;
   projectNodeRequest++;
   resetDirectoryCreate();
   directories.reset(null);
   void addProjectInfo.open(null);
-  $('projects-add').focus();
+  $('projects-add').focus({ preventScroll: true });
 }
 
 async function saveProject(event) {
@@ -3021,7 +3040,6 @@ async function loadHistory() {
   rememberSessionProjects(state.history);
   setResult($('sessions-result'), failed.length > 0 ? 'error' : '', failed.map((answer) => `${answer.node}: ${errorText(answer.status, answer.body)}`).join(' · '));
   renderSessions();
-  if (state.overviewReading.pending !== null) restoreOverviewReading(true);
 }
 
 /** A task began or ended somewhere, or a Node came or went: the Nodes are asked again once things are quiet. */
@@ -3096,12 +3114,20 @@ function archiveOutcomeText(outcome) {
   return t(outcome.archived ? 'web.archive.archived' : 'web.archive.restored', { session: sessionLabel(outcome.session) });
 }
 
+/** For its row: why an intern is not archived or restored yet, as the last press asked. */
+function archiveHeld(session) {
+  const outcome = state.archiveOutcome;
+  if (!outcome || [null, 200].includes(outcome.status) || outcome.archived === isArchived(session) || keyOf(outcome.session) !== keyOf(session)) return null;
+  return { tone: outcome.status === 202 ? 'info' : 'error', text: archiveOutcomeText(outcome) };
+}
+
 function renderArchiveOutcome() {
   const outcome = state.archiveOutcome;
   const tone = !outcome || outcome.status === null || outcome.status === 202 ? 'info' : outcome.status === 200 ? 'ok' : 'error';
   for (const id of ['archive-result', 'task-archive-result']) {
-    const relevant = outcome && (id !== 'task-archive-result' ||
-      (state.task?.node === outcome.session.node && state.task.session_id === outcome.session.session_id));
+    // Over the list, only what took the row away: anything else is said in the row.
+    const relevant = outcome && (id === 'archive-result' ? [null, 200].includes(outcome.status)
+      : state.task?.node === outcome.session.node && state.task.session_id === outcome.session.session_id);
     setResult($(id), relevant ? tone : '', relevant ? archiveOutcomeText(outcome) : '');
   }
 }
@@ -3181,7 +3207,8 @@ function openTask(node, sessionId) {
   setResult($('task-result'), state.unsent.has(draftKey(state.task)) ? 'error' : '', state.unsent.get(draftKey(state.task)) ?? '');
   state.unsent.delete(draftKey(state.task));
   renderTask();
-  $('main-content').scrollTop = 0;
+  // On a short screen the work scrolls round a task's conversation: another task starts at its top.
+  mainPlace.turn(null, { top: true });
   $('task-thread').focus({ preventScroll: true });
   void loadTask();
 }
@@ -3189,7 +3216,8 @@ function openTask(node, sessionId) {
 function showView(name) {
   closePanelSheet(false);
   state.bars?.expand();
-  trackOverviewReading(name);
+  workspaceTabs?.leave();
+  mainPlace.turn(placeOf(name));
   if (name !== 'task' && state.readingTask) {
     rememberTaskReading();
     state.readingTask = null;
@@ -3241,28 +3269,11 @@ function syncWorkspaceTab(view) {
   } else workspaceTabs.visit(tab);
 }
 
-function trackOverviewReading(view) {
-  const reading = state.overviewReading;
-  const key = view === 'overview' && state.selected && !state.repository ? JSON.stringify([state.selected, state.project]) : null;
-  if (key === reading.key) return;
-  const main = $('main-content');
-  if (reading.frame) cancelAnimationFrame(reading.frame);
-  else if (reading.key && reading.pending === null) reading.positions.set(reading.key, main.scrollTop);
-  reading.key = key;
-  reading.pending = key ? reading.positions.get(key) ?? 0 : null;
-  reading.frame = key ? requestAnimationFrame(() => {
-    reading.frame = 0;
-    restoreOverviewReading(false);
-  }) : 0;
-}
-
-function restoreOverviewReading(historyLoaded) {
-  const reading = state.overviewReading;
-  if (reading.pending === null) return;
-  const main = $('main-content');
-  main.scrollTop = reading.pending;
-  // The current scope's historical sessions can arrive after the first, shorter paint.
-  if (historyLoaded || Math.abs(main.scrollTop - reading.pending) < 1) reading.pending = null;
+/** What a view shows, as the name its place is kept under; null for one that scrolls by itself. */
+function placeOf(view) {
+  if (view === 'task' || view === 'assistant' || view === 'shell') return null;
+  if (view === 'overview') return JSON.stringify([view, state.selected, state.project, state.repository]);
+  return view === 'server' || view === 'agents' ? view + location.hash : view;
 }
 
 /** With the last tab closed, the list shows again, as the task's Back shows it. */
@@ -3298,9 +3309,9 @@ function setNavigationOpen(open, restore = true) {
   for (const child of $('app').children) {
     if (child !== sidebar && child !== $('navigation-backdrop')) child.inert = state.navigationOpen;
   }
-  if (state.navigationOpen) $('navigation-close').focus();
+  if (state.navigationOpen) $('navigation-close').focus({ preventScroll: true });
   else if (restore && (wasOpen || (narrow || folded) && focusWasInside || !narrow && document.activeElement === $('navigation-open'))) {
-    (narrow ? $('navigation-open') : folded ? $('workspace-toggle') : sidebar).focus();
+    (narrow ? $('navigation-open') : folded ? $('workspace-toggle') : sidebar).focus({ preventScroll: true });
   }
 }
 
@@ -3315,7 +3326,9 @@ function onNavigationKey(event) {
     const last = controls.at(-1);
     if (event.shiftKey && document.activeElement === first || !event.shiftKey && document.activeElement === last) {
       event.preventDefault();
-      (event.shiftKey ? last : first)?.focus();
+      const next = event.shiftKey ? last : first;
+      next?.focus({ preventScroll: true });
+      reveal(next);
     }
   }
 }
@@ -3358,7 +3371,7 @@ function renderNavigation() {
 function renderCrumbs() {
   const view = VIEWS.find((name) => !$(name).hidden);
   if (!view) return;
-  trackOverviewReading(view);
+  if (!fileLayerOpen()) mainPlace.turn(placeOf(view));
   syncWorkspaceTab(view);
   renderBarActions(fileLayerOpen() ? null : view);
   const heading = (id) => $(id).textContent.trim();
@@ -3453,12 +3466,13 @@ function openFiles() {
   if (modal) { $('files').setAttribute('role', 'dialog'); $('files').setAttribute('aria-modal', 'true'); }
   $('files').hidden = false;
   $('app').classList.add('file-open');
-  $('files-back').focus();
+  $('files-back').focus({ preventScroll: true });
 }
 
 /** `restore` returns focus to what opened the file, when that page is shown again. */
 function closeFiles(restore = true) {
   if (!fileLayerOpen()) return;
+  filesPlace.turn('');
   $('files').hidden = true;
   $('files').removeAttribute('role'); $('files').removeAttribute('aria-modal');
   $('app').classList.remove('file-open');
@@ -3654,7 +3668,7 @@ state.sideChats = createSideChats({
     box.value = box.value.trim() ? `${box.value.replace(/\s+$/, '')}\n\n${quoted}\n\n` : `${quoted}\n\n`;
     composerChanged();
     renderSendButton();
-    box.focus();
+    box.focus({ preventScroll: true });
     box.setSelectionRange?.(box.value.length, box.value.length);
   },
 });
@@ -4791,6 +4805,8 @@ async function channelAction(action) {
       if (updated.status === 200) state.channels = updated.body.channels;
       renderChannels(false);
       setResult($('channels-result'), 'ok', t('web.channels.removed'));
+      // Its settings were what was on the screen: the channel starts anew.
+      reveal($('channels'), 'start');
     }
     $('setup-tip').hidden = state.channels.some((item) => item.configured);
   } finally {
@@ -4911,7 +4927,7 @@ function renderServer() {
 const agentStates = new Map();
 
 const agentsView = createAgentsView({
-  root: $('agents-detail'), result: $('agents-result'), api, el, icon, confirmation, copyButton,
+  root: $('agents-detail'), result: $('agents-result'), api, el, icon, confirmation, showQuestion, copyButton,
   nodes: () => state.nodes,
   mode: () => state.agentUpdates,
   openLogin: (node, kind) => openAgentLogin(node, kind),
@@ -4993,7 +5009,7 @@ async function updateAllAgents() {
   renderManage();
   for (const { node, kind } of all) {
     const { status, body } = await api('POST', `/api/v1/nodes/${enc(node)}/agents`, { action: 'update', kind });
-    if (status !== 200) state.updateErrors.set(node, errorText(status, body));
+    if (status !== 200) state.nodeErrors.set(node, errorText(status, body));
   }
   state.updatingAgents = false;
   const result = await api('GET', '/api/v1/nodes');
@@ -5078,16 +5094,17 @@ function renderProjects() {
   const now = Date.now() + state.skew;
   const columns = columnCount(table);
   for (const row of rows) body.append(...projectTableRow(table, row, now, columns));
-  const outcome = state.projectRemoval;
-  setResult($('project-remove-result'), !outcome || outcome.status === null ? 'info' : outcome.status === 204 ? 'ok' : 'error', outcome ? projectRemovalText(outcome) : '');
+  // Over the table, only what took the row away: a failure is said in the row.
+  const outcome = [null, 204].includes(state.projectRemoval?.status) ? state.projectRemoval : null;
+  setResult($('project-remove-result'), outcome?.status === 204 ? 'ok' : 'info', outcome ? projectRemovalText(outcome) : '');
   if (editorFocus) {
     const field = body.querySelector('[data-role="knowledge-text"]');
-    field?.focus();
+    field?.focus({ preventScroll: true });
     field?.setSelectionRange?.(editorFocus.start, editorFocus.end);
   } else if (focused?.key) {
     // A Leader's name is letters, digits, dots, dashes and underscores; it needs no escaping.
     const exact = focused.node ? `[data-role="${focused.role}"][data-node="${focused.node}"]` : `[data-role="${focused.role}"]`;
-    (rowControl(table, focused.key, exact) ?? $('projects-refresh')).focus();
+    (rowControl(table, focused.key, exact) ?? $('projects-refresh')).focus({ preventScroll: true });
   }
   scheduleProjectLayout();
 }
@@ -5109,6 +5126,8 @@ function projectTableRow(table, row, now, columns) {
   const { group, members } = row;
   const key = knowledgeKey(group);
   const entry = group.knowledge;
+  const removal = state.projectRemoval;
+  const unremoved = removal && ![null, 204].includes(removal.status) && members.some((member) => projectKey(member) === projectKey(removal.member));
   const lines = members.map((member) => projectRow(member, now));
   const online = members.find((member) => nodeOnline(member.node)) ?? null;
   const busy = state.knowledgeBusy.has(key) || entry?.state === 'running';
@@ -5142,7 +5161,8 @@ function projectTableRow(table, row, now, columns) {
       lines.filter((line) => line.note).map((line) => el('span', { class: 'last', title: line.note }, members.length > 1 ? `${line.node} · ${line.note}` : line.note)),
       members.length === 0 ? el('span', { class: 'last' }, t('web.projects.notProject')) : null,
       reasons.map((reason) => el('span', { class: 'last' }, reason)),
-      state.knowledgeResult?.key === key ? el('span', { class: 'last error', role: 'status' }, state.knowledgeResult.text) : null),
+      state.knowledgeResult?.key === key && state.knowledgeEdit?.key !== key ? el('span', { class: 'last error', role: 'status' }, state.knowledgeResult.text) : null,
+      unremoved ? el('span', { class: 'row-status error', role: 'status' }, projectRemovalText(removal)) : null),
     leaders,
     el('td', { class: 'interns' }, chips(group.sessions)),
     el('td', { class: 'active' }, Number.isFinite(group.last_activity_at) ? el('time', {
@@ -5164,7 +5184,7 @@ function projectTableRow(table, row, now, columns) {
   } else if (reinitializing) {
     const question = confirmation(columns, t('web.projects.confirmReinitialize'), t('web.projects.reinitialize'),
       () => { state.knowledgeConfirm = null; void initializeKnowledge(group, online); },
-      () => { state.knowledgeConfirm = null; renderProjects(); rowControl(table, row.key, '[data-role="knowledge-init"]')?.focus(); });
+      () => { state.knowledgeConfirm = null; renderProjects(); rowControl(table, row.key, '[data-role="knowledge-init"]')?.focus({ preventScroll: true }); });
     question.dataset.key = row.key;
     out.push(question);
   } else if (unfolded) out.push(actionsRow(table, row.key, columns, buttons(), renderProjects));
@@ -5198,7 +5218,7 @@ function showRepository(repository) {
   state.repository = repository;
   showOverview();
   renderAll();
-  $('sessions-title').scrollIntoView({ block: 'start' });
+  reveal($('sessions-title'), 'start');
 }
 
 function removeProjectReason(member) {
@@ -5252,7 +5272,7 @@ function knowledgeRow(rowKey, key, entry, columns) {
     ? el('p', { class: 'result error' }, t('web.projects.knowledgeFailedError', { error: localise({ text: entry.error, key: entry.error, params: { node: entry.task_node ?? '' } }) })) : null;
   const words = draft ? el('form', { class: 'knowledge-edit', on: { submit: (event) => void saveKnowledge(event) } },
     el('textarea', {
-      'data-role': 'knowledge-text', 'data-enter': 'newline', rows: 12, maxLength: 20000, value: draft.text, 'aria-label': t('web.projects.knowledge'),
+      'data-role': 'knowledge-text', 'data-key': rowKey, 'data-enter': 'newline', rows: 12, maxLength: 20000, value: draft.text, 'aria-label': t('web.projects.knowledge'),
       on: {
         input: (event) => { draft.text = event.target.value; },
         compositionstart: () => { state.knowledgeComposing = true; },
@@ -5264,9 +5284,11 @@ function knowledgeRow(rowKey, key, entry, columns) {
     }),
     el('div', { class: 'actions' },
       el('button', { type: 'submit', class: 'primary', 'data-role': 'knowledge-save', disabled: state.knowledgeBusy.has(key) }, t('web.projects.saveKnowledge')),
-      el('button', { type: 'button', class: 'ghost', 'data-role': 'knowledge-cancel', on: { click: () => { state.knowledgeEdit = null; renderProjects(); } } }, t('web.projects.cancelAdd'))))
-    : entry?.text ? el('pre', { class: 'knowledge-text' }, entry.text) : null;
-  return el('tr', { class: 'detail-row', 'data-key': rowKey }, el('td', { colSpan: columns }, el('div', { class: 'row-detail knowledge' }, failure, words)));
+      el('button', { type: 'button', class: 'ghost', 'data-role': 'knowledge-cancel', on: { click: () => { state.knowledgeEdit = null; state.knowledgeResult = null; renderProjects(); } } }, t('web.projects.cancelAdd'))),
+    // The row the words are of may be above the screen.
+    state.knowledgeResult?.key === key ? el('p', { class: 'result error', role: 'status' }, state.knowledgeResult.text) : null)
+    : entry?.text ? el('pre', { class: 'knowledge-text', 'data-key': rowKey }, entry.text) : null;
+  return el('tr', { class: 'detail-row', 'data-key': rowKey, 'data-part': 'knowledge' }, el('td', { colSpan: columns }, el('div', { class: 'row-detail knowledge' }, failure, words)));
 }
 
 function askInitialize(group, member) {
@@ -5274,7 +5296,9 @@ function askInitialize(group, member) {
   // Words the Operator wrote are asked about before an initialization replaces them.
   if (group.knowledge?.edited_at) {
     state.knowledgeConfirm = knowledgeKey(group);
+    state.confirmProject = null;
     renderProjects();
+    showQuestion($('projects-table'));
     return;
   }
   void initializeKnowledge(group, member);
@@ -5299,7 +5323,9 @@ function editKnowledge(group, member) {
   state.knowledgeOpen = key;
   state.openActions = null;
   renderProjects();
-  $('projects-table').querySelector('[data-role="knowledge-text"]')?.focus();
+  const field = $('projects-table').querySelector('[data-role="knowledge-text"]');
+  field?.focus({ preventScroll: true });
+  reveal(field?.closest('tr'));
 }
 
 async function saveKnowledge(event) {
@@ -5325,8 +5351,9 @@ function canRemoveProject(member) {
 function askRemoveProject(member) {
   if (!canRemoveProject(member)) return;
   state.confirmProject = member;
+  state.knowledgeConfirm = null;
   renderProjects();
-  $('projects-table').querySelector('.confirm-row .keep')?.focus();
+  showQuestion($('projects-table'));
   setTimeout(() => {
     if (state.confirmProject === member) settleProject(null);
   }, 15_000);
@@ -5340,14 +5367,13 @@ function settleProject(member) {
     return;
   }
   const table = $('projects-table');
-  // Focus returns only from the question itself; a question that lapses leaves it where it is.
-  const answered = table.contains(document.activeElement);
+  const answered = inQuestion(table);
   renderProjects();
   if (!asked || !answered) return;
   // Kept: back to its Delete, which on a Repository's row is one of several.
   const row = [...table.querySelectorAll('[data-role="remove-project"]')]
     .find((button) => button.dataset.node === asked.node && button.dataset.project === asked.name)?.closest('tr[data-key]');
-  if (row) rowControl(table, row.dataset.key, `[data-role="remove-project"][data-node="${asked.node}"]`)?.focus();
+  if (row) rowControl(table, row.dataset.key, `[data-role="remove-project"][data-node="${asked.node}"]`)?.focus({ preventScroll: true });
 }
 
 async function removeProject(member) {
@@ -5400,10 +5426,8 @@ function renderManage() {
   $('agents-update-all').textContent = t(state.updatingAgents ? 'web.agents.updatingAll' : 'web.agents.updateAll', { count: updates });
   const table = $('manage-nodes');
   const body = table.tBodies[0];
-  const focused = body.contains(document.activeElement)
-    ? { row: document.activeElement.closest('tr')?.dataset.key, role: document.activeElement.dataset.role }
-    : null;
-  clear(body);
+  const focused = focusedIn(body);
+  const rows = [];
   $('manage-empty').hidden = state.nodes.length > 0;
   table.hidden = state.nodes.length === 0;
   renderAddNode();
@@ -5428,17 +5452,18 @@ function renderManage() {
       ),
     ];
     const unfolded = actionsOpen(table, node.name) && !asking;
-    body.append(
+    const once = onceUnder(table, node.name);
+    rows.push(
       el(
         'tr',
-        { class: asking ? 'confirming' : unfolded ? 'unfolded' : '', 'data-key': node.name },
+        { class: asking ? 'confirming' : unfolded ? 'unfolded' : once ? 'opened' : '', 'data-key': node.name },
         el('td', { class: 'node-name' }, el('a', {
           class: 'label', href: `#server=${enc(node.name)}`, 'data-role': 'details', on: { click: inPlace(() => openServer(node.name)) },
         }, node.name), node.version ? el('span', { class: 'last' }, t('web.nodes.version', { version: node.version })) : null,
           el('span', { class: 'last' }, t('web.updates.build', { current: node.build?.commit?.slice(0, 12) ?? t('web.updates.unknown'), target: state.hubBuild?.commit?.slice(0, 12) ?? t('web.updates.unknown') })),
           node.update && !pastFailure ? el('span', { class: 'last', 'aria-live': 'polite' }, t(`web.updates.stages.${node.update.stage}`)) : null,
           node.update?.error_key && !pastFailure ? el('span', { class: 'last error' }, t(node.update.error_key)) : null,
-          state.updateErrors.get(node.name) ? el('span', { class: 'last error', role: 'status' }, state.updateErrors.get(node.name)) : null,
+          state.nodeErrors.get(node.name) ? el('span', { class: 'row-status error', role: 'status' }, state.nodeErrors.get(node.name)) : null,
           node.online && !node.update_supported ? el('span', { class: 'last' }, t('web.updates.unsupported')) : null,
           !state.hubBuild?.commit || state.hubBuild.dirty ? el('span', { class: 'last' }, t('web.updates.noBuild')) : null,
         ),
@@ -5459,10 +5484,12 @@ function renderManage() {
       const yes = asking === 'update' ? 'web.updates.update' : `web.manage.${asking}`;
       const confirm = confirmation(6, t(question, { node: node.name, current: node.build?.commit?.slice(0, 12) ?? t('web.updates.unknown'), target: state.hubBuild?.commit?.slice(0, 12) ?? t('web.updates.unknown') }), t(yes), () => settleNode(node.name, asking), () => settleNode(null));
       confirm.dataset.key = node.name;
-      body.append(confirm);
-    } else if (unfolded) body.append(actionsRow(table, node.name, 6, buttons(), renderManage));
+      rows.push(confirm);
+    } else if (unfolded) rows.push(actionsRow(table, node.name, 6, buttons(), renderManage));
+    if (once) rows.push(once);
   }
-  if (focused?.row) rowControl(table, focused.row, `[data-role="${focused.role}"]`)?.focus();
+  fillRows(body, rows);
+  if (focused?.row) rowControl(table, focused.row, `[data-role="${focused.role}"]`)?.focus({ preventScroll: true });
   scheduleNodeLayout();
 }
 
@@ -5508,14 +5535,27 @@ function confirmation(columns, question, yes, onYes, onKeep, ...details) {
     ),
   ];
   if (columns === null) return el('div', { class: 'confirm-row' }, body);
-  return el('tr', { class: 'confirm-row' }, el('td', { colSpan: columns }, el('div', { class: 'row-detail' }, body)));
+  return el('tr', { class: 'confirm-row', 'data-part': 'question' }, el('td', { colSpan: columns }, el('div', { class: 'row-detail' }, body)));
+}
+
+/** A question just asked comes into view, with focus on its safe answer. */
+function showQuestion(root) {
+  const question = root.querySelector('.confirm-row');
+  question?.querySelector('.keep')?.focus({ preventScroll: true });
+  reveal(question);
+}
+
+/** Focus is in the question `root` asks: only then does closing it give focus back, and one that lapses takes it from nothing else. */
+function inQuestion(root) {
+  const active = document.activeElement;
+  return root.contains(active) && !!active.closest('.confirm-row');
 }
 
 function askNode(name, action) {
   const asked = { name, action };
   state.confirmNode = asked;
   renderManage();
-  $('manage-nodes').querySelector('.confirm-row .keep')?.focus();
+  showQuestion($('manage-nodes'));
   setTimeout(() => {
     if (state.confirmNode === asked) settleNode(null);
   }, 15_000);
@@ -5523,23 +5563,24 @@ function askNode(name, action) {
 
 function settleNode(name, action) {
   const asked = state.confirmNode;
+  const answered = inQuestion($('manage-nodes'));
   state.confirmNode = null;
   renderManage();
   if (name && action === 'update') void updateNode(name);
   else if (name && action === 'remove') void removeNode(name);
   else if (name) void rotateNode(name);
-  else if (asked) rowControl($('manage-nodes'), asked.name, `[data-role="${asked.action}"]`)?.focus();
+  else if (asked && answered) rowControl($('manage-nodes'), asked.name, `[data-role="${asked.action}"]`)?.focus({ preventScroll: true });
 }
 
 async function updateNode(name) {
   if (state.updateRequests.has(name)) return;
   state.updateRequests.add(name);
-  state.updateErrors.delete(name);
+  state.nodeErrors.delete(name);
   renderManage();
   try {
     const { status, body } = await api('POST', `/api/v1/nodes/${enc(name)}/updates`, {});
     if (status === 202) state.nodes = state.nodes.map((node) => node.name === name ? { ...node, update: body.update } : node);
-    else if (status !== 200) state.updateErrors.set(name, errorText(status, body));
+    else if (status !== 200) state.nodeErrors.set(name, errorText(status, body));
   } finally {
     state.updateRequests.delete(name);
     renderManage();
@@ -5589,17 +5630,26 @@ async function addNode(event) {
   scheduleRefresh();
 }
 
+/** What failed for one Leader is said in its row. */
+function nodeFailed(name, status, body) {
+  state.nodeErrors.set(name, errorText(status, body));
+  renderManage();
+}
+
 async function rotateNode(name) {
+  state.nodeErrors.delete(name);
   const { status, body } = await api('POST', `/api/v1/nodes/${enc(name)}/token`, {});
-  if (status !== 200) return setResult($('manage-result'), 'error', errorText(status, body));
+  if (status !== 200) return nodeFailed(name, status, body);
   setResult($('manage-result'), '', '');
   showEnrol(name, body.token, true);
   scheduleRefresh();
 }
 
 async function removeNode(name) {
+  state.nodeErrors.delete(name);
   const { status, body } = await api('DELETE', `/api/v1/nodes/${enc(name)}`);
-  if (status !== 204) return setResult($('manage-result'), 'error', errorText(status, body));
+  if (status !== 204) return nodeFailed(name, status, body);
+  if (onceUnder($('manage-nodes'), name)) state.once = null;
   setResult($('manage-result'), 'ok', t('web.manage.removed', { node: name }));
   announce(t('web.manage.removed', { node: name }));
   scheduleRefresh();
@@ -5608,9 +5658,13 @@ async function removeNode(name) {
 /**
  * A Node's token, this once, and what to run on that machine. The Hub keeps only its
  * hash, so once Done is pressed nobody can see it again: a lost token is replaced.
+ * A new Node's stands under the form that added it, a replaced one under its Node's row.
  */
 function showEnrol(name, token, rotated) {
-  const box = $('enrol');
+  const table = $('manage-nodes');
+  const under = rotated && state.nodes.some((node) => node.name === name);
+  if (!under && onceUnder(table, name)) state.once = null;
+  const box = under ? el('div', { class: 'once' }) : $('enrol');
   // The Node dials the address this page came from; a proxy in front answers both.
   const url = location.origin.replace(/^http/, 'ws');
   // Relative to the config's directory, `~/.boss`, where the save command puts the badge.
@@ -5640,11 +5694,10 @@ function showEnrol(name, token, rotated) {
             el('p', {}, t('web.manage.stepRestart')),
           ),
         ]),
-    el('div', { class: 'actions' }, el('button', { type: 'button', class: 'primary', on: { click: () => closeOnce(box, $('add-node-name')) } }, t('web.once.done'))),
+    el('div', { class: 'actions' }, el('button', { type: 'button', class: 'primary', on: { click: () => under ? closeOnceRow(renderManage, 'rotate') : closeOnce(box, $('add-node-name')) } }, t('web.once.done'))),
   );
-  box.hidden = false;
-  box.scrollIntoView({ block: 'nearest' });
-  box.querySelector('button')?.focus();
+  if (under) openOnceRow(table, name, 6, box, renderManage);
+  showOnce(box);
 }
 
 /** Something to copy: shown as code, with a button that copies it. */
@@ -5662,10 +5715,54 @@ function secret(text) {
   return el('div', { class: 'copyable' }, el('pre', {}, text), button);
 }
 
+/** What is shown once comes into view, with focus on its first button. */
+function showOnce(box) {
+  box.hidden = false;
+  box.querySelector('button')?.focus({ preventScroll: true });
+  reveal(box);
+}
+
 function closeOnce(box, focus) {
   clear(box);
   box.hidden = true;
-  focus.focus();
+  focus.focus({ preventScroll: true });
+}
+
+/** What is shown once for a row in a table opens under that row. */
+function openOnceRow(table, key, columns, box, render) {
+  state.once = { table: table.id, key, row: el('tr', { class: 'detail-row', 'data-key': key, 'data-part': 'once' }, el('td', { colSpan: columns }, el('div', { class: 'row-detail' }, box))) };
+  render();
+}
+
+function closeOnceRow(render, role) {
+  const { table, key } = state.once;
+  state.once = null;
+  render();
+  rowControl($(table), key, `[data-role="${role}"]`)?.focus({ preventScroll: true });
+}
+
+function onceUnder(table, key) {
+  return state.once?.table === table.id && state.once.key === key ? state.once.row : null;
+}
+
+/** The control that has focus in a table about to be redrawn, by its row and role; null in a row that stays as it is. */
+function focusedIn(body) {
+  const active = document.activeElement;
+  if (!body.contains(active) || state.once?.row.contains(active)) return null;
+  return { row: active.closest('tr')?.dataset.key, role: active.dataset.role };
+}
+
+/** Draws a table's rows again around one that stays: a token in it may be being copied by hand. */
+function fillRows(body, rows) {
+  const at = rows.findIndex((row) => row.parentNode === body);
+  if (at === -1) {
+    body.replaceChildren(...rows);
+    return;
+  }
+  const old = [...body.children].filter((row) => row !== rows[at]);
+  rows[at].before(...rows.slice(0, at));
+  rows[at].after(...rows.slice(at + 1));
+  for (const row of old) row.remove();
 }
 
 function renderAccount() {
@@ -5701,7 +5798,8 @@ function mountPasswordForm(slot) {
       setResult(result, 'ok', t('web.account.changed'));
     } else if (status === 403) {
       setResult(result, 'error', t('web.account.wrongCurrent'));
-      current.focus();
+      current.focus({ preventScroll: true });
+      reveal(current);
     } else {
       setResult(result, 'error', errorText(status, body));
     }
@@ -5731,6 +5829,8 @@ function startAdmin() {
 let adminAssistantTimer = null;
 
 function showAdminAssistant(open, navigate = true) {
+  // The conversation scrolls by itself.
+  adminPlace.turn(open ? null : 'accounts');
   $('admin-accounts').hidden = open;
   $('admin-system').hidden = true;
   $('admin-settings').hidden = true;
@@ -5745,10 +5845,11 @@ function showAdminAssistant(open, navigate = true) {
   adminAssistant.render();
   void adminAssistant.load();
   adminAssistantTimer = setInterval(() => void adminAssistant.load(), 2_000);
-  $('admin-assistant-back').focus();
+  $('admin-assistant-back').focus({ preventScroll: true });
 }
 
 function showAdminStatus(open, navigate = true) {
+  adminPlace.turn(open ? 'status' : 'accounts');
   clearInterval(adminAssistantTimer);
   adminAssistantTimer = null;
   $('admin-assistant').hidden = true;
@@ -5760,12 +5861,13 @@ function showAdminStatus(open, navigate = true) {
   if (open) {
     statusReader.open(true);
     renderSystem();
-    $('admin-system-back').focus();
+    $('admin-system-back').focus({ preventScroll: true });
   } else statusReader.close();
 }
 
 /** The Admin's Settings: the page's language and the send key. */
 function showAdminSettings(open, navigate = true) {
+  adminPlace.turn(open ? 'settings' : 'accounts');
   clearInterval(adminAssistantTimer);
   adminAssistantTimer = null;
   statusReader.close();
@@ -5778,7 +5880,7 @@ function showAdminSettings(open, navigate = true) {
   if (!open) return;
   renderSendKeys();
   void adminSecretarySettings.load();
-  $('admin-settings-back').focus();
+  $('admin-settings-back').focus({ preventScroll: true });
 }
 
 /** One update card, beside the Admin's accounts or the authorized User's System status. */
@@ -5858,9 +5960,9 @@ function renderHubUpdate() {
   root.append(progress);
   // A question takes focus to its safe answer and gives it back when it closes, as Kill's does.
   const asking = root.dataset.asking === 'true';
-  if (asking && !wasAsking) root.querySelector('.confirm-row .keep')?.focus();
-  else if (!asking && wasAsking && (focusedRole === 'keep' || focusedRole === 'confirm')) root.querySelector('[data-role="hub-update"]:not(:disabled)')?.focus();
-  else if (focusedRole) root.querySelector(`[data-role="${focusedRole}"]:not(:disabled)`)?.focus();
+  if (asking && !wasAsking) showQuestion(root);
+  else if (!asking && wasAsking && (focusedRole === 'keep' || focusedRole === 'confirm')) root.querySelector('[data-role="hub-update"]:not(:disabled)')?.focus({ preventScroll: true });
+  else if (focusedRole) root.querySelector(`[data-role="${focusedRole}"]:not(:disabled)`)?.focus({ preventScroll: true });
 }
 
 /** HQ serves newer files than this page came from. Reloading keeps drafts, which live in storage. */
@@ -5901,10 +6003,8 @@ async function loadUsers() {
 
 function renderUsers() {
   const body = $('users').tBodies[0];
-  const focused = body.contains(document.activeElement)
-    ? { row: document.activeElement.closest('tr')?.dataset.key, role: document.activeElement.dataset.role }
-    : null;
-  clear(body);
+  const focused = focusedIn(body);
+  const rows = [];
   if (!state.users.some((user) => user.username === state.confirmUser?.username)) state.confirmUser = null;
   const now = Date.now();
   for (const user of state.users) {
@@ -5925,10 +6025,11 @@ function renderUsers() {
     const cell = el('td', { class: 'row-actions' }, buttons(), admin ? null : moreButton($('users'), user.username, renderUsers));
     const unfolded = !admin && actionsOpen($('users'), user.username) && !asking;
     const role = admin ? 'web.admin.roleAdmin' : user.disabled ? 'web.admin.roleDisabled' : 'web.admin.roleUser';
-    body.append(
+    const once = onceUnder($('users'), user.username);
+    rows.push(
       el(
         'tr',
-        { class: [user.disabled ? 'cold' : '', asking ? 'confirming' : '', unfolded ? 'unfolded' : ''].filter(Boolean).join(' '), 'data-key': user.username },
+        { class: [user.disabled ? 'cold' : '', asking ? 'confirming' : '', unfolded ? 'unfolded' : '', once ? 'opened' : ''].filter(Boolean).join(' '), 'data-key': user.username },
         el('td', { class: 'session' },
           el('span', { class: 'label' }, user.username), el('span', { class: 'last' }, t(role)),
           admin ? null : el('label', { class: 'update-permission' },
@@ -5941,6 +6042,7 @@ function renderUsers() {
             }),
             el('span', {}, t('web.admin.updatePermission')),
           ),
+          state.userError?.username === user.username ? el('span', { class: 'row-status error', role: 'status' }, state.userError.text) : null,
         ),
         el(
           'td',
@@ -5960,10 +6062,12 @@ function renderUsers() {
       const question = asking === 'reset' ? 'web.admin.confirmReset' : 'web.admin.confirmDisable';
       const confirm = confirmation(4, t(question, { username: user.username }), t(`web.admin.${asking}`), () => settleUser(user.username, asking), () => settleUser(null));
       confirm.dataset.key = user.username;
-      body.append(confirm);
-    } else if (unfolded) body.append(actionsRow($('users'), user.username, 4, buttons(), renderUsers));
+      rows.push(confirm);
+    } else if (unfolded) rows.push(actionsRow($('users'), user.username, 4, buttons(), renderUsers));
+    if (once) rows.push(once);
   }
-  if (focused?.row) rowControl($('users'), focused.row, `[data-role="${focused.role}"]`)?.focus();
+  fillRows(body, rows);
+  if (focused?.row) rowControl($('users'), focused.row, `[data-role="${focused.role}"]`)?.focus({ preventScroll: true });
   scheduleUserLayout();
 }
 
@@ -5979,7 +6083,7 @@ function askUser(username, action) {
   const asked = { username, action };
   state.confirmUser = asked;
   renderUsers();
-  $('users').querySelector('.confirm-row .keep')?.focus();
+  showQuestion($('users'));
   setTimeout(() => {
     if (state.confirmUser === asked) settleUser(null);
   }, 15_000);
@@ -5987,11 +6091,12 @@ function askUser(username, action) {
 
 function settleUser(username, action) {
   const asked = state.confirmUser;
+  const answered = inQuestion($('users'));
   state.confirmUser = null;
   renderUsers();
   if (username && action === 'reset') void resetPassword(username);
   else if (username) void setDisabled(username, true);
-  else if (asked) rowControl($('users'), asked.username, `[data-role="${asked.action}"]`)?.focus();
+  else if (asked && answered) rowControl($('users'), asked.username, `[data-role="${asked.action}"]`)?.focus({ preventScroll: true });
 }
 
 async function addUser(event) {
@@ -6007,17 +6112,26 @@ async function addUser(event) {
   void loadUsers();
 }
 
+/** What failed for one account is said in its row. */
+function userFailed(username, status, body) {
+  state.userError = { username, text: errorText(status, body) };
+  $('admin-announcer').textContent = state.userError.text;
+  renderUsers();
+}
+
 async function resetPassword(username) {
+  state.userError = null;
   const { status, body } = await api('POST', `/api/v1/users/${enc(username)}/password`, {});
-  if (status !== 200) return setResult($('admin-result'), 'error', errorText(status, body));
+  if (status !== 200) return userFailed(username, status, body);
   setResult($('admin-result'), '', '');
   showPassword(username, body.password, 'web.admin.resetOnce');
   void loadUsers();
 }
 
 async function setDisabled(username, disabled) {
+  state.userError = null;
   const { status, body } = await api('POST', `/api/v1/users/${enc(username)}/${disabled ? 'disable' : 'enable'}`, {});
-  if (status !== 204) return setResult($('admin-result'), 'error', errorText(status, body));
+  if (status !== 204) return userFailed(username, status, body);
   const text = t(disabled ? 'web.admin.disabledDone' : 'web.admin.enabledDone', { username });
   setResult($('admin-result'), 'ok', text);
   $('admin-announcer').textContent = text;
@@ -6027,6 +6141,7 @@ async function setDisabled(username, disabled) {
 async function setUpdatePermission(username, allowed) {
   if (state.permissionRequests.has(username)) return;
   state.usersRequest++;
+  state.userError = null;
   state.permissionRequests.set(username, allowed);
   renderUsers();
   const { status, body } = await api('PUT', `/api/v1/users/${enc(username)}/permissions`, { update: allowed });
@@ -6036,22 +6151,22 @@ async function setUpdatePermission(username, allowed) {
     const text = t(allowed ? 'web.admin.updateGranted' : 'web.admin.updateRevoked', { username });
     setResult($('admin-result'), 'ok', text);
     $('admin-announcer').textContent = text;
-  } else setResult($('admin-result'), 'error', errorText(status, body));
+  } else return userFailed(username, status, body);
   renderUsers();
 }
 
-/** A generated password, this once: the Hub keeps only its hash. */
+/** A generated password, this once: the Hub keeps only its hash. A new account's stands under the form, a reset one under its row. */
 function showPassword(username, password, key) {
-  const box = $('issued');
+  const under = key === 'web.admin.resetOnce' && state.users.some((user) => user.username === username);
+  const box = under ? el('div', { class: 'once' }) : $('issued');
   clear(box);
   box.append(
     el('p', { class: 'once-head' }, t(key, { username })),
     secret(password),
-    el('div', { class: 'actions' }, el('button', { type: 'button', class: 'primary', on: { click: () => closeOnce(box, $('add-user-name')) } }, t('web.once.done'))),
+    el('div', { class: 'actions' }, el('button', { type: 'button', class: 'primary', on: { click: () => under ? closeOnceRow(renderUsers, 'reset') : closeOnce(box, $('add-user-name')) } }, t('web.once.done'))),
   );
-  box.hidden = false;
-  box.scrollIntoView({ block: 'nearest' });
-  box.querySelector('button')?.focus();
+  if (under) openOnceRow($('users'), username, 4, box, renderUsers);
+  showOnce(box);
 }
 
 /* ── language ───────────────────────────────────────────────────────────── */
@@ -6232,7 +6347,7 @@ function renderWorkspace(preview = null) {
   const width = preview ?? workspaceWidth();
   const folded = width === 0;
   const sidebar = $('navigation');
-  if (folded && !sideNarrow.matches && sidebar.contains(document.activeElement)) $('workspace-toggle').focus();
+  if (folded && !sideNarrow.matches && sidebar.contains(document.activeElement)) $('workspace-toggle').focus({ preventScroll: true });
   $('app').classList.toggle('workspace-folded', folded);
   if (!sideNarrow.matches) sidebar.inert = folded;
   document.documentElement.style.setProperty('--sidebar-w', `${preview || workspacePanel.width}px`);
@@ -6557,7 +6672,7 @@ $('admin-settings-open').addEventListener('click', () => showAdminSettings(true)
 $('admin-settings-back').addEventListener('click', () => showAdminSettings(false));
 $('server-refresh').addEventListener('click', () => void serverReader.refresh());
 state.fileViewer = createFileViewer({ root: $('files'), t, getToken: () => state.token, nodes: () => state.nodes,
-  show: openFiles, unauthorized: () => void signOut('web.login.signedOut'), hash: fileHash,
+  show: openFiles, turn: filesPlace.turn, unauthorized: () => void signOut('web.login.signedOut'), hash: fileHash,
   push: (address) => history.pushState(fileEntryState(), '', address),
   markdown: (source, options) => markdown.document(source, options),
   changed: renderCrumbs,
@@ -6597,23 +6712,13 @@ function clearOverviewScope() {
 $('waiting-open').addEventListener('click', () => {
   clearOverviewScope();
   $('waiting-title').setAttribute('tabindex', '-1');
-  $('waiting-title').focus();
-  $('waiting').scrollIntoView({ block: 'start' });
+  $('waiting-title').focus({ preventScroll: true });
+  reveal($('waiting'), 'start');
 });
 $('navigation-open').addEventListener('click', () => setNavigationOpen(true));
 $('navigation-close').addEventListener('click', () => setNavigationOpen(false));
 $('navigation-backdrop').addEventListener('click', () => setNavigationOpen(false));
 $('navigation').addEventListener('keydown', onNavigationKey);
-// A late history response must never take over once the Operator starts to scroll.
-const mainContent = $('main-content');
-const cancelOverviewRestore = () => { state.overviewReading.pending = null; };
-for (const event of ['wheel', 'touchmove']) mainContent.addEventListener(event, cancelOverviewRestore, { passive: true });
-mainContent.addEventListener('pointerdown', (event) => {
-  if (event.target === mainContent || event.button === 1) cancelOverviewRestore();
-});
-document.addEventListener('keydown', (event) => {
-  if (state.overviewReading.pending !== null && ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) cancelOverviewRestore();
-});
 // The trail follows whichever view shows, its heading, and the language.
 const crumbsWatch = new MutationObserver(renderCrumbs);
 for (const name of [...VIEWS, 'files']) crumbsWatch.observe($(name), { attributes: true, attributeFilter: ['hidden'] });
@@ -6757,8 +6862,10 @@ $('account-open').addEventListener('click', () => openPanel('account'));
 $('add-node').addEventListener('submit', (event) => void addNode(event));
 $('add-node-open').addEventListener('click', () => {
   state.addNodeOpen = $('add-node').hidden;
+  if (state.addNodeOpen) mainPlace.away($('add-node'));
+  else mainPlace.back();
   renderAddNode();
-  if (state.addNodeOpen) $('add-node-name').focus();
+  if (state.addNodeOpen) $('add-node-name').focus({ preventScroll: true });
 });
 $('add-user').addEventListener('submit', (event) => void addUser(event));
 $('admin-refresh').addEventListener('click', () => void loadUsers());
@@ -6795,7 +6902,9 @@ $('new-model').addEventListener('change', () => {
   if (!newModelOther) newOptionsDraft.model = chosen;
   renderNewOptions();
   saveNewOptions();
-  if (newModelOther) $('new-model-id').focus();
+  if (!newModelOther) return;
+  $('new-model-id').focus({ preventScroll: true });
+  reveal($('new-model-id'));
 });
 $('new-model-id').addEventListener('input', () => {
   newOptionsDraft.model = $('new-model-id').value.trim();
@@ -6840,7 +6949,7 @@ for (const form of [$('task-composer'), $('new-task')]) {
     const select = event.target.closest('.composer-field')?.querySelector('select');
     if (select?.disabled && select.id === 'task-mode') showModeBusy();
     if (!select || select.disabled || event.target === select) return;
-    try { select.showPicker(); } catch { select.focus(); }
+    try { select.showPicker(); } catch { select.focus({ preventScroll: true }); }
   });
 }
 $('task-implement').addEventListener('click', (event) => void sendPrompt(event, true));

@@ -1,3 +1,5 @@
+import { reveal } from './threads.js';
+
 /**
  * What Activity shows and what the User's channels and phones send, one category at a
  * time (ADR-0029, ADR-0044): a row per category, grouped as the Hub lists them, with a
@@ -115,7 +117,7 @@ export function createNotifications({ elements, api, t, errorText, announce, cha
     const marked = state.reveal && root.querySelector(`tr[data-category="${state.focus}"]`);
     if (marked) {
       state.reveal = false;
-      marked.scrollIntoView?.({ block: 'center' });
+      reveal(marked, 'center');
     }
   }
 

@@ -196,8 +196,9 @@ describe('ShellHost', { skip }, () => {
   it('pauses a viewer that falls behind, or a busy Hub link, until it catches up', async (t) => {
     let buffered = 0;
     const r = await rig(t, { buffered: () => buffered });
-    await r.open(id(1), { cols: 40, rows: 10 });
-    await r.attach(id(1), viewer(1), { cols: 40, rows: 10 });
+    // On a small screen tmux itself skips most of a flood, and what is left may never fill a viewer.
+    await r.open(id(1), { cols: 200, rows: 60 });
+    await r.attach(id(1), viewer(1), { cols: 200, rows: 60 });
     await until(() => r.printed(viewer(1)).includes('$'), 'no prompt');
     const sent = () => r.events.filter((e) => e.type === 'shell.output' && e.attach_id === viewer(1))
       .reduce((total, e) => total + Buffer.from((e as Extract<ControlEvent, { type: 'shell.output' }>).data, 'base64').length, 0);

@@ -1,3 +1,5 @@
+import { reveal } from './threads.js';
+
 /**
  * Read agent Markdown with the supplied lexer, then build a small set of DOM
  * elements. Raw HTML stays text, links have an explicit protocol allowlist, and
@@ -223,7 +225,7 @@ export function scrollToAnchor(root, fragment) {
   const headings = [...root.querySelectorAll('[data-anchor]')];
   const heading = headings.find((node) => node.getAttribute('data-anchor') === wanted)
     ?? headings.find((node) => node.getAttribute('data-anchor') === wanted.toLowerCase());
-  heading?.scrollIntoView?.({ block: 'start' });
+  reveal(heading, 'start');
   return !!heading;
 }
 
