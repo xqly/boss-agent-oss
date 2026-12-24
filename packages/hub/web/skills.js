@@ -1,4 +1,5 @@
 import { listKey } from './boxes.js';
+import { reveal } from './threads.js';
 
 /**
  * One selection, bound to a Node, agent and directory, in either prompt box. `commands`
@@ -133,7 +134,7 @@ export function createSkillPicker(input, { api, t, changed = () => {}, commands 
     // Boss Agent's own command is text the box's sender reads, never a skill for the agent.
     selection = skill.own ? null : skill;
     dismissed = true; close();
-    input.focus();
+    input.focus({ preventScroll: true });
     input.setSelectionRange?.(skill.invocation.length + 1, skill.invocation.length + 1);
     changed();
   }
@@ -154,11 +155,11 @@ export function createSkillPicker(input, { api, t, changed = () => {}, commands 
     if (key === 'close') { dismissed = true; close(); }
     else if (key === 'down' || key === 'up') {
       active = matches.length ? (active + (key === 'down' ? 1 : -1) + matches.length) % matches.length : 0;
-      render(); list.children[active]?.scrollIntoView?.({ block: 'nearest' });
+      render(); reveal(list.children[active]);
     } else if (!loading && matches[active]) choose(matches[active]);
   }, true);
   refresh.addEventListener('pointerdown', (event) => event.preventDefault());
-  refresh.addEventListener('click', () => { input.focus(); dismissed = false; void load(true); });
+  refresh.addEventListener('click', () => { input.focus({ preventScroll: true }); dismissed = false; void load(true); });
   doc.defaultView?.visualViewport?.addEventListener('resize', render);
   return {
     setContext,

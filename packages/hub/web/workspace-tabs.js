@@ -16,6 +16,8 @@ export function createWorkspaceTabs({ root, icon, t, navigate, onClose, markOf =
   let user = null;
   let active = null;
   let recent = [];
+  /** The last tab has closed with its page still on screen: the strip keeps its room until another page opens. */
+  let holding = false;
   const storageKey = () => `boss.hub.workspaceTabs:${user}`;
 
   function persist() {
@@ -29,6 +31,7 @@ export function createWorkspaceTabs({ root, icon, t, navigate, onClose, markOf =
     user = id;
     active = null;
     recent = [];
+    holding = false;
     tabs.clear();
     rows.clear();
     root.replaceChildren();
@@ -81,6 +84,7 @@ export function createWorkspaceTabs({ root, icon, t, navigate, onClose, markOf =
     rows.delete(key);
     const closingActive = key === active;
     if (closingActive) active = follow ? recent[0] ?? null : null;
+    holding = !tabs.size && !(closingActive && follow);
     persist();
     render();
     if (closingActive && follow) {
@@ -118,7 +122,7 @@ export function createWorkspaceTabs({ root, icon, t, navigate, onClose, markOf =
   }
 
   function render() {
-    root.hidden = !tabs.size;
+    root.hidden = !tabs.size && !holding;
     for (const [key, tab] of tabs) {
       if (!rows.has(key)) rows.set(key, makeRow(key));
       const { row, open, label, dot, spoken, dismiss } = rows.get(key);
@@ -140,8 +144,14 @@ export function createWorkspaceTabs({ root, icon, t, navigate, onClose, markOf =
 
   return {
     setUser, visit, refresh: render,
-    /** The Intern was archived: its tab closes, and whatever page is on screen stays. */
+    /** The Intern was archived: its tab closes, and whatever page is on screen stays where it is. */
     drop(tab) { close(keyOf(tab), false); },
+    /** Another page opens: a strip kept for its room alone goes. */
+    leave() {
+      if (!holding) return;
+      holding = false;
+      render();
+    },
     signOut() {
       if (user != null) {
         try { storage().removeItem(storageKey()); } catch { /* Storage unavailable. */ }

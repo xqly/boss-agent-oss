@@ -1,4 +1,5 @@
 import { scrollToAnchor } from './markdown.js';
+import { showLine } from './threads.js';
 
 /** A Markdown file opens formatted, and a text file can be (ADR-0043). */
 const formatOf = (name) => (/\.(?:md|markdown)$/i.test(name) ? 'markdown' : /\.txt$/i.test(name) ? 'text' : null);
@@ -15,8 +16,9 @@ const FRAME_BUDGET = 8;
 /**
  * Files are fetched with the existing sign-in, then displayed as text or private blobs.
  * `markdown(text, { node, folder, breaks })` draws a file as a document, or returns null when it is too large.
+ * `turn(name, { top })` says that another folder or file is about to show; true when it goes back to where one was being read.
  */
-export function createFileViewer({ root, t, getToken, nodes, show, unauthorized, hash: fileHash, markdown = null, changed = () => {},
+export function createFileViewer({ root, t, getToken, nodes, show, unauthorized, hash: fileHash, markdown = null, changed = () => {}, turn = () => false,
   push = (address) => globalThis.history?.pushState(null, '', address),
   workerFactory = () => new Worker('/file-highlight-worker.js', { type: 'module' }), url = globalThis.URL,
   frame = (callback) => (globalThis.requestAnimationFrame ?? setTimeout)(callback), Observer = globalThis.IntersectionObserver }) {
@@ -66,6 +68,7 @@ export function createFileViewer({ root, t, getToken, nodes, show, unauthorized,
   }
   function entry(label, path, kind) {
     const item = node('li');
+    item.dataset.key = path;
     item.append(button(label, () => void open(current.node, path, null, true, kind)));
     return item;
   }
@@ -96,11 +99,6 @@ export function createFileViewer({ root, t, getToken, nodes, show, unauthorized,
     $('reading').setAttribute('aria-pressed', 'false'); $('source').setAttribute('aria-pressed', 'true');
     source = codeView(text, file.language, line, signal);
   }
-  function jump(pre, line) {
-    if (!line) return;
-    const height = parseFloat(globalThis.getComputedStyle?.(pre).lineHeight) || 22.4;
-    pre.scrollTop = Math.max(0, line - 3) * height;
-  }
   /**
    * Source, in blocks of BLOCK lines. The browser lays out only the blocks near the
    * screen, and only those are coloured, as they come near: a long file opens at once.
@@ -116,6 +114,7 @@ export function createFileViewer({ root, t, getToken, nodes, show, unauthorized,
     const end = text.endsWith('\n') ? text.length - 1 : text.length;
     const digits = String(lines).length;
     const pre = node('pre', undefined, 'file-code');
+    pre.dataset.key = 'code';
     const all = node('span', undefined, 'file-lines');
     const blocks = [];
     for (let first = 0; first < lines; first += BLOCK) {
@@ -130,7 +129,7 @@ export function createFileViewer({ root, t, getToken, nodes, show, unauthorized,
     }
     all.append(...blocks.map((block) => block.element));
     pre.append(all); $('content').append(pre);
-    jump(pre, line);
+    if (line) showLine(pre, line);
     if (!language) return null;
 
     let colours = null;
@@ -209,12 +208,14 @@ export function createFileViewer({ root, t, getToken, nodes, show, unauthorized,
     } catch { fallback(); }
     return { stop: () => { stopped = true; observer?.disconnect(); } };
   }
-  /** `anchor` names a heading to show; `view` keeps Reading or Source across a refresh. */
-  async function open(selected, path = null, line = null, navigate = true, kind = 'auto', { anchor = null, view = null } = {}) {
-    close();
+  /** `anchor` names a heading to show; `again`, from a refresh, keeps the place and `view`, Reading or Source. */
+  async function open(selected, path = null, line = null, navigate = true, kind = 'auto', { anchor = null, view = null, again = false } = {}) {
     const available = nodes();
     if (!selected && available.length === 1) selected = available[0].name;
-    current = { node: selected, path, line, anchor, view: null };
+    // A link to a line or a heading shows it; Back and a refresh show what was being read, once there was something to read.
+    const left = again ? current?.drawn : turn(JSON.stringify([selected, path ?? '~', line, anchor]), { top: navigate && !!(line || anchor) });
+    close();
+    current = { node: selected, path, line, anchor, view: null, drawn: false };
     const active = controller = new AbortController();
     $('node').replaceChildren();
     const choose = node('option', t('files.chooseNode')); choose.value = ''; $('node').append(choose);
@@ -266,10 +267,11 @@ export function createFileViewer({ root, t, getToken, nodes, show, unauthorized,
         };
         if (preview.truncated) $('warning').textContent = t('files.textTruncated') + (file.size > 25 * 1024 * 1024 ? ' ' + t('files.limit') : '');
         const format = markdown ? formatOf(file.name) : null;
-        const draw = (next, at) => display(preview.text, file, format, next, line, at, active.signal);
-        $('reading').onclick = () => { if (current && current.view !== 'reading') draw('reading', null); };
-        $('source').onclick = () => { if (current && current.view !== 'source') draw('source', null); };
-        draw(format && (view ?? (format === 'markdown' && !line ? 'reading' : 'source')), anchor);
+        const draw = (next, at, heading) => display(preview.text, file, format, next, at, heading, active.signal);
+        $('reading').onclick = () => { if (current && current.view !== 'reading') draw('reading', null, null); };
+        $('source').onclick = () => { if (current && current.view !== 'source') draw('source', line, null); };
+        draw(format && (view ?? (format === 'markdown' && !line ? 'reading' : 'source')), left ? null : line, left ? null : anchor);
+        current.drawn = true;
       } else if (file.kind === 'image' || file.kind === 'audio') {
         if (file.size > 25 * 1024 * 1024) { message('files.limit'); return; }
         message('files.mediaLoading');
@@ -298,10 +300,10 @@ export function createFileViewer({ root, t, getToken, nodes, show, unauthorized,
   $('form').addEventListener('submit', (event) => { event.preventDefault(); void open($('node').value, $('path').value); });
   $('node').addEventListener('change', () => void open($('node').value));
   $('home').addEventListener('click', () => void open(current?.node));
-  $('refresh').addEventListener('click', () => void open(current?.node, current?.path, current?.line, false, 'auto', { anchor: current?.anchor, view: current?.view }));
+  $('refresh').addEventListener('click', () => void open(current?.node, current?.path, current?.line, false, 'auto', { anchor: current?.anchor, view: current?.view, again: true }));
   return {
     open, close,
-    refresh: () => current && open(current.node, current.path, current.line, false, 'auto', { view: current.view }),
+    refresh: () => current && open(current.node, current.path, current.line, false, 'auto', { view: current.view, again: true }),
     matches: (selected, path, line, anchor = null) => current?.node === selected && current?.path === path && current?.line === line && current?.anchor === anchor,
     /** The open file's or folder's own name. */
     label: () => (current?.path ? current.path.replace(/(.)\/+$/, '$1').split('/').at(-1) || current.path : ''),

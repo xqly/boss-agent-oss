@@ -1,3 +1,5 @@
+import { reveal } from './threads.js';
+
 /**
  * An account's own Secretary in Settings (ADR-0049), the Admin's as well as a User's: the
  * model it runs on, its DeepSeek key, the key's balance, and what the Secretary used and
@@ -112,7 +114,7 @@ export function createSecretarySettings({ root, api, t, errorText, confirm, zone
       return el('div', { class: 'setting' }, el('span', {}, t('web.secretary.key')),
         el('span', { class: 'secretary-key' },
           el('span', { class: 'secretary-key-value' }, t('web.secretary.keySaved', { tail: state.key.tail, time: timeOf(state.key.saved_at) })),
-          el('button', { type: 'button', class: 'ghost', disabled: state.busy, on: { click: () => { state.editing = true; say(null, ''); render(); rows.querySelector('.secret-input')?.focus(); } } }, t('web.secretary.replace')),
+          el('button', { type: 'button', class: 'ghost', disabled: state.busy, on: { click: () => { state.editing = true; say(null, ''); render(); rows.querySelector('.secret-input')?.focus({ preventScroll: true }); } } }, t('web.secretary.replace')),
           el('button', { type: 'button', class: 'ghost danger', disabled: state.busy, on: { click: askRemove } }, t('web.secretary.remove'))),
         state.confirming ? confirm(t('web.secretary.removeConfirm'), t('web.secretary.remove'), () => void removeKey(), () => { state.confirming = false; render(); }) : null);
     }
@@ -174,7 +176,9 @@ export function createSecretarySettings({ root, api, t, errorText, confirm, zone
   function askRemove() {
     state.confirming = true;
     render();
-    rows.querySelector('.confirm-row [data-role="keep"]')?.focus();
+    const question = rows.querySelector('.confirm-row');
+    question?.querySelector('[data-role="keep"]').focus({ preventScroll: true });
+    reveal(question);
   }
 
   async function saveKey(text) {

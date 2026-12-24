@@ -39,7 +39,7 @@ function page(extra: string[] = []) {
   const functions = [
     'el', 'clear', 'setResult', 'waitingItems', 'visibleWaiting', 'renderNodes', 'nodeButton', 'listInterns', 'internEntries', 'selectNode', 'openProject', 'renderScope', 'clearOverviewScope',
     'renderNavigation', 'overviewHash', 'overviewAddress', 'overviewState', 'restoreOverviewScope', 'showOverview', 'followHash', 'showView', 'setNavigationOpen',
-    'openLeader', 'syncWorkspaceTab', 'navigateWorkspaceTab', 'trackOverviewReading', 'restoreOverviewReading',
+    'openLeader', 'syncWorkspaceTab', 'navigateWorkspaceTab', 'placeOf',
     'onNavigationKey', 'onKey', 'loadOverview', 'scheduleOverview', 'rememberSessionProjects', 'visibleActivity',
     'fileLayerOpen', 'openFiles', 'closeFiles', 'fileEntryState', 'leaveFiles', ...extra,
   ];
@@ -62,7 +62,8 @@ function page(extra: string[] = []) {
     keyOf: (item: any) => `${item.node}\u0000${item.session_id}`,
     setTimeout: (callback: () => void) => { timers.set(++timer, callback); return timer; },
     clearTimeout: (id: number) => timers.delete(id),
-    requestAnimationFrame: () => 1, cancelAnimationFrame() {},
+    // Where a page is kept is threads.js's own (web-place.test.ts).
+    mainPlace: { turn() {} }, filesPlace: { turn() {} }, reveal() {},
     renderSessions() {}, renderProjects() {}, renderNewTaskNodes() {}, scheduleFeed() {}, renderApprovals() {},
     newProjects: { state: { node: null, error: null, loading: false } },
     nodeOnline: (node: string) => context.view.state.nodes.some((entry: any) => entry.name === node && entry.online),
@@ -156,29 +157,6 @@ describe('files over the page they were opened from', () => {
 });
 
 describe('project navigation', () => {
-  it('restores a Leader reading position after the historical rows needed for that position arrive', async () => {
-    const { view, context, $ } = page(['loadHistory']);
-    const main = $('main-content');
-    let top = 0;
-    let max = 800;
-    let paint!: () => void;
-    context.requestAnimationFrame = (callback: () => void) => { paint = callback; return 1; };
-    Object.defineProperty(main, 'scrollTop', { get: () => top, set: (next: number) => { top = Math.min(next, max); } });
-    view.selectNode('node-2');
-    view.trackOverviewReading('overview');
-    paint();
-    main.scrollTop = 750;
-    view.trackOverviewReading('settings');
-    max = 10;
-    view.trackOverviewReading('overview');
-    paint();
-    assert.equal(main.scrollTop, 10);
-    context.api = async () => ({ status: 200, body: { sessions: [] } });
-    context.renderSessions = () => { max = 800; };
-    await view.loadHistory();
-    assert.equal(main.scrollTop, 750);
-  });
-
   it('opens all Nodes from the global waiting count when the selected project has no requests', () => {
     const { view, $, document } = page();
     view.state.sessions = [{
@@ -192,7 +170,6 @@ describe('project navigation', () => {
     assert.equal($('waiting-count').textContent, '');
     assert.equal($('waiting-global-count').textContent, '1');
     assert.equal(document.title, '(1) Boss Agent');
-    $('waiting').scrollIntoView = () => {};
     $('waiting-open').click();
     assert.equal(view.state.selected, null);
     assert.equal(view.state.project, null);

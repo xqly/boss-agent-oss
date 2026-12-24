@@ -114,6 +114,44 @@ const threadScroll = {
   },
 };
 
+// Whatever the Boss presses, the page stays where they have it (ADR-0051). threads.js holds that,
+// and it alone scrolls. A browser scrolls to whatever takes focus: every list on the page once
+// gave focus back to a button after a redraw, and jumped to it, or to the top, while the Boss read
+// on. So focus is given without scrolling, and what a press opens is shown through reveal().
+
+const SCROLL_CALLS = new Set(['scrollIntoView', 'scrollTo', 'scrollBy', 'scroll']);
+
+/** Whether focus() is told not to scroll, or is not an element's at all: that one takes options, or nothing. */
+function staysPut([options]) {
+  if (!options) return false;
+  return options.type !== 'ObjectExpression' || options.properties.some((property) =>
+    property.type === 'Property' && (property.key.name ?? property.key.value) === 'preventScroll' && property.value.value === true);
+}
+
+const pagePlace = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Scroll the page only through packages/hub/web/threads.js' },
+    messages: {
+      focus: 'focus() scrolls the page to the element: call focus({ preventScroll: true }), and reveal() from threads.js for what a press has opened (ADR-0051).',
+      scroll: 'Only threads.js scrolls the page (ADR-0051): use reveal() to show something, showLine() for a line of code, or createPlace and createThread, which keep the place.',
+    },
+  },
+  create(context) {
+    const nameOf = (node) => (node.type !== 'MemberExpression' ? null : node.computed ? node.property.type === 'Literal' && node.property.value : node.property.name);
+    return {
+      CallExpression(node) {
+        const name = nameOf(node.callee);
+        if (name === 'focus' && !staysPut(node.arguments)) context.report({ node, messageId: 'focus' });
+        if (SCROLL_CALLS.has(name)) context.report({ node, messageId: 'scroll' });
+      },
+      AssignmentExpression(node) {
+        if (nameOf(node.left) === 'scrollTop') context.report({ node, messageId: 'scroll' });
+      },
+    };
+  },
+};
+
 // append(), replaceChildren() and their kin write null, undefined and false as text: a
 // Secretary card that added steps to a Todo once showed the word "null" where its notes box
 // is left out. Each page script's el() skips those children; a native call has to leave
@@ -168,6 +206,6 @@ const html = {
 
 export default {
   meta: { name: 'boss' },
-  rules: { 'box-keys': boxKeys, 'box-kind': boxKind, 'thread-scroll': threadScroll, 'no-null-append': noNullAppend },
+  rules: { 'box-keys': boxKeys, 'box-kind': boxKind, 'thread-scroll': threadScroll, 'page-place': pagePlace, 'no-null-append': noNullAppend },
   parsers: { html },
 };

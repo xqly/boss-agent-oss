@@ -277,7 +277,7 @@ function page(user: any = { id: 'boss', role: 'admin' }) {
   // eslint-disable-next-line @typescript-eslint/no-this-alias -- The DOM fixture records the element that received focus.
   window.HTMLElement.prototype.focus = function () { focused = this; };
   const source = ts.createSourceFile('app.js', readFileSync(new URL('../web/app.js', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-  const names = ['el', 'clear', 'confirmation', 'renderHubUpdate', 'renderHubReload', 'refreshHubPermission'];
+  const names = ['el', 'clear', 'confirmation', 'showQuestion', 'renderHubUpdate', 'renderHubReload', 'refreshHubPermission'];
   const functions = source.statements.filter((node) => ts.isFunctionDeclaration(node) && names.includes(node.name!.text));
   assert.equal(functions.length, names.length);
   const calls: string[] = [];
@@ -298,7 +298,7 @@ function page(user: any = { id: 'boss', role: 'admin' }) {
   const context = {
     document, window, state, hubUpdates, pageFreshness, $: (id: string) => document.getElementById(id),
     api: async (): Promise<any> => ({ status: 200, body: { user } }), canUpdateHub: logic.canUpdateHub,
-    t: (key: any, params?: any) => english.t(key, params), errorText: logic.errorText, formatAgo: logic.formatAgo, Date,
+    t: (key: any, params?: any) => english.t(key, params), errorText: logic.errorText, formatAgo: logic.formatAgo, Date, reveal: () => {},
   };
   const api = runInNewContext(`${functions.map((node) => node.getText(source)).join('\n')}\n({ renderHubUpdate, renderHubReload, refreshHubPermission });`, context);
   const root = document.getElementById(user.role === 'admin' ? 'admin-hub' : 'user-hub')!;

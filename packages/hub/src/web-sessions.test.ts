@@ -45,7 +45,7 @@ function page(language = 'en') {
   const copied: string[] = [];
   const names = [
     'el', 'clear', 'copyButton', 'debugIdValue', 'sessionFacts', 'pullRequestFacts', 'backgroundFacts', 'renderSessionState', 'statusCell', 'renderSessions', 'refreshAges',
-    'confirmRow', 'askKill', 'settleKill', 'steer', 'taskLink', 'archiveButton',
+    'confirmRow', 'askKill', 'settleKill', 'showQuestion', 'inQuestion', 'steer', 'taskLink', 'archiveButton', 'archiveHeld', 'archiveOutcomeText',
     'taskSession', 'renderTaskHead', 'taskSendable', 'attachmentsAvailable', 'renderSendButton', 'watchTableFit',
     'columnCount', 'moreButton', 'actionsRow', 'actionsOpen', 'rowControl', 'inPlace',
   ];
@@ -73,7 +73,7 @@ function page(language = 'en') {
       observe(element: any) { assert.ok(element === $('sessions').parentElement); }
     },
     announce: (message: string) => announcements.push(message),
-    addToFeed: () => {},
+    addToFeed: () => {}, reveal: () => {},
   };
   const view = runInNewContext(`
     ${declarations.map((declaration) => `const ${declaration.getText(source)};`).join('\n')}

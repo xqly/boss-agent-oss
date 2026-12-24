@@ -187,7 +187,7 @@ export function createSideChats({
     render();
     // The shown side chat's requests are answered here; the cards move with it.
     docked();
-    if (focus) find('text').focus();
+    if (focus) find('text').focus({ preventScroll: true });
   }
 
   /** Closes the panel; what was written in each side chat's box stays for when it opens again. */
@@ -201,7 +201,7 @@ export function createSideChats({
     modal.set(false);
     toggle.setAttribute('aria-expanded', 'false');
     docked();
-    if (restoreFocus && focused && !toggle.hidden) toggle.focus();
+    if (restoreFocus && focused && !toggle.hidden) toggle.focus({ preventScroll: true });
   }
 
   function select(sideId) {

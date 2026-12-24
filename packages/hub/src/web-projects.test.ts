@@ -92,7 +92,7 @@ function page(realOverview = false, realAgents = false) {
     'renderProjects', 'projectTableRow', 'projectOpener', 'showRepository', 'removeProjectReason', 'removeProjectButton', 'projectKey', 'canRemoveProject',
     'askRemoveProject', 'settleProject', 'removeProject', 'projectRemovalText',
     'knowledgeKey', 'knowledgeState', 'knowledgeRow', 'askInitialize', 'initializeKnowledge', 'editKnowledge', 'saveKnowledge',
-    'confirmation', 'chips', 'moreButton', 'actionsRow', 'actionsOpen', 'rowControl', 'columnCount', 'inPlace',
+    'confirmation', 'showQuestion', 'inQuestion', 'chips', 'moreButton', 'actionsRow', 'actionsOpen', 'rowControl', 'columnCount', 'inPlace',
     'selectNode', 'overviewState', 'overviewHash', 'overviewAddress', ...(realOverview ? ['loadOverview'] : []),
     ...(realAgents ? ['loadAgentStates'] : []),
   ];
@@ -121,6 +121,7 @@ function page(realOverview = false, realAgents = false) {
     timers: [],
     renderNodes: () => { context.sidebar = logic.projectsOnNode(context.view.state.overview, 'alpha'); },
     renderScope() {}, renderApprovals() {}, renderSessions() {}, scheduleFeed() {}, renderAll() {}, scheduleProjectLayout() {},
+    mainPlace: { away() {}, back() {} }, reveal() {},
     icon: () => document.createElement('span'),
     openProject: (...args: any[]) => { context.openedProject = args; },
     nodeOnline: (node: string) => context.view.state.nodes.some((entry: any) => entry.name === node && entry.online),
@@ -845,8 +846,9 @@ describe('web project removal', () => {
       assert.equal(view.state.overview.groups[0].projects.length, 1);
       assert.equal(view.state.project, current.name);
       assert.equal($('projects-table').querySelector('button[data-role="remove-project"]').disabled, false);
-      assert.match($('project-remove-result').textContent, /Could not save changes/);
-      if (status === 504) assert.match($('project-remove-result').textContent, /Refresh the project list before retrying/);
+      const said = $('projects-table').querySelector('tr[data-key] .error').textContent;
+      assert.match(said, /Could not save changes/);
+      if (status === 504) assert.match(said, /Refresh the project list before retrying/);
     }
   });
 
@@ -956,7 +958,6 @@ describe('web Project management table', () => {
     ], errors: [], unfiled: [] };
     view.state.selected = 'alpha';
     view.renderProjects();
-    $('sessions-title').scrollIntoView = () => {};
     const [repository, project] = [...$('projects-table').querySelectorAll('[data-role="open"]')];
     repository.click();
     assert.equal(view.state.repository, 'example/demo');

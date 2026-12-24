@@ -346,6 +346,10 @@ input[type=checkbox], input[type=radio] { accent-color: var(--primary); margin: 
   padding: 0 24px 48px; scrollbar-gutter: stable;
 }
 .activity { min-width: 0; padding: 0 0 24px; }
+/* A page that stays where the Boss has it (threads.js, ADR-0051); its floor holds the room down to the screen's end as rows go. */
+:where(.keeps-place) { position: relative; }
+.keeps-place { overflow-anchor: none; }
+.place-floor { position: absolute; top: 0; left: 0; width: 1px; height: 1px; visibility: hidden; pointer-events: none; }
 
 /* A wide screen: the overview's Activity, or a task's facts, take a panel beside the work. */
 @media (min-width: 1280px) {
@@ -819,6 +823,8 @@ div.confirm-row > .note { margin: 8px 0; }
 details.more > .actions { margin-top: 10px; padding-top: 0; border-top: 0; }
 .result { margin-top: 10px; font-size: 13px; }
 .result:empty { display: none; }
+/* The page's only word on what a press did is seen wherever the press was: the page does not move for it (ADR-0051). */
+.result[data-in-sight] { position: sticky; top: 6px; z-index: 2; background: var(--bg); box-shadow: 0 0 0 6px var(--bg); }
 .result.ok { color: var(--ok); }
 .result.warn { color: var(--warn); }
 .result.error { color: var(--error); }
@@ -1591,6 +1597,8 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
 @media (max-width: 760px), (max-height: 500px) and (any-pointer: coarse) {
   .app:not(.admin) > .content { grid-row: 1 / -1; }
   .app:not(.admin) > .content:not(:has(> :is(#task, #shell, .assistant.view):not([hidden]))) { padding-top: var(--work-top); scroll-padding-top: var(--work-top); }
+  /* What sticks starts below that room; folded, the bar leaves more of it. */
+  .app.bars-folded .result[data-in-sight] { top: calc(var(--strip-h) - var(--work-top) + 6px); }
   .app:not(.admin) :is(#task-thread, #assistant-thread) { padding-top: calc(var(--work-top) + 12px); scroll-padding-top: var(--work-top); }
   .app:not(.admin) #shell:not([hidden]) { padding-top: var(--work-top); }
   .app:not(.admin) #assistant-unavailable { margin-top: var(--work-top); }
@@ -1757,6 +1765,8 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
   display: grid; gap: 8px; margin-top: 16px; padding: 18px;
   background: var(--sunken); border: 1px solid var(--line-strong); border-radius: var(--radius-lg);
 }
+/* Under the row it was asked on, it stands on that row's ground. */
+.row-detail > .once { margin: 0; padding: 0; border: 0; background: none; }
 .once-head { font-weight: 600; }
 .once .actions { margin-top: 6px; }
 .copyable { display: flex; gap: 8px; align-items: flex-start; }

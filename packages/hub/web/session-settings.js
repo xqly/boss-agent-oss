@@ -1,4 +1,5 @@
 import { modelChoices, OTHER_MODEL, agentModelOption, reasoningEfforts, reasoningLabel, modeLabel, sessionRuntimeState, conversationMode, canContinue } from './logic.js';
+import { reveal } from './threads.js';
 
 /**
  * Model, effort and permissions beside the next message mode, in the composer. These
@@ -99,7 +100,7 @@ export function createSettingsEditor({ root, api, t, context, saved, changed, mi
     selection() {
       const { task, session } = context();
       const draft = { ...task?.settingsDraft };
-      if (draft.model === OTHER_MODEL) { error = 'settings.invalid'; render(); find('model-id').focus(); return null; }
+      if (draft.model === OTHER_MODEL) { error = 'settings.invalid'; render(); find('model-id').focus({ preventScroll: true }); reveal(find('model-id')); return null; }
       if (session?.agent === 'claude' && (task.nextMode ?? conversationMode(session)) === 'plan') delete draft.mode;
       return draft;
     },

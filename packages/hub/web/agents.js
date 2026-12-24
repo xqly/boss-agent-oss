@@ -66,7 +66,7 @@ export function jobProgress(job) {
   return { text: t(`web.agents.stage.${job.stage}`), fraction: null };
 }
 
-export function createAgentsView({ root, result, api, el, icon, confirmation, copyButton, nodes, mode, openLogin, onState }) {
+export function createAgentsView({ root, result, api, el, icon, confirmation, showQuestion, copyButton, nodes, mode, openLogin, onState }) {
   const view = { node: null, state: null, login: false, loading: false, refreshing: false, error: null, unsupported: false, timer: 0, menu: null, details: new Set(), asking: null, busy: new Set() };
   let request = 0;
 
@@ -247,7 +247,7 @@ export function createAgentsView({ root, result, api, el, icon, confirmation, co
         actions),
       menuOpen ? menu(agent) : null,
       view.asking === kind ? confirmation(null, t('web.agents.confirmRemove', { agent: label, node: view.node }), t('web.agents.remove'),
-        () => { view.asking = null; view.menu = null; void change({ action: 'remove', kind }); }, () => { view.asking = null; render(); }) : null,
+        () => { view.asking = null; view.menu = null; void change({ action: 'remove', kind }); }, () => keep(kind)) : null,
       installed && detailsOpen ? details(agent) : null);
   }
 
@@ -266,6 +266,14 @@ export function createAgentsView({ root, result, api, el, icon, confirmation, co
       el('li', { class: index < at || stage === 'finishing' ? 'done' : index === at ? 'current' : '' }, t(`web.agents.steps.${step}`))));
   }
 
+  /** Not removed: the question closes, and gives focus back to Remove if it was in it. */
+  function keep(kind) {
+    const answered = root.querySelector('.confirm-row')?.contains(document.activeElement);
+    view.asking = null;
+    render();
+    if (answered) root.querySelector(`[data-focus="${kind}:remove"]`)?.focus({ preventScroll: true });
+  }
+
   function menu(agent) {
     const kind = agent.kind;
     const buttons = [
@@ -275,7 +283,8 @@ export function createAgentsView({ root, result, api, el, icon, confirmation, co
       agent.boss_copy ? el('button', { type: 'button', class: 'ghost danger', 'data-focus': `${kind}:remove`, on: { click: () => {
         view.asking = kind;
         render();
-        setTimeout(() => { if (view.asking === kind) { view.asking = null; render(); } }, CONFIRM_MS);
+        showQuestion(root);
+        setTimeout(() => { if (view.asking === kind) keep(kind); }, CONFIRM_MS);
       } } }, t('web.agents.remove')) : null,
     ];
     return el('div', { class: 'agent-menu actions' }, buttons);
@@ -307,7 +316,7 @@ export function createAgentsView({ root, result, api, el, icon, confirmation, co
         el('form', { class: 'agent-env-add', on: { submit: (event) => {
           event.preventDefault();
           const key = name.value.trim();
-          if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) { name.focus(); return; }
+          if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) { name.focus({ preventScroll: true }); return; }
           void change({ action: 'env', kind, set: { [key]: value.value }, unset: [] }).then((ok) => {
             if (!ok) return;
             for (const input of root.querySelectorAll(`input[data-draft="${CSS.escape(`${kind}:env-name`)}"], input[data-draft="${CSS.escape(`${kind}:env-value`)}"]`)) input.value = '';

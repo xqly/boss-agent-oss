@@ -48,6 +48,13 @@ export default defineConfig(
     rules: { 'boss/thread-scroll': 'error' },
   },
   {
+    // No press moves a page from where the Boss has it (ADR-0051). A Terminal's frame is a page of its own.
+    files: ['packages/hub/web/**/*.js'],
+    ignores: ['packages/hub/web/threads.js', 'packages/hub/web/shell-bridge.js'],
+    plugins: { boss },
+    rules: { 'boss/page-place': 'error' },
+  },
+  {
     // A native DOM insertion writes null and false as text, as "null" on a Secretary card once.
     files: ['packages/hub/web/**/*.js'],
     plugins: { boss },
