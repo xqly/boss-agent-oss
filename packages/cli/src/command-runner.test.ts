@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { describe, it } from 'node:test';
 import { createLogger } from '@boss/protocol';
 import { CommandRunner } from './command-runner.js';
@@ -34,9 +35,13 @@ describe('CommandRunner', () => {
     const dir = mkdtempSync(join(tmpdir(), 'boss-run-'));
     const result = await runner().run({ run_id: 'run-timeout-1', cwd: dir, command: 'sleep 60 & echo $! > child; wait', timeout_ms: 1_000 });
     assert.equal(result.status, 'finished');
-    assert.ok(result.status === 'finished' && result.timed_out);
+    // Left running, the child would hold the run for its whole minute.
+    assert.ok(result.status === 'finished' && result.timed_out && result.duration_ms < 30_000);
     const child = Number(readFileSync(join(dir, 'child'), 'utf8'));
-    assert.throws(() => process.kill(child, 0), 'the background child is gone too');
+    const gone = () => { try { process.kill(child, 0); return false; } catch { return true; } };
+    // Killed, it is still listed until the process that adopted it has collected it.
+    for (let tries = 0; !gone() && tries < 100; tries++) await delay(20);
+    assert.ok(gone(), 'the background child is gone too');
   });
 
   it('keeps the start and the end of a long output, without escape codes', async () => {
