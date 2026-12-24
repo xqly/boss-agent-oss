@@ -41,6 +41,8 @@ import {
   type TaskFlagProblem,
   type TaskOptions,
   type KnownSession,
+  TurnWords,
+  type AskedRequest,
   STATUS_REPORT_WAIT_MS,
   statusLines,
   displaySessionLabel as sessionLabel,
@@ -105,7 +107,6 @@ interface CardRecord {
 interface TurnState {
   turnId: string;
   source?: string;
-  sentOutput: boolean;
   typing: NodeJS.Timeout | null;
   /** The live preview, when this Turn is drafted rather than merely "typing". */
   draft: DraftState | null;
@@ -114,17 +115,15 @@ interface TurnState {
 /**
  * One Turn's `sendMessageDraft` preview.
  *
- * The draft is a view, never the record: it shows prose not yet sent whole, and each
- * `turn.output` both persists that prose as a real message and empties the draft. A
- * draft lives about thirty seconds and vanishes whenever the bot sends anything, so it
- * is re-sent on a timer — which is also what keeps its Stop button on screen through a
- * long silent tool run.
+ * The draft is a view, never the record: it shows prose not yet whole, which is progress
+ * whatever it turns out to be (ADR-0052), and each `turn.output` empties it, since that
+ * prose now goes out as a message or not at all. A draft lives about thirty seconds and
+ * vanishes whenever the bot sends anything, so it is re-sent on a timer — which is also
+ * what keeps its Stop button on screen through a long silent tool run.
  */
 interface DraftState {
   id: number;
-  /** The output's, which the draft previews: it goes only while that is switched on. */
-  category: NotificationCategory;
-  /** Prose generated since the last whole message went out. */
+  /** Prose generated since the last `turn.output`. */
   text: string;
   /** The tool in use, shown under the prose while it runs. */
   activity: string | null;
@@ -195,6 +194,8 @@ const DRAFT_THROTTLE_MS = 1_000;
 const DRAFT_KEEPALIVE_MS = 20_000;
 /** Room on a draft's page for the "⚙️ tool…" line under the prose. */
 const DRAFT_ACTIVITY_ROOM = 64;
+/** Room on a plan's card for its title, the task, what the agent said before it and how to answer. */
+const PLAN_CARD_ROOM = 800;
 
 /** Enough for a moment's indecision; not a drafts folder. */
 const PENDING_LIMIT = 10;
@@ -225,7 +226,7 @@ export class TelegramConnector {
 
   private cards = new Map<string, CardRecord>();
   private readonly completions: CompletionMessages<CompletionText>;
-  private approvals = new Map<string, ApprovalRequestedEvent>();
+  private approvals = new Map<string, AskedRequest>();
   /** What each Session is: its origin is null when only its Title has been heard of. */
   private sessions = new Map<string, KnownSession>();
   private turns = new Map<string, TurnState>();
@@ -255,13 +256,14 @@ export class TelegramConnector {
   private readonly fileInbox: FileInbox;
   private readonly settingsInbox: SettingsInbox;
   private readonly notifications: NotificationGate;
+  private readonly words: TurnWords;
 
   constructor(private readonly options: TelegramConnectorOptions) {
     this.logger = options.logger.child({ component: 'connector' });
     this.i18n = options.i18n ?? english;
     this.t = this.i18n.t;
     this.plans = new PlanInbox({ link: options.link, store: options.store, i18n: this.i18n,
-      actor: () => `telegram:${this.operatorId}`, show: (value) => this.showPlan(value), close: (id, message) => this.closePlan(id, message),
+      actor: () => `telegram:${this.operatorId}`, show: (value) => this.showPlan(value), close: (value, message) => this.closePlan(value, message),
       // The Operator's own tap or command, answered: a plan gone, or the list of those waiting.
       say: (message) => this.reply(escapeHtml(message)),
     });
@@ -281,6 +283,10 @@ export class TelegramConnector {
     this.completions = new CompletionMessages(options.store);
     this.loadCards();
     this.notifications = new NotificationGate(options.notifications);
+    this.words = new TurnWords({ notifications: this.notifications,
+      send: (said, category) => this.sendLongText(said.text, said.session_id, category, said.source ? bold(this.labelFor(said.session_id, said.source)) : undefined),
+      later: (work) => { this.renderTail = this.renderTail.then(work).catch((error) => this.logger.error('failed to send what an agent said', { error: String(error) })); },
+    });
     this.fileInbox = new FileInbox({ access: options.files, i18n: this.i18n, sessions: this.sessions, notifications: this.notifications,
       say: (text, buttons, category) => this.send(renderMarkdown(text).join('\n'), category, { reply_markup: { inline_keyboard: buttons.map((entry) => [entry.url ? { text: entry.label, url: entry.url } : { text: entry.label, callback_data: entry.command! }]) } }),
       deliver: (file, data, category) => {
@@ -338,6 +344,7 @@ export class TelegramConnector {
     await this.poller?.stop();
     this.poller = null;
     await this.renderTail.catch(() => {});
+    await this.words.stop();
     await this.queue.drain();
   }
 
@@ -549,29 +556,43 @@ export class TelegramConnector {
   /* ── commands ──────────────────────────────────────────────────────── */
 
   private async showPlan(value: IncomingPlan): Promise<void> {
-    const { plan, session_id } = value;
+    const { plan } = value;
     const key = `plan_card:${plan.plan_id}`;
     const previous = this.options.store.get(key);
-    if (!previous && value.text.length > 500) await this.sendLongText(value.text, session_id, 'plan');
-    const body = [bold(this.t(plan.state === 'editing' ? 'plan.editing' : 'plan.ready')), escapeHtml(this.labelFor(session_id)), ...renderMarkdown(plan.preview), `<code>${escapeHtml(plan.plan_id)}</code>`,
+    const body = this.planCard(value, this.t(plan.state === 'editing' ? 'plan.editing' : 'plan.ready'), [
       plan.state === 'editing' ? escapeHtml(this.t('plan.feedbackCommand', { id: plan.plan_id })) : '',
-      !plan.capabilities.feedback ? escapeHtml(this.t('notice.planUnavailable')) : ''].filter(Boolean).join('\n\n');
+      !plan.capabilities.feedback ? escapeHtml(this.t('notice.planUnavailable')) : '',
+    ]);
     const reply_markup: InlineKeyboardMarkup = { inline_keyboard: plan.state === 'pending' && plan.capabilities.execute ? [[
       { text: this.t('web.task.implement'), callback_data: `p:${plan.plan_id}:e` },
       { text: this.t('web.task.keepPlanning'), callback_data: `p:${plan.plan_id}:c` },
     ]] : [] };
     if (previous) await this.editText(Number(previous), body, 'plan', { reply_markup });
     else {
+      // A plan too long for its card goes out whole before it.
+      if (wholePlan(value) === null) await this.sendLongText(value.text, value.session_id, 'plan');
       const sent = await this.send(body, 'plan', { reply_markup });
       if (sent) this.options.store.set(key, String(sent.message_id));
     }
   }
 
-  private async closePlan(id: string, message: string): Promise<void> {
-    const key = `plan_card:${id}`;
+  /** A plan's card: the plan itself where one message holds it, else the start of it. */
+  private planCard(value: IncomingPlan, title: string, notes: string[] = []): string {
+    return [bold(title), ...this.saidFirst(value.said), escapeHtml(this.labelFor(value.session_id)), ...(wholePlan(value) ?? renderMarkdown(value.plan.preview)),
+      `<code>${escapeHtml(value.plan.plan_id)}</code>`, ...notes].filter(Boolean).join('\n\n');
+  }
+
+  /** The plan stays on its card, under what became of it: it may be nowhere else in the chat. */
+  private async closePlan(value: IncomingPlan, message: string): Promise<void> {
+    const key = `plan_card:${value.plan.plan_id}`;
     const previous = this.options.store.get(key);
-    if (previous) await this.editText(Number(previous), `${escapeHtml(message)} · <code>${escapeHtml(id)}</code>`, 'plan', { reply_markup: { inline_keyboard: [] } });
+    if (previous) await this.editText(Number(previous), this.planCard(value, message), 'plan', { reply_markup: { inline_keyboard: [] } });
     this.options.store.delete(key);
+  }
+
+  /** What the agent said right before it asked, at the top of what it asks (ADR-0052). */
+  private saidFirst(said: string | null | undefined): string[] {
+    return said ? [this.h('bot.internSays', { words: raw(renderMarkdown(said).join('\n')) })] : [];
   }
 
   private async showProjects(): Promise<void> {
@@ -990,8 +1011,10 @@ export class TelegramConnector {
       }
     }
 
-    await this.fileInbox.handle(controlEvent);
-    if (await this.plans.handle(controlEvent)) return;
+    // The files a finished Turn names are offered under its result.
+    const ended = controlEvent.type === 'turn.completed' || controlEvent.type === 'session.settled';
+    if (!ended) await this.fileInbox.handle(controlEvent);
+    if (await this.plans.handle(controlEvent, controlEvent.type === 'plan.ready' ? await this.words.asked(controlEvent) : null)) return;
     if (controlEvent.type === 'inventory.result') {
       const changes = reconcileInventory(controlEvent, this.sessions, this.approvals);
       for (const sessionId of changes.retitled) await this.retitleCompletion(sessionId);
@@ -1021,10 +1044,8 @@ export class TelegramConnector {
       case 'turn.started': {
         // No message announces it (ADR-0018, amended): a Turn starting asks nothing of the
         // Operator, and every prompt typed into a terminal starts one.
-        this.turns.set(controlEvent.session_id, { turnId: controlEvent.turn_id, source: controlEvent.source, sentOutput: false, typing: null, draft: null });
-        // A draft previews the output, so it has the output's category, and is drawn only where the output will be sent.
-        const output = this.notifications.startedByAgent(controlEvent.session_id, controlEvent.turn_id) ? 'agent_turn' : 'output';
-        if (!controlEvent.observed && !(this.notifications.allows(output) && this.beginDraft(controlEvent.session_id, output))) this.startTyping(controlEvent.session_id);
+        this.turns.set(controlEvent.session_id, { turnId: controlEvent.turn_id, source: controlEvent.source, typing: null, draft: null });
+        if (!controlEvent.observed && !this.beginDraft(controlEvent.session_id)) this.startTyping(controlEvent.session_id);
         break;
       }
 
@@ -1039,6 +1060,7 @@ export class TelegramConnector {
       }
 
       case 'turn.activity': {
+        await this.words.activity(controlEvent);
         const draft = this.turns.get(controlEvent.session_id)?.draft;
         if (draft) {
           draft.activity = controlEvent.tool_name;
@@ -1057,23 +1079,22 @@ export class TelegramConnector {
           state.draft.text = '';
           state.draft.activity = null;
         }
-        // Unsent, it is not counted as sent, so the completion carries the answer instead.
-        if (!this.notifications.permits(controlEvent)) break;
-        if (state) state.sentOutput = true;
-        const header = controlEvent.source ? bold(this.labelFor(controlEvent.session_id, controlEvent.source)) : undefined;
-        await this.sendLongText(controlEvent.text, controlEvent.session_id, this.categoryOf(controlEvent), header);
+        await this.words.output(controlEvent);
         break;
       }
 
       case 'turn.completed':
       case 'session.settled': {
-        if (controlEvent.plan_ready) { this.turns.delete(controlEvent.session_id); break; }
         const completed = turnCompletion(controlEvent, this.sessions.get(controlEvent.session_id)?.origin);
         if (!completed) break;
-        const state = this.turns.get(controlEvent.session_id);
         this.stopTyping(controlEvent.session_id);
         this.endDraft(controlEvent.session_id);
-        const bits = [completed.duration_ms === null ? null : formatDuration(completed.duration_ms, this.i18n), formatCost(completed.cost_usd)].filter(Boolean);
+        this.turns.delete(controlEvent.session_id);
+        const message = await this.words.completed(controlEvent, completed);
+        if (!message) break;
+        const running = this.notifications.running(controlEvent);
+        const bits = [completed.duration_ms === null ? null : formatDuration(completed.duration_ms, this.i18n), formatCost(completed.cost_usd),
+          running > 0 ? this.t('common.stillRunning', { count: running }) : null].filter(Boolean);
         const header = [
           completed.interrupted
             ? `⏹ ${this.h('bot.stopped')}`
@@ -1084,23 +1105,14 @@ export class TelegramConnector {
           ...(bits.length > 0 ? [escapeHtml(bits.join(' · '))] : []),
         ].join(' · ');
         // Nobody is going to ask what happened, so this message has to say it.
-        // `turn.output` already carried the agent's prose for this Turn when there
-        // was any; repeating it under a "Done" header would say everything twice.
-        if (this.notifications.permits(controlEvent)) {
-          const category = this.categoryOf(controlEvent);
-          if (!state?.sentOutput && completed.result) {
-            await this.sendLongText(completed.result, controlEvent.session_id, category, header);
-          } else {
-            await this.send(header, category, {}, controlEvent.session_id);
-          }
-        }
-        this.turns.delete(controlEvent.session_id);
+        if (message.words) await this.sendLongText(message.words, controlEvent.session_id, message.category, header);
+        else await this.send(header, message.category, {}, controlEvent.session_id);
         break;
       }
 
       case 'approval.requested': {
         if (this.operatorId === null || this.chatId === null) break;
-        await this.sendApprovalCard(controlEvent);
+        await this.sendApprovalCard({ ...controlEvent, said: await this.words.asked(controlEvent) });
         break;
       }
 
@@ -1146,6 +1158,7 @@ export class TelegramConnector {
       }
 
       case 'session.exited': {
+        await this.words.exited(controlEvent.session_id);
         this.stopTyping(controlEvent.session_id);
         this.endDraft(controlEvent.session_id);
         this.turns.delete(controlEvent.session_id);
@@ -1191,6 +1204,7 @@ export class TelegramConnector {
       default:
         break;
     }
+    if (ended) await this.fileInbox.handle(controlEvent);
   }
 
   /**
@@ -1234,7 +1248,7 @@ export class TelegramConnector {
     if (message && prose.length > DEFAULT_LIMIT) await this.expand(approval.approval_id, category);
   }
 
-  private clarificationHtml(approval: ApprovalRequestedEvent, questions: ClarificationQuestion[]): string {
+  private clarificationHtml(approval: AskedRequest, questions: ClarificationQuestion[]): string {
     const progress = this.answers.get(approval.approval_id);
     const chosen = progress?.chosen ?? [];
     const committed = progress?.committed ?? [];
@@ -1243,10 +1257,11 @@ export class TelegramConnector {
     const lines = form
       ? [
           `📝 ${bold(this.t('bot.formFrom', { server: this.formServer(approval) }))} · ${bold(this.labelFor(approval.session_id, approval.project))}`,
+          ...this.saidFirst(approval.said),
           ...renderMarkdown(prosePreview(formMessage(approval), 600)),
           '',
         ]
-      : [`❓ ${bold(this.t('bot.askingYou'))} · ${bold(this.labelFor(approval.session_id, approval.project))}`, ''];
+      : [`❓ ${bold(this.t('bot.askingYou'))} · ${bold(this.labelFor(approval.session_id, approval.project))}`, ...this.saidFirst(approval.said), ''];
     // Everything agent-authored is clamped: Telegram rejects over-long messages
     // outright rather than truncating, and a dropped card is a Parked Session
     // the Operator never hears about.
@@ -1477,7 +1492,7 @@ export class TelegramConnector {
     }
   }
 
-  private async sendApprovalCard(approval: ApprovalRequestedEvent): Promise<void> {
+  private async sendApprovalCard(approval: AskedRequest): Promise<void> {
     if (approval.kind !== 'approval' && approval.questions && approval.questions.length > 0) {
       return this.sendClarificationCard(approval, approval.questions);
     }
@@ -1487,6 +1502,7 @@ export class TelegramConnector {
 
     const header = [
       `⏸️ ${bold(this.t('bot.approvalNeeded'))} · ${bold(this.labelFor(approval.session_id, approval.project))}`,
+      ...this.saidFirst(approval.said),
       `${bold(card.headline)}`,
     ].join('\n');
     // The old footer said the buttons never expire. Telegram's do not; the agent's
@@ -1738,16 +1754,16 @@ export class TelegramConnector {
   /**
    * Starts drafting a Turn, with an empty draft straight away: Telegram shows that as
    * "Thinking…" with the Stop button, so the task is stoppable from its first second
-   * rather than from its first word. False when drafts are not available here.
+   * rather than from its first word. False when drafts are not available here, or what
+   * they show is switched off.
    */
-  private beginDraft(sessionId: string, category: NotificationCategory): boolean {
+  private beginDraft(sessionId: string): boolean {
     const state = this.turns.get(sessionId);
     const chatId = this.chatId;
     // Drafts exist only in private chats, whose ids are positive; a group's are not.
-    if (!state || this.draftsUnavailable || chatId === null || chatId <= 0) return false;
+    if (!state || this.draftsUnavailable || chatId === null || chatId <= 0 || !this.notifications.allows('progress')) return false;
     const draft: DraftState = {
       id: this.nextDraftId++,
-      category,
       text: '',
       activity: null,
       paused: false,
@@ -1781,9 +1797,9 @@ export class TelegramConnector {
   private async flushDraft(sessionId: string, draft: DraftState): Promise<void> {
     const chatId = this.chatId;
     if (chatId === null || this.turns.get(sessionId)?.draft !== draft) return;
-    // Asked of every draft, as of every output message: switched off mid-Turn, the preview
-    // stops, and the Turn shows as typing, as one started with the output off does.
-    if (!this.notifications.allows(draft.category)) {
+    // Asked of every draft, as of every message: switched off mid-Turn, the preview stops,
+    // and the Turn shows as typing, as one started with progress off does.
+    if (!this.notifications.allows('progress')) {
       this.endDraft(sessionId);
       if (!draft.paused) this.startTyping(sessionId);
       return;
@@ -1810,7 +1826,7 @@ export class TelegramConnector {
         text: parts.filter(Boolean).join('\n\n'),
         parse_mode: 'HTML',
         can_stop: true,
-      }, draft.category);
+      }, 'progress');
     } catch (error) {
       if (error instanceof TelegramError && error.statusCode === 400) {
         // Not a private chat, or a server that predates drafts: either way, every
@@ -1948,6 +1964,12 @@ export class TelegramConnector {
     this.pending = new Map(live);
     this.options.store.set(PENDING_KEY, JSON.stringify(Object.fromEntries(live)));
   }
+}
+
+/** The plan as its card holds it, or null when it is too long for one message. */
+function wholePlan(value: IncomingPlan): string[] | null {
+  const pages = renderMarkdown(value.text, DEFAULT_LIMIT - PLAN_CARD_ROOM);
+  return pages.length > 1 ? null : pages;
 }
 
 /** What the spinner says when a button is pressed, before any work is done. */

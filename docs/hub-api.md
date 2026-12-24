@@ -1147,17 +1147,19 @@ A Proposal is `{"id", "number", "kind": "steps" | "follow_up" | "interrupt" | "e
 
 ### Notifications (User)
 
-Every message belongs to one category ([ADR-0029](./adr/0029-a-user-chooses-which-notifications-reach-them.md), [ADR-0044](./adr/0044-every-message-names-its-category.md)), and you choose, per category, what Activity shows (`activity`) and what your channels and phones send (`push`). Every category starts on. `push` covers each of your channels hosted on this HQ and Device push; a Leader's own channel sends everything. The Admin gets `403 users_only`.
+Every message belongs to one category ([ADR-0029](./adr/0029-a-user-chooses-which-notifications-reach-them.md), [ADR-0044](./adr/0044-every-message-names-its-category.md)), and you choose, per category, what Activity shows (`activity`) and what your channels and phones send (`push`). Every category starts on, except `progress` for `push` ([ADR-0052](./adr/0052-what-an-intern-says-on-its-way-is-not-its-result.md)). `push` covers each of your channels hosted on this HQ and Device push; a Leader's own channel sends everything. The Admin gets `403 users_only`.
 
 ```json
 { "groups": [
   { "id": "attention", "categories": [
     { "id": "approval", "locked": true, "activity": true, "push": true },
-    { "id": "reminder", "locked": false, "activity": true, "push": false } ] },
+    { "id": "reminder", "locked": false, "activity": true, "push": true } ] },
+  { "id": "work", "categories": [
+    { "id": "progress", "locked": false, "activity": true, "push": false } ] },
   { "id": "other", "categories": [
     { "id": "leader", "locked": false, "activity": false, "push": null } ] } ] }
 ```
-`activity` and `push` say whether that surface shows the category; null means it never appears there. The groups, in order, are `attention` (`approval`, `question`, `plan`, `reminder`), `yours` (`output`, `done`, `failed`, `files`: instructions you started), `agent` (`agent_turn`: an instruction the agent started itself, its output, result and file offer together), `other` (`exit`, `warning`, `info`, `online`, `auto_update`: HQ's notice that a Leader it updated on its own did not follow it, [ADR-0042](./adr/0042-leaders-follow-hq-updates.md); `task`: an intern started, resumed, observed, archived or restored; `leader`: a Leader connected or disconnected) and `answers` (`reply`: a channel's answer to your own command or tap; `secretary`: what the Secretary says in a chat). `files`, `online`, `reply` and `secretary` exist only in a chat, and `task` and `leader` only in Activity. A `locked` category is a request an agent waits on, or an answer to you, and is always sent and shown.
+`activity` and `push` say whether that surface shows the category; null means it never appears there. The groups, in order, are `attention` (`approval`, `question`, `plan`, `reminder`), `work` (`progress`: a sentence or two an intern says on its way; `output`: what it writes on the way that is 300 characters or longer, or holds a heading, list, table or code block; `done` and `failed`: how an instruction of yours ended, with its result; `files`; `agent_turn`: an instruction the agent started itself, its output, result and file offer together, but not its `progress`), `other` (`exit`, `warning`, `info`, `online`, `auto_update`: HQ's notice that a Leader it updated on its own did not follow it, [ADR-0042](./adr/0042-leaders-follow-hq-updates.md); `task`: an intern started, resumed, observed, archived or restored; `leader`: a Leader connected or disconnected) and `answers` (`reply`: a channel's answer to your own command or tap; `secretary`: what the Secretary says in a chat). `files`, `online`, `reply` and `secretary` exist only in a chat, and `task` and `leader` only in Activity. A `locked` category is a request an agent waits on, or an answer to you, and is always sent and shown.
 
 - `GET /api/v1/notifications` returns the view above.
 - `PUT /api/v1/notifications/:category {"on": true | false, "surface"?: "activity" | "push"}` switches one category on one surface and returns the view. Without `surface` it is `push`. The body holds those two fields and nothing else (`400 bad_request`). An unknown id is `404 unknown_category`, a locked one `409 category_locked`, and one the surface never shows `409 category_not_on_surface`. One category changes per call, so two devices switching different categories both keep theirs. The next message any of your channels sends already follows it, and every stream of yours gets `notifications.changed`.
@@ -1199,6 +1201,10 @@ wss://<hub>/api/v1/stream[?recent=<n>&since=<seq>&epoch=<hub_epoch>]
   "received_at": 1790000000100, "category": "approval", "event": { "type": "approval.requested", "ts": …, … } }
 ```
 `category` is the category of the message the event makes, or null for one that makes none, such as `turn.started` ([ADR-0044](./adr/0044-every-message-names-its-category.md)). HQ names it, having seen every event before it, so a client need not know who started a Turn. Frames kept by an older HQ have no `category`.
+
+`running`, on a `turn.completed` or `session.settled`, says how much of the intern's own background work goes on: tasks still running, and one-time wake-ups it set itself. It is absent when there is none.
+
+An instruction's last words come twice: as a `turn.output`, which cannot say that it is the last and is named by its length and form alone, and as the `result` of the `turn.completed` that follows. To show them once, let the completion replace an output of the same instruction with the same words ([ADR-0052](./adr/0052-what-an-intern-says-on-its-way-is-not-its-result.md)).
 
 `seq` is **null** for `turn.delta` and `turn.activity`. That progress is delivered live but never buffered or replayed, because `turn.output` carries the full text afterwards. The `*.result` query replies are never sent.
 
@@ -1333,7 +1339,7 @@ A payload could cross Apple's or Google's servers, so it **never carries `tool_i
   "title": "[Approval] Approval needed · edge", "body": "boss-agent: Bash" }
 ```
 
-`category` is the message's category, and `title` starts with its name ([ADR-0044](./adr/0044-every-message-names-its-category.md)). A category switched off for `push` is not pushed, except a decision, which clears its Approval from every phone.
+`category` is the message's category, and `title` starts with its name ([ADR-0044](./adr/0044-every-message-names-its-category.md)). A category switched off for `push` is not pushed, except a decision, which clears its Approval from every phone. A completion named `progress` is never pushed: the intern only reported in while its background work goes on.
 
 | `kind` | Sent when | `collapse_id` |
 |---|---|---|

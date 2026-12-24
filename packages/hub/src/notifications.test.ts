@@ -24,20 +24,20 @@ describe('Client API: notification categories', () => {
 
     const fresh = await call(hub, 'GET', '/api/v1/notifications');
     assert.equal(fresh.status, 200);
-    assert.deepEqual([offIn(fresh.json as View), offIn(fresh.json as View, 'activity')], [[], []], 'everything starts on');
+    assert.deepEqual([offIn(fresh.json as View), offIn(fresh.json as View, 'activity')], [['progress'], []], 'everything starts on but progress, for the channels');
 
     // Two devices switching different rows: the second keeps the first.
     assert.equal((await call(hub, 'PUT', '/api/v1/notifications/output', { body: { on: false } })).status, 200);
     const second = await call(hub, 'PUT', '/api/v1/notifications/agent_turn', { body: { on: false } });
-    assert.deepEqual(offIn(second.json as View), ['output', 'agent_turn']);
-    assert.deepEqual(hub.store.notificationsOff(hub.user.id), ['output', 'agent_turn']);
+    assert.deepEqual(offIn(second.json as View), ['progress', 'output', 'agent_turn']);
+    assert.deepEqual(hub.store.notificationsOff(hub.user.id), ['progress', 'output', 'agent_turn']);
 
     // Activity is a choice of its own: hiding a category there leaves the channels alone.
     const hidden = await call(hub, 'PUT', '/api/v1/notifications/output', { body: { on: false, surface: 'activity' } });
-    assert.deepEqual([offIn(hidden.json as View), offIn(hidden.json as View, 'activity')], [['output', 'agent_turn'], ['output']]);
+    assert.deepEqual([offIn(hidden.json as View), offIn(hidden.json as View, 'activity')], [['progress', 'output', 'agent_turn'], ['output']]);
     assert.deepEqual(hub.store.notificationsOff(hub.user.id, 'activity'), ['output']);
 
-    assert.deepEqual(offIn((await call(hub, 'GET', '/api/v1/notifications', { token: bob })).json as View), [], 'another User is untouched');
+    assert.deepEqual(offIn((await call(hub, 'GET', '/api/v1/notifications', { token: bob })).json as View), ['progress'], 'another User is untouched');
     assert.equal((await call(hub, 'GET', '/api/v1/notifications', { token: admin })).json.error.code, 'users_only');
   });
 

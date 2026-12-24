@@ -5,6 +5,8 @@ export interface IncomingPlan {
   session_id: string;
   plan: PlanConfirmation;
   text: string;
+  /** The line its agent said right before it, which its card carries (ADR-0052). */
+  said?: string;
 }
 
 /** Shared version checks, recovery and explicit text commands for every channel. */
@@ -21,7 +23,7 @@ export class PlanInbox {
     i18n: BossTranslator;
     actor(): string;
     show(plan: IncomingPlan): Promise<void>;
-    close(id: string, message: string): Promise<void>;
+    close(plan: IncomingPlan, message: string): Promise<void>;
     say(text: string): Promise<unknown>;
   }) {
     try {
@@ -35,7 +37,8 @@ export class PlanInbox {
 
   private save(): void { this.deps.store.set('plan_inbox', JSON.stringify([...this.plans.values()].slice(-200))); }
 
-  async handle(e: ControlEvent): Promise<boolean> {
+  /** `said` is what the agent said right before a plan it has just made ready. */
+  async handle(e: ControlEvent, said: string | null = null): Promise<boolean> {
     if (e.type === 'inventory.result') {
       const ids = new Set<string>();
       for (const session of e.sessions) {
@@ -43,8 +46,9 @@ export class PlanInbox {
         if (!plan) continue;
         ids.add(plan.plan_id);
         const offline = session.stale === true;
+        const known = this.plans.get(plan.plan_id);
         await this.remember({ session_id: session.session_id, plan: offline ? { ...plan, capabilities: { execute: false, feedback: false } } : plan,
-          text: this.plans.get(plan.plan_id)?.text ?? plan.preview });
+          text: known?.text ?? plan.preview, ...(known?.said ? { said: known.said } : {}) });
       }
       for (const id of [...this.plans.keys()]) if (!ids.has(id)) await this.remove(id, this.deps.i18n.t('plan.outcome.unavailable'));
       return false;
@@ -54,7 +58,9 @@ export class PlanInbox {
         this.submitting.delete(e.plan.plan_id);
         for (const [request, id] of this.actions) if (id === e.plan.plan_id) this.actions.delete(request);
       }
-      const rendering = this.remember({ session_id: e.session_id, plan: e.plan, text: e.plan_text ?? this.plans.get(e.plan.plan_id)?.text ?? e.plan.preview });
+      const known = this.plans.get(e.plan.plan_id);
+      const line = said ?? known?.said;
+      const rendering = this.remember({ session_id: e.session_id, plan: e.plan, text: e.plan_text ?? known?.text ?? e.plan.preview, ...(line ? { said: line } : {}) });
       if (e.plan.state === 'editing') {
         this.continuing.delete(e.plan.plan_id);
         const text = this.feedback.get(e.plan.plan_id);
@@ -92,9 +98,11 @@ export class PlanInbox {
     this.continuing.delete(id);
     this.feedback.delete(id);
     for (const [request, plan] of this.actions) if (plan === id) this.actions.delete(request);
-    if (!this.plans.delete(id)) return;
+    const value = this.plans.get(id);
+    if (!value) return;
+    this.plans.delete(id);
     this.save();
-    await this.deps.close(id, message);
+    await this.deps.close(value, message);
   }
 
   async respond(id: string, action: PlanAction, text?: string): Promise<void> {

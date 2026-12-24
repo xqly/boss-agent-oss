@@ -84,8 +84,10 @@ export class PushDispatcher {
     const gate = this.gateFor(owner);
     gate.observe(e, node);
     const category = gate.category(e, node);
-    const unlabelled = category === null ? null : this.messageFor(node, e);
-    if (!unlabelled || category === null) return;
+    // An intern reporting in while its own work goes on has finished nothing a phone could announce (ADR-0052).
+    if (category === null || category === 'progress') return;
+    const unlabelled = this.messageFor(node, e, gate.running(e, node));
+    if (!unlabelled) return;
     // A decision clears its Approval from every other phone, whatever the User muted.
     if (e.type !== 'approval.decided' && !gate.allows(category)) return;
     const message = this.labelled(unlabelled, category);
@@ -157,8 +159,8 @@ export class PushDispatcher {
     return gate;
   }
 
-  /** What a lock screen shows of `e`, before `handle` names its category. */
-  messageFor(node: string, e: ControlEvent): Omit<PushMessage, 'category'> | null {
+  /** What a lock screen shows of `e`, before `handle` names its category. `running` is what goes on after a completion. */
+  messageFor(node: string, e: ControlEvent, running = 0): Omit<PushMessage, 'category'> | null {
     const { t, has } = this.i18n;
     const blank = {
       node,
@@ -207,6 +209,7 @@ export class PushDispatcher {
         const completed = turnCompletion(e, session?.origin);
         if (!completed) return null;
         const project = session?.project ?? null;
+        const label = session ? sessionLabel(session.session_id, session.project, session.title || t('common.unnamedSession', { id: abbreviateSessionId(session.session_id) }), session.cwd) : e.session_id;
         return {
           ...blank,
           kind: e.type,
@@ -214,7 +217,7 @@ export class PushDispatcher {
           session_id: e.session_id,
           project,
           title: t(completed.interrupted ? 'push.stopped' : completed.is_error ? 'push.failed' : 'push.done', { node }),
-          body: session ? sessionLabel(session.session_id, session.project, session.title || t('common.unnamedSession', { id: abbreviateSessionId(session.session_id) }), session.cwd) : e.session_id,
+          body: running > 0 ? `${label} · ${t('common.stillRunning', { count: running })}` : label,
         };
       }
       default:

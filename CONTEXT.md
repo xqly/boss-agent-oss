@@ -297,6 +297,14 @@ categories reach them; Approvals, questions and plans to confirm are always sent
 ([ADR-0029](./docs/adr/0029-a-user-chooses-which-notifications-reach-them.md)).
 _Avoid_: tag, label, push type
 
+**Progress**:
+What an Intern says on its way in a sentence or two: under 300 characters, without a
+heading, list, table or code block. Longer words on the way are its **Output**. The last
+words of an Instruction are neither: they are its **Result**, and the message that says it
+ended carries them
+([ADR-0052](./docs/adr/0052-what-an-intern-says-on-its-way-is-not-its-result.md)).
+_Avoid_: narration, commentary, chatter
+
 **Agent Adapter**:
 The component that translates one specific agent CLI's event stream into normalised Session events.
 _Avoid_: driver, provider, backend, runner

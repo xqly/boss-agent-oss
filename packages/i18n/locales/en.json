@@ -19,6 +19,10 @@
   },
   "common": {
     "unnamedSession": "Unnamed-{id}",
+    "stillRunning": {
+      "one": "{count} background task still running",
+      "other": "{count} background tasks still running"
+    },
     "duration": {
       "ms": "{n}ms",
       "seconds": "{n}s",
@@ -1066,8 +1070,7 @@
       "hidden": "{category}: hidden from Activity",
       "groups": {
         "attention": "Needs you",
-        "yours": "Instructions you gave",
-        "agent": "Work the intern started itself",
+        "work": "The intern's work",
         "other": "Problems and notices",
         "answers": "Answers to you"
       },
@@ -1076,6 +1079,7 @@
         "question": "Question",
         "plan": "Plan",
         "reminder": "Reminder",
+        "progress": "Progress",
         "output": "Output",
         "done": "Done",
         "failed": "Not done",
@@ -1119,7 +1123,7 @@
         "new": "Or name the Project yourself: /new <leader>/<project> <message>. After you tap a Project, the bot names it in this form.",
         "flags": "Options go before the message. --codex or --claude chooses the intern; --plan, --accept-edits, --read-only or --mode <mode> chooses one of its modes.",
         "refused": "A mode the intern does not have is refused, and the reply lists the modes it has.",
-        "quiet": "The bot does not announce the start. Next you see what the intern writes, or a card asking you something.",
+        "quiet": "The bot does not announce the start. Next you see a card asking you something, or the result.",
         "textOnly": "The bot reads text only. Images, files and voice messages are ignored, with no reply.",
         "assistant": "On an HQ that runs the Secretary, typing in the Feishu chat goes to the Secretary instead: tasks start from its proposals, with Start or /confirm <proposal>, and /new, /task and /continue are not offered there."
       },
@@ -1138,7 +1142,7 @@
       },
       "follow": {
         "title": "Follow and halt work",
-        "output": "The bot sends what the intern writes, then a closing line: {done}, {failed} or {stopped}, with the task's name and, when known, how long it took and what it cost.",
+        "output": "When an instruction ends, the bot sends one message: {done}, {failed} or {stopped}, with the task's name, how long it took and what it cost when known, and the intern's closing words in full.",
         "status": "/status lists your Leaders, online or offline, and your interns by state. /pending lists what waits on you, with the command for each.",
         "stop": "/stop halts what an intern is doing and keeps the intern: at once when only one is working, otherwise after asking which. /kill lets an intern go, and always asks which.",
         "terminal": "Interns you started in a terminal are listed too, marked {terminal}. Some cannot be halted from chat; halt those in the terminal."
@@ -1147,8 +1151,9 @@
         "title": "Choose what you are told",
         "choose": "{notifications} chooses, kind by kind, what Activity shows and what your channels and phone send. A change applies at once.",
         "always": "Approvals, questions and forms, and plans to confirm are always sent and shown: the intern waits until you answer. Replies to your chat commands and the Secretary's answers are always sent too.",
-        "output": "With {output} off, each instruction sends one closing message, and it carries the intern's final answer.",
-        "agent": "{agentTurns} marks work no message of yours began, such as a background task reporting back or a scheduled wake-up.",
+        "progress": "{progress} is a sentence or two the intern says on its way. Activity keeps one line of it per task, and your channels send none of it until you switch it on.",
+        "output": "{output} is what it writes on its way that is worth reading by itself: 300 characters or more, or a list, a table, a heading or code.",
+        "agent": "{agentTurns} marks the results of work no message of yours began, such as a background task reporting back or a scheduled wake-up.",
         "notices": "{warnings} covers a chat command of yours that failed too, so switching it off hides that as well.",
         "labels": "Every message, and every line in Activity, is labelled with its kind. In Activity, tap the label to change that kind's switches. A card that is updated keeps its kind."
       },
@@ -1187,7 +1192,7 @@
         "long": "Long output arrives as its first part plus a file holding all of it."
       },
       "telegram": {
-        "draft": "In a private chat a working intern shows a live draft with Telegram’s own stop button. A group shows only typing…, so send /stop there.",
+        "draft": "In a private chat, once you switch {progress} on for your channels, a working intern shows a live draft with Telegram’s own stop button. Otherwise the chat shows only typing…, so send /stop.",
         "presses": "A button press reaches the bot only within about two and a half minutes; a typed command is kept for about a day. After an outage, type the command.",
         "onePoller": "Only one program may receive a bot's messages. Do not use the same bot token anywhere else.",
         "long": "Long output arrives as its first part plus a file holding all of it. Shorter output may span several messages."
@@ -1723,6 +1728,7 @@
     "stillWaiting": "Still waiting on {id}",
     "formFrom": "A form from {server}",
     "askingYou": "Asking you",
+    "internSays": "The intern says: {words}",
     "mayStopWaiting": "The intern may stop waiting.",
     "answerableFor": "Answerable for about {duration}.",
     "restartLoss": "A press while I am restarting can be lost.",

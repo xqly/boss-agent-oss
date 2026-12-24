@@ -177,6 +177,12 @@ export interface EventEnvelope {
    * know who started a Turn. Absent from frames an older HQ kept.
    */
   category?: NotificationCategory | null;
+  /**
+   * On a completion, how much of the Session's background work goes on: tasks still
+   * running, and wake-ups the agent set itself to carry on with (ADR-0052). Absent when
+   * none does.
+   */
+  running?: number;
 }
 
 /**

@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { NODE_STATUS_CATEGORY, NotificationGate, QUERY_RESULT_TYPES, isShellViewerEvent, type ControlEvent } from '@boss/protocol';
+import { NODE_STATUS_CATEGORY, NotificationGate, QUERY_RESULT_TYPES, event, isShellViewerEvent, type ControlEvent } from '@boss/protocol';
 import type { HubStore } from './store.js';
 import type { EventEnvelope, FeedFrame, NodeStatusFrame, SessionReadFrame } from './wire.js';
 
@@ -20,8 +20,9 @@ import type { EventEnvelope, FeedFrame, NodeStatusFrame, SessionReadFrame } from
  * and nothing more.
  *
  * Each frame also carries the category of the message it makes (ADR-0044), named here
- * because only the feed sees every event in order: who started a Turn, and what a
- * decided request had asked, come from events a page may no longer hold.
+ * because only the feed sees every event in order: who started a Turn, what a decided
+ * request had asked, and what goes on once a Turn has ended (ADR-0052), come from events
+ * a page may no longer hold.
  */
 
 export interface FeedReplay {
@@ -86,7 +87,7 @@ export class EventFeed {
       node,
       received_at: receivedAt,
       event: controlEvent,
-      category: this.categories.category(controlEvent, node),
+      ...this.stamp(controlEvent, node),
     };
     if (!live && !this.keep(envelope, owner)) { this.lastSeq--; return null; }
     this.fanOut(envelope, owner);
@@ -164,12 +165,28 @@ export class EventFeed {
     };
   }
 
-  /** A kept frame read back, with the category an older HQ did not record; also teaches the gate what came before. */
+  /** What only HQ can say of an event, having seen every one before it. */
+  private stamp(controlEvent: ControlEvent, node: string): Pick<EventEnvelope, 'category' | 'running'> {
+    const running = this.categories.running(controlEvent, node);
+    return { category: this.categories.category(controlEvent, node), ...(running > 0 ? { running } : {}) };
+  }
+
+  /**
+   * A kept frame read back; it also teaches the gate what came before. An older HQ gave no
+   * category, or called every word an agent said output (ADR-0052), so those are named
+   * again. Any other stamp stands: what it was made from may no longer be kept.
+   */
   private categorise(frame: FeedFrame): FeedFrame {
     if (frame.t === 'node.status') return { ...frame, category: NODE_STATUS_CATEGORY };
     if (frame.t !== 'event') return frame;
-    this.categories.observe(frame.event, frame.node);
-    return frame.category === undefined ? { ...frame, category: this.categories.category(frame.event, frame.node) } : frame;
+    const { event: kept, node } = frame;
+    this.categories.observe(kept, node);
+    if (frame.category !== undefined && frame.category !== 'output' && frame.category !== 'agent_turn') return frame;
+    // The stamp still says who started the Turn, when its start is no longer kept.
+    if (frame.category === 'agent_turn' && (kept.type === 'turn.output' || kept.type === 'turn.completed')) {
+      this.categories.observe(event({ type: 'turn.started', session_id: kept.session_id, turn_id: kept.turn_id, trigger: 'native' }), node);
+    }
+    return { ...frame, ...this.stamp(kept, node) };
   }
 
   private keep(frame: FeedFrame, owner: string): boolean {

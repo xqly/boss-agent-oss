@@ -233,6 +233,7 @@ describe('Hub delivery', () => {
     h.emit({ type: 'turn.delta', source: 'alpha', session_id: 's_task~alpha', turn_id: 't_one~alpha', text: 'Relayed draft' });
     await waitFor(() => h.api.drafts.some((draft) => draft.text?.includes('Relayed draft') && draft.text.includes('alpha')), 'the attributed draft');
     h.emit({ type: 'turn.output', source: 'alpha', session_id: 's_task~alpha', turn_id: 't_one~alpha', text: 'Relayed prose' });
+    h.emit({ type: 'turn.activity', source: 'alpha', session_id: 's_task~alpha', turn_id: 't_one~alpha', tool_name: 'Bash' });
     await waitFor(() => h.api.sent.some((sent) => sent.text.includes('Relayed prose') && sent.text.includes('alpha')), 'the attributed prose');
     const id = `ab12cd34~${'n'.repeat(32)}`;
     const snapshot = {
@@ -1082,7 +1083,7 @@ describe('streaming a Turn as a draft, and stopping it', () => {
 
     h.emit({ type: 'turn.delta', session_id: 's_app000000', turn_id: 't_1', text: 'Looking at <the> ' });
     h.emit({ type: 'turn.delta', session_id: 's_app000000', turn_id: 't_1', text: 'build.' });
-    await waitFor(() => h.api.drafts.some((draft) => draft.text === '[Output] Looking at &lt;the&gt; build.'), 'the prose, escaped');
+    await waitFor(() => h.api.drafts.some((draft) => draft.text === '[Progress] Looking at &lt;the&gt; build.'), 'the prose, escaped');
     const id = h.api.drafts[0]!.draft_id;
     assert.ok(h.api.drafts.every((draft) => draft.draft_id === id), 'one draft id for the Turn, so updates animate');
 
@@ -1145,16 +1146,21 @@ describe('streaming a Turn as a draft, and stopping it', () => {
     await h.stop();
   });
 
-  it('stops the preview once the output is switched off, as it stops the output', async () => {
-    let output = true;
-    const h = await harness({ streamDrafts: true }, createMemoryStore(), undefined, undefined, (category) => category !== 'output' || output);
+  it('stops the preview once progress is switched off, and begins none while it is', async () => {
+    let progress = true;
+    const h = await harness({ streamDrafts: true }, createMemoryStore(), undefined, undefined, (category) => category !== 'progress' || progress);
     h.emit({ type: 'turn.started', session_id: 's_app000000', turn_id: 't_1' });
     h.emit({ type: 'turn.delta', session_id: 's_app000000', turn_id: 't_1', text: 'Looking' });
     await waitFor(() => h.api.drafts.some((draft) => draft.text?.includes('Looking')), 'the draft');
-    output = false;
+    progress = false;
     h.emit({ type: 'turn.delta', session_id: 's_app000000', turn_id: 't_1', text: ' at the build.' });
     await waitFor(() => h.api.actions.includes('typing'), 'typing instead');
     assert.ok(!h.api.drafts.some((draft) => draft.text?.includes('the build')));
+    const drafted = h.api.drafts.length;
+    h.api.actions.length = 0;
+    h.emit({ type: 'turn.started', session_id: 's_app000000', turn_id: 't_2' });
+    await waitFor(() => h.api.actions.includes('typing'), 'typing from the start');
+    assert.equal(h.api.drafts.length, drafted);
     await h.stop();
   });
 
@@ -1255,6 +1261,7 @@ describe('turn rendering', () => {
     h.api.refuse = (text) => text.includes('<b>one</b>');
     h.emit({ type: 'turn.started', session_id: 's_app000000', turn_id: 't_1' });
     h.emit({ type: 'turn.output', session_id: 's_app000000', turn_id: 't_1', text: '## Plan\n\n- **one** & <two>' });
+    h.emit({ type: 'turn.activity', session_id: 's_app000000', turn_id: 't_1', tool_name: 'Bash' });
     await waitFor(() => h.api.sent.some((sent) => sent.text.includes('one')), 'the plain retry');
     assert.deepEqual(
       h.api.sent.filter((sent) => sent.text.includes('one')).map((sent) => sent.text),
@@ -1263,7 +1270,7 @@ describe('turn rendering', () => {
     await h.stop();
   });
 
-  it('sends output, then a settled footer, and keeps a typing indicator alive', async () => {
+  it('tells the end of a Turn once, with its last words, and keeps a typing indicator alive', async () => {
     const h = await harness();
     h.emit({ type: 'turn.started', session_id: 's_app000000', turn_id: 't_1' });
     h.emit({ type: 'turn.activity', session_id: 's_app000000', turn_id: 't_1', tool_name: 'Bash' });
@@ -1278,15 +1285,12 @@ describe('turn rendering', () => {
       duration_ms: 3_400,
       cost_usd: 0.021,
     });
-    // Wait on the duration, not on the word "Done": the fixture's own output starts
-    // with "Done.", so waiting on that would race the footer it is meant to be for.
-    await waitFor(() => h.api.sent.some((sent) => sent.text.includes('3.4s')), 'the footer');
+    await waitFor(() => h.api.sent.some((sent) => sent.text.includes('3.4s')), 'the end of the Turn');
 
     assert.ok(h.api.actions.includes('typing'));
     const texts = h.api.sent.map((sent) => sent.text);
     assert.equal(texts.filter((text) => text.includes('Two files changed')).length, 1, 'the result must not be sent twice');
-    assert.match(texts.at(-1)!, /3\.4s/);
-    assert.match(texts.at(-1)!, /\$0\.02/);
+    assert.match(texts.at(-1)!, /3\.4s.*\$0\.02[\s\S]*Two files changed/);
     await h.stop();
   });
 
@@ -1317,6 +1321,7 @@ describe('turn rendering', () => {
     const h = await harness({ documentThresholdChars: 1_000 });
     h.emit({ type: 'turn.started', session_id: 's_app000000', turn_id: 't_1' });
     h.emit({ type: 'turn.output', session_id: 's_app000000', turn_id: 't_1', text: 'x'.repeat(5_000) });
+    h.emit({ type: 'turn.activity', session_id: 's_app000000', turn_id: 't_1', tool_name: 'Bash' });
     await waitFor(() => h.api.documents.length >= 1, 'the attachment');
     assert.equal(h.api.documents[0]!.content.length, 5_000);
     // One teaser message, not ten pages.
@@ -1409,6 +1414,28 @@ describe('plan confirmation cards', () => {
     assert.equal((card.text.match(/<b>/g) ?? []).length, (card.text.match(/<\/b>/g) ?? []).length);
     await waitFor(() => h.api.documents.length > 0, 'complete request attachment');
     assert.equal(JSON.parse(h.api.documents[0]!.content).questions[0].options.length, 30);
+    await h.stop();
+  });
+
+  it('holds a plan that fits on its card, under the line said before it, and sends a longer one ahead of it', async () => {
+    const h = await harness();
+    const greeting = h.api.sent.length;
+    const ask = (plan_id: string, plan_text: string) => h.emit({ type: 'plan.ready', session_id: 's_app000000', plan_text,
+      plan: { plan_id, turn_id: 't_1', requested_at: 1, preview: plan_text.slice(0, 500), state: 'pending', capabilities: { execute: true, feedback: true } } });
+    h.emit({ type: 'turn.output', session_id: 's_app000000', turn_id: 't_1', text: 'Here is what I would do.' });
+    ask('plan-short000', `${'one step after another '.repeat(40)}LAST STEP`);
+    await waitFor(() => h.api.sent.some((sent) => sent.text.includes('LAST STEP')), 'the plan');
+    assert.equal(h.api.sent.length, greeting + 1);
+    assert.match(h.api.sent.at(-1)!.text, /intern says: Here is what I would do\.[\s\S]*LAST STEP/);
+    assert.equal(h.api.sent.at(-1)!.reply_markup!.inline_keyboard.flat().length, 2);
+    h.emit({ type: 'plan.resolved', session_id: 's_app000000', plan_id: 'plan-short000', outcome: 'executed', decided_by: 'web' });
+    await waitFor(() => h.api.edits.length === 1, 'the answered plan');
+    assert.match(h.api.edits[0]!.text!, /execution started[\s\S]*LAST STEP/);
+
+    ask('plan-long0000', `${'one step after another '.repeat(170)}FINAL STEP`);
+    await waitFor(() => h.api.sent.at(-1)!.reply_markup?.inline_keyboard.flat().length === 2 && h.api.sent.length > greeting + 2, 'the long plan and its card');
+    assert.ok(h.api.sent.slice(greeting + 1, -1).some((sent) => sent.text.includes('FINAL STEP')), 'the whole plan first');
+    assert.ok(renderedLength(h.api.sent.at(-1)!.text) <= 3_800);
     await h.stop();
   });
 

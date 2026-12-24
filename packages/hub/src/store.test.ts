@@ -153,7 +153,7 @@ describe('HubStore on disk', () => {
     old.close();
 
     const upgraded = new HubStore(path);
-    assert.equal(upgraded.schemaVersion, 23);
+    assert.equal(upgraded.schemaVersion, 24);
     assert.ok(upgraded.listUsers().every((user) => user.can_update === 0));
     assert.equal(upgraded.signedIn('signin')?.user.password_hash, 'hash');
     assert.equal(upgraded.nodeByTokenHash('node-hash')?.owner_id, ann.id);
@@ -173,7 +173,7 @@ describe('HubStore on disk', () => {
     reopened.close();
   });
 
-  it('upgrades v11 Users with every notification on, and keeps each User\'s own choice across reopening', () => {
+  it('upgrades v11 Users to where a new one starts, and keeps each User\'s own choice across reopening', () => {
     const path = join(mkdtempSync(join(tmpdir(), 'boss-notifications-')), 'hub.db');
     const seed = new HubStore(path);
     const ann = seed.addUser({ username: 'ann', role: 'user', passwordHash: 'hash' });
@@ -188,10 +188,11 @@ describe('HubStore on disk', () => {
     old.close();
 
     const upgraded = new HubStore(path);
-    assert.equal(upgraded.schemaVersion, 23);
-    assert.deepEqual(upgraded.notificationsOff(ann.id), []);
+    assert.equal(upgraded.schemaVersion, 24);
+    assert.deepEqual(upgraded.notificationsOff(ann.id), ['progress']);
     assert.equal(upgraded.signedIn('signin')?.user.id, ann.id);
     assert.deepEqual(upgraded.listTodos(ann.id).map((todo) => todo.title), ['kept']);
+    assert.deepEqual(upgraded.setNotification(ann.id, 'progress', true), []);
     assert.deepEqual(upgraded.setNotification(ann.id, 'output', false), ['output']);
     assert.deepEqual(upgraded.setNotification(ann.id, 'online', false), ['output', 'online']);
     // A locked category cannot be stored as off, and the Admin has nothing to switch.
@@ -201,13 +202,44 @@ describe('HubStore on disk', () => {
 
     const reopened = new HubStore(path);
     assert.deepEqual(reopened.notificationsOff(ann.id), ['output', 'online']);
-    assert.deepEqual(reopened.notificationsOff(bob.id), []);
+    assert.deepEqual(reopened.notificationsOff(bob.id), ['progress']);
     assert.deepEqual(reopened.setNotification(ann.id, 'output', true), ['online']);
     // Activity's choice is its own (v21), and keeps only what Activity can show.
     assert.deepEqual(reopened.notificationsOff(ann.id, 'activity'), []);
     assert.deepEqual(reopened.setNotification(ann.id, 'output', false, 'activity'), ['output']);
     assert.deepEqual(reopened.setNotification(ann.id, 'online', false, 'activity'), ['output'], 'the greeting is never in Activity');
     assert.deepEqual(reopened.notificationsOff(ann.id), ['online']);
+    reopened.close();
+  });
+
+  it('starts every User of a v23 Hub with progress off for their channels, and keeps what else they chose (ADR-0052)', () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'boss-progress-')), 'hub.db');
+    const seed = new HubStore(path);
+    const [ann, bob, carol, dave] = ['ann', 'bob', 'carol', 'dave'].map((username) => seed.addUser({ username, role: 'user', passwordHash: 'hash' }).id);
+    assert.deepEqual([seed.notificationsOff(ann!), seed.notificationsOff(ann!, 'activity')], [['progress'], []], 'as a new User starts');
+    seed.close();
+    const old = new Database(path);
+    const kept = old.prepare('UPDATE users SET notifications_off = ?, activity_off = ? WHERE id = ?');
+    kept.run(null, null, ann);
+    kept.run('["output","done","online"]', '["output"]', bob);
+    kept.run('["agent_turn"]', '["agent_turn"]', carol);
+    kept.run('["done","online"]', '["done"]', dave);
+    old.pragma('user_version = 23');
+    old.close();
+
+    const upgraded = new HubStore(path);
+    const off = (id: string | undefined) => [upgraded.notificationsOff(id!), upgraded.notificationsOff(id!, 'activity')];
+    assert.equal(upgraded.schemaVersion, 24);
+    assert.deepEqual(off(ann), [['progress'], []]);
+    // These words were output until now, so whoever hid output from Activity still sees none of them.
+    assert.deepEqual(off(bob), [['progress', 'output', 'done', 'online'], ['progress', 'output']]);
+    assert.deepEqual(off(carol), [['progress', 'agent_turn'], ['agent_turn']]);
+    // Results came as output until now, and come with the Turn's end from here on.
+    assert.deepEqual(off(dave), [['progress', 'online'], []]);
+    upgraded.setNotification(ann!, 'progress', true);
+    upgraded.close();
+    const reopened = new HubStore(path);
+    assert.deepEqual(reopened.notificationsOff(ann!), [], 'switched on, it stays on');
     reopened.close();
   });
 
@@ -224,7 +256,7 @@ describe('HubStore on disk', () => {
     old.pragma('user_version = 3');
     old.close();
     const upgraded = new HubStore(path);
-    assert.equal(upgraded.schemaVersion, 23);
+    assert.equal(upgraded.schemaVersion, 24);
     assert.equal(upgraded.user(owner.id)?.password_hash, 'password-hash');
     assert.equal(upgraded.nodeByTokenHash('node-hash')?.owner_id, owner.id);
     assert.equal(upgraded.signedIn('signin-hash')?.user.id, owner.id);
@@ -249,7 +281,7 @@ describe('HubStore on disk', () => {
 
     const upgraded = new HubStore(path);
     try {
-      assert.equal(upgraded.schemaVersion, 23);
+      assert.equal(upgraded.schemaVersion, 24);
       assert.equal(upgraded.user(owner.id)?.password_hash, 'password-hash');
       assert.equal(upgraded.nodeByTokenHash('node-hash')?.owner_id, owner.id);
       assert.equal(upgraded.signedIn('signin-hash')?.user.id, owner.id);
@@ -290,7 +322,7 @@ describe('HubStore on disk', () => {
     store.close();
 
     const reopened = new HubStore(path);
-    assert.equal(reopened.schemaVersion, 23);
+    assert.equal(reopened.schemaVersion, 24);
     assert.equal(reopened.node('edge')?.token_hash, 'h1');
     reopened.close();
   });
@@ -308,7 +340,7 @@ describe('HubStore on disk', () => {
     v1.close();
 
     const store = new HubStore(path);
-    assert.equal(store.schemaVersion, 23);
+    assert.equal(store.schemaVersion, 24);
     assert.deepEqual(store.listNodes(), []);
     assert.equal(store.nodeByTokenHash('h1'), null);
     assert.equal(store.device('d_1'), null);
@@ -353,7 +385,7 @@ describe('HubStore: the Assistant\'s cards and Todo steps', () => {
 
     const store = new HubStore(path);
     try {
-      assert.equal(store.schemaVersion, 23);
+      assert.equal(store.schemaVersion, 24);
       assert.deepEqual(store.listTodos(ann).map((t) => [t.title, t.notes]), [['kept', 'from before']]);
 
       const card = store.addAssistantCard(ann, { kind: 'steps', body: { summary: 'fix it' }, todoId: null });
@@ -417,7 +449,7 @@ describe('HubStore: the Assistant\'s cards and Todo steps', () => {
 
     const store = new HubStore(path);
     try {
-      assert.equal(store.schemaVersion, 23);
+      assert.equal(store.schemaVersion, 24);
       assert.deepEqual(store.assistantCards(ann, { since: 0 }), before);
       assert.equal(store.assistantCard(ann, old.id)?.superseded_by, replacing.id);
       assert.equal(store.assistantCard(ann, steps.id)?.todo_id, started.todo.id);
@@ -473,7 +505,7 @@ describe('HubStore: Project knowledge', () => {
 
     const store = new HubStore(path);
     try {
-      assert.equal(store.schemaVersion, 23);
+      assert.equal(store.schemaVersion, 24);
       assert.equal(store.todoSteps(ann).length, 1);
       store.editKnowledge(ann, { scope: 'alpha/web', projectNode: 'alpha', text: 'node-scoped' });
       store.editKnowledge(ann, { scope: 'github.com/x/web', projectNode: null, text: 'shared' });

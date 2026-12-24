@@ -713,7 +713,8 @@ const HELP_WORDS: Record<string, string> = {
   allowOnce: 'bot.button.allowOnce', deny: 'bot.button.deny', allowSession: 'bot.button.allowSession', expand: 'bot.button.expand',
   thatsAll: 'bot.button.thatsAll', skip: 'bot.button.skip', decline: 'bot.button.decline', implement: 'web.task.implement',
   keepPlanning: 'web.task.keepPlanning', ranOut: 'bot.ranOutOfTime', done: 'bot.done', failed: 'bot.failed', stopped: 'bot.stopped',
-  terminal: 'bot.terminal', notifications: 'web.notifications.open', settings: 'web.settings.title', output: 'web.notifications.categories.output',
+  terminal: 'bot.terminal', notifications: 'web.notifications.open', settings: 'web.settings.title',
+  progress: 'web.notifications.categories.progress', output: 'web.notifications.categories.output',
   agentTurns: 'web.notifications.categories.agent_turn', warnings: 'web.notifications.categories.warning',
   autoUpdate: 'web.settings.autoUpdate', autoUpdateFailed: 'web.notifications.categories.auto_update',
 };
