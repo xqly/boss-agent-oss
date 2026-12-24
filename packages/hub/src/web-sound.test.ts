@@ -122,6 +122,9 @@ describe('web sound: events', () => {
       f.sound.handleFrame(frame(++seq, event));
       assert.equal(audio.notes.length - before, count, JSON.stringify(event));
     }
+    const before = audio.notes.length;
+    f.sound.handleFrame({ ...frame(seq + 1, completed), category: 'progress' });
+    assert.equal(audio.notes.length, before, 'an intern that only reports in finished nothing');
     assert.equal(f.contexts.length, 1, 'events reuse one context');
     for (const note of audio.notes) assert.ok(note.stopAt - note.startAt < 1);
     for (const gain of audio.gains) assert.ok(Math.max(...gain.values) < 0.2, 'short sounds use a low gain');

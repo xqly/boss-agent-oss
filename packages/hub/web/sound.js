@@ -152,7 +152,8 @@ export function createSoundNotifier({
       if (!completed.is_error && (event.pending_turns ?? 0) > 0) return;
       kind = completed.is_error ? 'attention' : 'complete';
     }
-    if (frame.category && hidden(frame.category)) return;
+    // An intern that only reports in, while its own work goes on, has finished nothing (ADR-0052).
+    if (frame.category === 'progress' || (frame.category && hidden(frame.category))) return;
     if (live && enabled) {
       if (status() === 'on') play(kind);
       else restore();

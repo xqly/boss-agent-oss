@@ -198,6 +198,27 @@ describe('PushDispatcher sending', () => {
     assert.deepEqual(sender.sent.map((s) => s.message.kind), ['approval.requested', 'approval.decided', 'turn.completed']);
   });
 
+  it('rings no phone for an intern reporting in while its own work goes on, even with progress switched on', () => {
+    const sender = new RecordingSender();
+    const { store, state, dispatcher, owner } = setup(sender);
+    state.replace('edge', { sessions: [session('s_1', 'daemon')], approvals: [] });
+    store.setNotification(owner, 'progress', true);
+    const done = (turnId: string): ControlEvent => ({
+      type: 'turn.completed', ts: 4, session_id: 's_1', turn_id: turnId, is_error: false, interrupted: false, result: 'ok', duration_ms: 1, cost_usd: null,
+    });
+    const background = (tasks: number): ControlEvent => ({ type: 'session.background', ts: 3, session_id: 's_1', background: { tasks, scheduled: 0, known: true, observed_at: 1 } });
+    dispatcher.handle('edge', owner, { type: 'turn.started', ts: 3, session_id: 's_1', turn_id: 't_wake', trigger: 'native' });
+    dispatcher.handle('edge', owner, background(2));
+    dispatcher.handle('edge', owner, done('t_wake'));
+    assert.equal(sender.sent.length, 0);
+    // The Operator's own instruction is answered whatever goes on, and says that something does.
+    dispatcher.handle('edge', owner, done('t_asked'));
+    dispatcher.handle('edge', owner, background(0));
+    dispatcher.handle('edge', owner, done('t_wake'));
+    const note = translator(null).t('common.stillRunning', { count: 2 });
+    assert.deepEqual(sender.sent.map((s) => s.message.body.includes(note)), [true, false], 'nothing goes on any more, so the last is the result');
+  });
+
   it('sends nothing when a Node\'s inventory replaces the picture', () => {
     const sender = new RecordingSender();
     const { state } = setup(sender);

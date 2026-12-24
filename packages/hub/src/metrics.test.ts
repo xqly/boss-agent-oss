@@ -68,7 +68,7 @@ describe('resource history persistence', () => {
     v5.close();
     const migrated = new HubStore(path);
     try {
-      assert.equal(migrated.schemaVersion, 23);
+      assert.equal(migrated.schemaVersion, 24);
       assert.equal(migrated.user(user.id)?.password_hash, 'hash');
       assert.equal(migrated.signedIn('signin')?.user.id, user.id);
       assert.equal(migrated.nodeStatus('alpha')?.report, '{"report":"kept"}');

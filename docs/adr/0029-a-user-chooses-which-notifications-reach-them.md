@@ -9,6 +9,11 @@ message now has a category, replies and the Secretary's included, and shows it; 
 has a switch per category of its own; and a channel's replies and the Secretary's answers
 are locked on, like the requests below.
 
+Amended by [ADR-0052](./0052-what-an-intern-says-on-its-way-is-not-its-result.md)
+(2026-12-24): the short lines an agent says on its way left `output` for a category of their
+own, `progress`, which starts switched off; a Turn's result is told by its completion alone;
+and the two groups of Turns are one.
+
 The message channel had become too busy to read. Replaying the Feishu Connector's
 rules over the Hub's retained feed for 11 hours on 2026-11-24 gave about 460
 messages: 68% were `turn.output` segments, many of them a line of narration between

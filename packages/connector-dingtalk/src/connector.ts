@@ -41,6 +41,8 @@ import {
   type TaskFlagProblem,
   type TaskOptions,
   type KnownSession,
+  TurnWords,
+  type AskedRequest,
   STATUS_REPORT_WAIT_MS,
   statusLines,
   displaySessionLabel as sessionLabel,
@@ -142,7 +144,6 @@ export class DingTalkConnector implements Connector {
   private approvals = new Map<string, ApprovalRequestedEvent>();
   /** What each Session is: its origin is null when only its Title has been heard of. */
   private sessions = new Map<string, KnownSession>();
-  private turns = new Map<string, { sentOutput: boolean }>();
   private pending = new Map<string, PendingStart>();
   private queries = new Map<string, (event: ControlEvent) => void>();
   /**
@@ -181,13 +182,14 @@ export class DingTalkConnector implements Connector {
   private readonly fileInbox: FileInbox;
   private readonly settingsInbox: SettingsInbox;
   private readonly notifications: NotificationGate;
+  private readonly words: TurnWords;
 
   constructor(private readonly options: DingTalkConnectorOptions) {
     this.logger = options.logger.child({ component: 'connector' });
     this.i18n = options.i18n ?? english;
     this.t = this.i18n.t;
     this.plans = new PlanInbox({ link: options.link, store: options.store, i18n: this.i18n,
-      actor: () => `dingtalk:${this.operator}`, show: (value) => this.showPlan(value), close: (id, message) => this.closePlan(id, message),
+      actor: () => `dingtalk:${this.operator}`, show: (value) => this.showPlan(value), close: (value, message) => this.closePlan(value, message),
       // The Operator's own tap or command, answered: a plan gone, or the list of those waiting.
       say: (message) => this.reply(escapeMd(message)),
     });
@@ -205,6 +207,10 @@ export class DingTalkConnector implements Connector {
     this.queue = new SendQueue({ logger: this.logger, minIntervalMs: options.config.minSendIntervalMs });
     this.operator = options.config.operatorStaffId ?? options.store.get(OPERATOR_KEY) ?? null;
     this.notifications = new NotificationGate(options.notifications);
+    this.words = new TurnWords({ notifications: this.notifications,
+      send: (said, category) => this.sendLongText(said.text, category, said.source ? bold(this.labelFor(said.session_id, said.source)) : undefined),
+      later: (work) => { this.renderTail = this.renderTail.then(work).catch((error) => this.logger.error('failed to send what an agent said', { error: String(error) })); },
+    });
     this.fileInbox = new FileInbox({ access: options.files, i18n: this.i18n, sessions: this.sessions, notifications: this.notifications,
       say: (text, buttons, category) => this.card(this.t('files.title'), markdownToDingTalk(text), buttons.map((entry) => ({ title: entry.label, url: entry.url ?? dtmd(entry.command!) })), category),
       deliver: (file, data, category) => {
@@ -253,6 +259,7 @@ export class DingTalkConnector implements Connector {
     await this.gateway?.stop();
     this.gateway = null;
     await this.renderTail.catch(() => {});
+    await this.words.stop();
     await this.queue.drain();
   }
 
@@ -384,14 +391,18 @@ export class DingTalkConnector implements Connector {
   /* ── commands ──────────────────────────────────────────────────────── */
 
   private async showPlan(value: IncomingPlan): Promise<void> {
-    const { plan, session_id } = value;
+    const { plan } = value;
     const key = `plan_card:${plan.plan_id}`;
-    if (!this.options.store.get(key) && value.text.length > 500) await this.sendLongText(value.text, 'plan');
+    // A robot cannot edit its card, so what becomes of the plan is a card of its own, which
+    // need not hold all of it again.
+    const first = !this.options.store.get(key);
     this.options.store.set(key, 'sent');
     const title = this.t(plan.state === 'editing' ? 'plan.editing' : 'plan.ready');
-    const body = [bold(title), escapeMd(this.labelFor(session_id)), markdownToDingTalk(plan.preview), codeSpan(plan.plan_id),
+    // The plan comes last: a card is cut at its end.
+    const body = [bold(title), ...(first ? this.saidFirst(value.said) : []), `${escapeMd(this.labelFor(value.session_id))} · ${codeSpan(plan.plan_id)}`,
       plan.state === 'editing' ? escapeMd(this.t('plan.feedbackCommand', { id: plan.plan_id })) : '',
-      !plan.capabilities.feedback ? escapeMd(this.t('notice.planUnavailable')) : ''].filter(Boolean).join('\n\n');
+      !plan.capabilities.feedback ? escapeMd(this.t('notice.planUnavailable')) : '',
+      markdownToDingTalk(first ? value.text : plan.preview)].filter(Boolean).join('\n\n');
     await this.pendingCard(title, body, plan.state === 'pending' && plan.capabilities.execute ? [
       { title: this.t('web.task.implement'), url: dtmd(`/approve ${plan.plan_id}`) },
       { title: this.t('web.task.keepPlanning'), url: dtmd(`/answer ${plan.plan_id}`) },
@@ -399,9 +410,14 @@ export class DingTalkConnector implements Connector {
   }
 
   /** A robot cannot edit the plan's card, so its outcome follows it, as the plan's. */
-  private async closePlan(id: string, message: string): Promise<void> {
-    this.options.store.delete(`plan_card:${id}`);
-    await this.say(`${escapeMd(message)} · ${codeSpan(id)}`, 'plan');
+  private async closePlan({ plan }: IncomingPlan, message: string): Promise<void> {
+    this.options.store.delete(`plan_card:${plan.plan_id}`);
+    await this.say(`${escapeMd(message)} · ${codeSpan(plan.plan_id)}`, 'plan');
+  }
+
+  /** What the agent said right before it asked, at the top of what it asks (ADR-0052). */
+  private saidFirst(said: string | null | undefined): string[] {
+    return said ? [this.h('bot.internSays', { words: raw(markdownToDingTalk(said)) })] : [];
   }
 
   private async showProjects(): Promise<void> {
@@ -678,8 +694,10 @@ export class DingTalkConnector implements Connector {
       }
     }
 
-    await this.fileInbox.handle(controlEvent);
-    if (await this.plans.handle(controlEvent)) return;
+    // The files a finished Turn names are offered under its result.
+    const ended = controlEvent.type === 'turn.completed' || controlEvent.type === 'session.settled';
+    if (!ended) await this.fileInbox.handle(controlEvent);
+    if (await this.plans.handle(controlEvent, controlEvent.type === 'plan.ready' ? await this.words.asked(controlEvent) : null)) return;
     if (controlEvent.type === 'inventory.result') {
       const changes = reconcileInventory(controlEvent, this.sessions, this.approvals);
       for (const update of changes.events) await this.onControlEvent(update);
@@ -705,34 +723,28 @@ export class DingTalkConnector implements Connector {
         break;
       }
 
-      case 'turn.started':
-        // Not announced (ADR-0018, amended): a Turn starting asks nothing of the Operator,
-        // and every prompt typed into a terminal starts one.
-        this.turns.set(controlEvent.session_id, { sentOutput: false });
-        break;
+      // A Turn starting is not announced (ADR-0018, amended): it asks nothing of the
+      // Operator, and every prompt typed into a terminal starts one.
 
       case 'turn.activity':
-        // Only a liveness signal in the MVP: streaming is deferred (ARCHITECTURE §6), and a
-        // robot has no cheap "typing" affordance.
+        // Not shown: streaming is deferred (ARCHITECTURE §6), and a robot has no cheap
+        // "typing" affordance. It does tell what was said before it.
+        await this.words.activity(controlEvent);
         break;
 
-      case 'turn.output': {
-        // Unsent, it is not counted as sent, so the completion carries the answer instead.
-        if (!this.notifications.permits(controlEvent)) break;
-        const state = this.turns.get(controlEvent.session_id);
-        if (state) state.sentOutput = true;
-        const header = controlEvent.source ? bold(this.labelFor(controlEvent.session_id, controlEvent.source)) : undefined;
-        await this.sendLongText(controlEvent.text, this.categoryOf(controlEvent), header);
+      case 'turn.output':
+        await this.words.output(controlEvent);
         break;
-      }
 
       case 'turn.completed':
       case 'session.settled': {
-        if (controlEvent.plan_ready) { this.turns.delete(controlEvent.session_id); break; }
         const completed = turnCompletion(controlEvent, this.sessions.get(controlEvent.session_id)?.origin);
         if (!completed) break;
-        const state = this.turns.get(controlEvent.session_id);
-        const bits = [completed.duration_ms === null ? null : formatDuration(completed.duration_ms, this.i18n), formatCost(completed.cost_usd)].filter(Boolean);
+        const message = await this.words.completed(controlEvent, completed);
+        if (!message) break;
+        const running = this.notifications.running(controlEvent);
+        const bits = [completed.duration_ms === null ? null : formatDuration(completed.duration_ms, this.i18n), formatCost(completed.cost_usd),
+          running > 0 ? this.t('common.stillRunning', { count: running }) : null].filter(Boolean);
         const header = [
           completed.interrupted
             ? `⏹ ${this.h('bot.stopped')}`
@@ -742,20 +754,14 @@ export class DingTalkConnector implements Connector {
           bold(this.labelFor(controlEvent.session_id, controlEvent.source)),
           ...(bits.length > 0 ? [escapeMd(bits.join(' · '))] : []),
         ].join(' · ');
-        // `turn.output` already carried the prose when there was any; repeating it
-        // under a "Done" header would say everything twice.
-        if (this.notifications.permits(controlEvent)) {
-          const category = this.categoryOf(controlEvent);
-          if (!state?.sentOutput && completed.result) await this.sendLongText(completed.result, category, header);
-          else await this.say(header, category);
-        }
-        this.turns.delete(controlEvent.session_id);
+        if (message.words) await this.sendLongText(message.words, message.category, header);
+        else await this.say(header, message.category);
         break;
       }
 
       case 'approval.requested': {
         if (this.operator === null) break;
-        await this.sendApprovalCard(controlEvent);
+        await this.sendApprovalCard({ ...controlEvent, said: await this.words.asked(controlEvent) });
         break;
       }
 
@@ -793,7 +799,7 @@ export class DingTalkConnector implements Connector {
       }
 
       case 'session.exited': {
-        this.turns.delete(controlEvent.session_id);
+        await this.words.exited(controlEvent.session_id);
         // Eviction, shutdown and a terminal simply being closed, or its agent simply
         // gone, are bookkeeping. A crash or a kill is not, and still gets said out loud.
         if (
@@ -827,11 +833,12 @@ export class DingTalkConnector implements Connector {
       default:
         break;
     }
+    if (ended) await this.fileInbox.handle(controlEvent);
   }
 
   /* ── the approval card ─────────────────────────────────────────────── */
 
-  private async sendApprovalCard(approval: ApprovalRequestedEvent): Promise<void> {
+  private async sendApprovalCard(approval: AskedRequest): Promise<void> {
     if (approval.kind !== 'approval' && approval.questions && approval.questions.length > 0) {
       return this.sendClarificationCard(approval, approval.questions);
     }
@@ -846,6 +853,7 @@ export class DingTalkConnector implements Connector {
         : this.t('bot.answerableUntil', { duration: formatAge(roundToMinute(approval.expires_at - Date.now()), this.i18n) });
 
     const body = [
+      ...this.saidFirst(approval.said),
       `${bold(this.labelFor(approval.session_id, approval.project))} · ${bold(toolCard.headline)}`,
       blocksToMarkdown(toolCard.blocks),
       '---',
@@ -898,11 +906,11 @@ export class DingTalkConnector implements Connector {
    * rather than rewriting the last — the progress the Operator sees moves down the
    * chat instead of in place.
    */
-  private async sendClarificationCard(approval: ApprovalRequestedEvent, questions: ClarificationQuestion[]): Promise<void> {
+  private async sendClarificationCard(approval: AskedRequest, questions: ClarificationQuestion[]): Promise<void> {
     this.approvals.set(approval.approval_id, approval);
     this.answers.set(approval.approval_id, questions.map(() => []));
     if (approval.kind === 'elicitation') this.formCommitted.set(approval.approval_id, questions.map(() => false));
-    await this.postClarification(approval, questions, 0);
+    await this.postClarification(approval, questions, 0, approval.said);
   }
 
   /**
@@ -910,14 +918,15 @@ export class DingTalkConnector implements Connector {
    * multi-select still being built already has a pick, so recomputing would move off
    * it the moment the Operator chose one option — taking the "That's all" button with
    * it and stranding them. The caller knows whether to stay (a multi-select mid-build)
-   * or advance (a single-select just answered).
+   * or advance (a single-select just answered). `said` is for the first card alone, since
+   * it stays above the others.
    */
-  private async postClarification(approval: ApprovalRequestedEvent, questions: ClarificationQuestion[], activeIndex: number): Promise<void> {
+  private async postClarification(approval: ApprovalRequestedEvent, questions: ClarificationQuestion[], activeIndex: number, said?: string | null): Promise<void> {
     this.active.set(approval.approval_id, activeIndex);
     const chosen = this.answers.get(approval.approval_id) ?? [];
     const committed = this.formCommitted.get(approval.approval_id);
     const form = approval.kind === 'elicitation';
-    const lines: string[] = [bold(this.labelFor(approval.session_id, approval.project))];
+    const lines: string[] = [...this.saidFirst(said), bold(this.labelFor(approval.session_id, approval.project))];
     if (form) lines.push(markdownToDingTalk(formMessage(approval)));
     questions.forEach((question, at) => {
       const picked = chosen[at] ?? [];

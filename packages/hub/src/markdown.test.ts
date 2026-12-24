@@ -223,8 +223,8 @@ describe('Markdown integration in the task and Activity', () => {
     assert.equal(document.querySelectorAll('.agent h2').length, 1);
   });
 
-  it('formats live drafts and each recorded answer event, retaining literal metadata', () => {
-    const { document, state, app } = page();
+  it('formats words being written, a line on the way and each recorded answer event, retaining literal metadata', () => {
+    const { document, app } = page();
     const frame = (event: any) => ({ t: 'event', node: 'alpha', received_at: 1, event: { session_id: 's_1', turn_id: 't_1', ...event } });
     app.addToFeed(frame({ type: 'turn.delta', text: '## 实时\n\n- 内容' }));
     app.renderFeed();
@@ -233,15 +233,18 @@ describe('Markdown integration in the task and Activity', () => {
       { type: 'turn.output', text: '## 最终输出' },
       { type: 'turn.completed', result: '**完成回答**', duration_ms: 1 },
       { type: 'session.settled', outcome: 'completed', summary: '> 终端总结' },
+      { type: 'plan.ready', plan: { plan_id: 'plan-1', preview: '# 开头' }, plan_text: '1. 第一步' },
+      { type: 'turn.output', text: '先看 *配置*。' },
     ];
     for (const event of completed) app.addToFeed(frame(event));
     app.addToFeed(frame({ type: 'session.created', cwd: '/work/**literal-directory**', origin: 'terminal' }));
     app.renderFeed();
-    assert.equal(state.feed.drafts.size, 0);
     assert.ok(document.querySelector('#feed .draft') === null);
     assert.equal(document.querySelector('#feed h2')?.textContent, '最终输出');
     assert.equal(document.querySelector('#feed strong')?.textContent, '完成回答');
     assert.equal(document.querySelector('#feed blockquote')?.textContent, '终端总结');
+    assert.equal(document.querySelector('#feed ol li')?.textContent, '第一步');
+    assert.equal(document.querySelector('#feed em')?.textContent, '配置');
     const metadata = document.querySelector('#feed > li:first-child .body');
     assert.ok(metadata?.textContent.includes('/work/**literal-directory**'));
     assert.ok(metadata?.querySelector('strong') === null);

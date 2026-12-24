@@ -1482,74 +1482,99 @@ export function promptModeOptions(session, selected) {
 export const FEED_LIMIT = 300;
 
 export function emptyFeed() {
-  return { items: [], drafts: new Map(), lines: 0 };
-}
-
-function draftKey(node, event) {
-  return `${node}\u0000${event.session_id}\u0000${event.turn_id}`;
+  return { items: [], live: new Map(), lines: 0 };
 }
 
 /**
  * Folds one stream frame into the feed. Returns the same object, changed.
  *
- * `turn.delta` grows a live draft that `turn.output` replaces with the real text —
- * the draft is a preview, never the record — and `turn.completed` retires.
+ * `items` are the lines that stay. `live` is what each task said last on its way, one line
+ * a task (ADR-0052): `turn.delta` writes it, `turn.output` makes it whole, the task's next
+ * words take its place, and the Turn's end removes it. Words with something to read in
+ * them stay, and so does a Turn's result, which is told once: where an output said the
+ * same, the Turn's end takes its place.
  *
- * Each line keeps its frame's `category` (ADR-0044), which Activity shows and filters by.
+ * A line keeps its frame, which holds the `category` that Activity shows and filters by
+ * (ADR-0044). Its number is its place among the others, and names it on the page: a live
+ * line has one as long as the same words are being written.
  */
 export function reduceFeed(feed, frame) {
   if (frame.t === 'resync') {
     feed.items.length = 0;
-    feed.drafts.clear();
+    feed.live.clear();
     return feed;
   }
   if (frame.t === 'node.status') {
-    push(feed, {
-      node: frame.node,
-      at: frame.received_at,
-      category: frame.category ?? null,
-      tone: frame.online ? 'ok' : 'warn',
-      title: frame.online ? t('web.feed.nodeConnected') : t('web.feed.nodeDisconnected'),
-      body: null,
-      session: null,
-    });
+    push(feed, frame);
     return feed;
   }
   if (frame.t !== 'event') return feed;
   const { node, event } = frame;
-  const at = frame.received_at;
+  const key = `${node}\u0000${event.session_id}`;
+  const live = feed.live.get(key);
   switch (event.type) {
     case 'turn.delta': {
-      const key = draftKey(node, event);
-      const draft = feed.drafts.get(key) ?? { node, session_id: event.session_id, turn_id: event.turn_id, text: '', at, category: null };
-      draft.text += event.text;
-      draft.at = at;
-      draft.category = frame.category ?? draft.category;
-      feed.drafts.set(key, draft);
+      const more = live?.writing && live.turn_id === event.turn_id ? live : null;
+      say(feed, key, frame, (more?.body ?? '') + event.text, more, true);
       return feed;
     }
     case 'turn.output':
-      feed.drafts.delete(draftKey(node, event));
-      break;
+      feed.live.delete(key);
+      if (frame.category !== 'progress') break;
+      say(feed, key, frame, event.text, live?.writing && live.turn_id === event.turn_id ? live : null);
+      return feed;
     case 'turn.completed':
-      feed.drafts.delete(draftKey(node, event));
-      break;
-    case 'session.exited':
-      for (const [key, draft] of feed.drafts) {
-        if (draft.node === node && draft.session_id === event.session_id) feed.drafts.delete(key);
+    case 'session.settled': {
+      const completed = turnCompletion(event);
+      if (!completed) return feed;
+      feed.live.delete(key);
+      const last = live && !live.writing ? live : null;
+      // Some agents give no result when they are stopped; what they said last is one.
+      const result = completed.result?.trim() ? completed.result : last?.body ?? null;
+      if (frame.category === 'progress') {
+        // The agent only reported in: its own background work goes on.
+        if (result) say(feed, key, frame, result, last?.body.trim() === result.trim() ? last : null);
+        return feed;
       }
+      const told = feed.items.findLastIndex(({ frame: { node: from, event: said } }) => said?.type === 'turn.output' && from === node
+        && said.session_id === event.session_id && (event.type !== 'turn.completed' || said.turn_id === event.turn_id));
+      if (told >= 0 && feed.items[told].body.trim() === result?.trim()) feed.items.splice(told, 1);
+      push(feed, result === completed.result ? frame : { ...frame, event: { ...event, [event.type === 'turn.completed' ? 'result' : 'summary']: result } });
+      return feed;
+    }
+    case 'session.exited':
+      feed.live.delete(key);
       break;
   }
-  const line = describeEvent(event);
-  if (line) push(feed, { node, at, session: event.session_id ?? null, category: frame.category ?? null, ...line });
+  push(feed, frame);
   return feed;
 }
 
-function push(feed, item) {
-  // A line's number names it on the page for as long as it is kept.
-  feed.lines = (feed.lines ?? 0) + 1;
-  feed.items.push({ ...item, line: feed.lines });
+/** What the task says now, on the line of `same` while these are the same words, else on a new one. */
+function say(feed, key, { node, received_at, category = null, event }, body, same = null, writing = false) {
+  feed.lines += same ? 0 : 1;
+  feed.live.set(key, {
+    node, session: event.session_id, turn_id: event.turn_id ?? null, category, body, writing, spoken: true,
+    at: same?.at ?? received_at, line: same?.line ?? feed.lines,
+  });
+}
+
+function push(feed, frame) {
+  const line = describeFrame(frame);
+  if (!line) return;
+  feed.lines += 1;
+  feed.items.push({ node: frame.node, at: frame.received_at, session: frame.event?.session_id ?? null, category: frame.category ?? null, frame, line: feed.lines, ...line });
   if (feed.items.length > FEED_LIMIT) feed.items.splice(0, feed.items.length - FEED_LIMIT);
+}
+
+/** Tells every line again, in the language the page has changed to. */
+export function retellFeed(feed) {
+  feed.items = feed.items.map((item) => ({ ...item, ...describeFrame(item.frame) }));
+}
+
+function describeFrame(frame) {
+  if (frame.t === 'event') return describeEvent(frame.event, frame.running);
+  return { tone: frame.online ? 'ok' : 'warn', title: t(frame.online ? 'web.feed.nodeConnected' : 'web.feed.nodeDisconnected'), body: null };
 }
 
 /**
@@ -1565,8 +1590,12 @@ export function exitDetail(detail) {
   return /^[a-z_]+$/.test(detail) ? known(`common.exitDetail.${detail}`, {}, detail) : detail;
 }
 
-/** One feed line for an event, or null for the ones that are not worth one. */
-export function describeEvent(event) {
+/**
+ * One feed line for an event, or null for the ones that are not worth one. `running` is
+ * how much of the task's background work goes on after a completion; `spoken` marks a body
+ * that is the agent's own Markdown.
+ */
+export function describeEvent(event, running = 0) {
   switch (event.type) {
     case 'session.created': {
       const session = sessionLabel(event);
@@ -1581,17 +1610,20 @@ export function describeEvent(event) {
     case 'turn.activity':
       return null;
     case 'turn.output':
-      return { tone: 'text', title: t('web.feed.output'), body: event.text };
+      return { tone: 'text', title: t('web.feed.output'), body: event.text, spoken: true };
     case 'turn.completed':
     case 'session.settled': {
       const completed = turnCompletion(event);
-      if (!completed) return null;
+      // A Turn that ends with a plan is told by the plan, which follows.
+      if (!completed || event.plan_ready) return null;
       const cost = formatCost(completed.cost_usd);
       const how = t(completed.interrupted ? 'web.feed.stopped' : completed.is_error ? 'web.feed.turnFailed' : 'web.feed.turnComplete');
       return {
         tone: completed.interrupted ? 'info' : completed.is_error ? 'error' : 'ok',
-        title: [how, completed.duration_ms === null ? null : formatDuration(completed.duration_ms), cost].filter(Boolean).join(' · '),
+        title: [how, completed.duration_ms === null ? null : formatDuration(completed.duration_ms), cost,
+          running > 0 ? t('common.stillRunning', { count: running }) : null].filter(Boolean).join(' · '),
         body: completed.result,
+        spoken: true,
       };
     }
     case 'session.exited': {
@@ -1615,7 +1647,7 @@ export function describeEvent(event) {
       return { tone: 'attention', title: t('web.feed.waiting', { what }), body: null };
     }
     case 'plan.ready':
-      return { tone: 'attention', title: t('plan.ready'), body: event.plan.preview };
+      return { tone: 'attention', title: t('plan.ready'), body: event.plan_text ?? event.plan.preview, spoken: true };
     case 'plan.updated':
       return event.plan.state === 'editing' ? { tone: 'info', title: t('plan.editing'), body: null } : null;
     case 'plan.resolved':
@@ -2260,6 +2292,7 @@ export const HELP_WORDS = {
   terminal: 'bot.terminal',
   notifications: 'web.notifications.open',
   settings: 'web.settings.title',
+  progress: 'web.notifications.categories.progress',
   output: 'web.notifications.categories.output',
   agentTurns: 'web.notifications.categories.agent_turn',
   warnings: 'web.notifications.categories.warning',
@@ -2311,7 +2344,7 @@ export const HELP_TOPICS = [
   {
     id: 'notifications', heading: 'web.help.notifications.title',
     lines: [
-      'web.help.notifications.choose', 'web.help.notifications.always', 'web.help.notifications.output',
+      'web.help.notifications.choose', 'web.help.notifications.always', 'web.help.notifications.progress', 'web.help.notifications.output',
       'web.help.notifications.agent', 'web.help.notifications.notices', 'web.help.notifications.labels',
     ],
   },

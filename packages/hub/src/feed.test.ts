@@ -209,6 +209,53 @@ describe('EventFeed persistence', () => {
   });
 });
 
+describe('EventFeed categories', () => {
+  it('names again what an older HQ called output, and keeps every stamp whose reasons are gone (ADR-0052)', () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'boss-feed-')), 'hub.db');
+    const store = new HubStore(path);
+    try {
+      const owner = store.addUser({ username: 'ann', role: 'user', passwordHash: 'x' }).id;
+      const long = 'x'.repeat(300);
+      const completed = (turnId: string, result: string) => event({
+        type: 'turn.completed', session_id: 's_1', turn_id: turnId, is_error: false, interrupted: false, result, duration_ms: 1, cost_usd: null,
+      });
+      const said = (turnId: string, text: string) => event({ type: 'turn.output', session_id: 's_1', turn_id: turnId, text });
+      const kept: Array<[ControlEvent, string | undefined, string]> = [
+        [said('t_1', 'On it.'), 'output', 'progress'],
+        [said('t_1', long), 'output', 'output'],
+        // Both Turns began before the oldest frame kept: only the stamps say the agent started them.
+        [said('t_wake', long), 'agent_turn', 'agent_turn'],
+        [completed('t_wake', long), 'agent_turn', 'agent_turn'],
+        [event({ type: 'session.background', session_id: 's_1', background: { tasks: 1, scheduled: 0, known: true, observed_at: 1 } }), undefined, 'null'],
+        [completed('t_wake2', 'Still running.'), 'agent_turn', 'progress'],
+        [completed('t_wake3', 'Still running.'), 'progress', 'progress'],
+        [event({ type: 'approval.decided', session_id: 's_1', approval_id: 'a_gone', outcome: 'answer', decided_by: null, reason: null }), 'question', 'question'],
+      ];
+      kept.forEach(([controlEvent, category], at) => store.saveFeedFrame({
+        seq: at + 1, owner_id: owner,
+        frame: JSON.stringify({ t: 'event', seq: at + 1, hub_epoch: 'old', node: 'alpha', received_at: 1, event: controlEvent, ...(category ? { category } : {}) }),
+      }, 100));
+      const frames = new EventFeed(100, undefined, store).recent(owner).frames;
+      assert.deepEqual(frames.map((frame) => ('category' in frame ? String(frame.category) : 'absent')), kept.map(([, , now]) => now));
+    } finally {
+      store.close();
+    }
+  });
+
+  it('says on a completion how much of its background work goes on', () => {
+    const feed = new EventFeed(100);
+    const end = event({ type: 'turn.completed', session_id: 's_1', turn_id: 't_1', is_error: false, interrupted: false, result: 'ok', duration_ms: 1, cost_usd: null });
+    const background = (tasks: number) => event({ type: 'session.background', session_id: 's_1', background: { tasks, scheduled: 0, known: true, observed_at: 1 } });
+    feed.publishEvent('a', 'u', background(2));
+    assert.equal(feed.publishEvent('a', 'u', end)?.running, 2);
+    assert.equal(feed.publishEvent('b', 'u', end)?.running, undefined, 'the same Session id on another Node is another Session');
+    // The settlement that follows a completion says nothing new.
+    assert.equal(feed.publishEvent('a', 'u', event({ type: 'session.settled', session_id: 's_1', summary: null, completion: false }))?.running, undefined);
+    feed.publishEvent('a', 'u', background(0));
+    assert.equal(feed.publishEvent('a', 'u', end)?.running, undefined);
+  });
+});
+
 describe('EventFeed owners', () => {
   it('hands each User only the frames of their own Nodes, live and replayed', () => {
     const feed = new EventFeed(100);

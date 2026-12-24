@@ -11,7 +11,7 @@ it('routes versioned text replies, restores editing without re-alerting, and ref
   const store = createMemoryStore();
   const shown: string[] = [];
   const closed: string[] = [];
-  const deps = { link: upstream, store, i18n: english, actor: () => 'operator', show: async (v: { plan: PlanConfirmation }) => { shown.push(v.plan.state); }, close: async (id: string) => { closed.push(id); }, say: async () => {} };
+  const deps = { link: upstream, store, i18n: english, actor: () => 'operator', show: async (v: { plan: PlanConfirmation }) => { shown.push(v.plan.state); }, close: async (v: { plan: PlanConfirmation }) => { closed.push(v.plan.plan_id); }, say: async () => {} };
   let inbox = new PlanInbox(deps);
   const plan: PlanConfirmation = { plan_id: 'plan-12345678~alpha', turn_id: 't1', requested_at: 1, preview: 'A plan', state: 'pending', capabilities: { execute: true, feedback: true } };
   await inbox.handle({ type: 'plan.ready', ts: 1, session_id: 's1~alpha', plan, plan_text: 'A full plan' });

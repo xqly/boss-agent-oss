@@ -235,6 +235,7 @@ describe('Hub delivery', () => {
   it('labels relayed prose and restores a pending card once from inventory', async () => {
     const h = await harness();
     h.emit({ type: 'turn.output', source: 'alpha', session_id: 's_task~alpha', turn_id: 't_one~alpha', text: 'Relayed prose' });
+    h.emit({ type: 'turn.activity', source: 'alpha', session_id: 's_task~alpha', turn_id: 't_one~alpha', tool_name: 'Bash' });
     await waitFor(() => messageWith(h.api, 'Relayed prose') !== undefined, 'the relayed output');
     assert.match(messageWith(h.api, 'Relayed prose')!.text, /alpha/);
     const snapshot = {
@@ -907,7 +908,7 @@ describe('the clarification card', () => {
 
 describe('turn rendering', () => {
 
-  it('sends output, then a settled footer, and does not repeat the result', async () => {
+  it('tells the end of a Turn once, with its last words', async () => {
     const h = await harness();
     h.emit({ type: 'turn.started', session_id: 's_app000000', turn_id: 't_1' });
     h.emit({ type: 'turn.activity', session_id: 's_app000000', turn_id: 't_1', tool_name: 'Bash' });
@@ -922,12 +923,11 @@ describe('turn rendering', () => {
       duration_ms: 3_400,
       cost_usd: 0.021,
     });
-    await waitFor(() => messageWith(h.api, '3.4s') !== undefined, 'the footer');
+    await waitFor(() => messageWith(h.api, '3.4s') !== undefined, 'the end of the Turn');
 
     const texts = h.api.sent.map(textOf);
     assert.equal(texts.filter((text) => text.includes('Two files changed')).length, 1);
-    assert.match(texts.at(-1)!, /3\.4s/);
-    assert.match(texts.at(-1)!, /\$0\.02/);
+    assert.match(texts.at(-1)!, /3\.4s.*\$0\.02[\s\S]*Two files changed/);
     await h.stop();
   });
 
@@ -955,6 +955,7 @@ describe('turn rendering', () => {
     const h = await harness({ documentThresholdChars: 1_000 });
     h.emit({ type: 'turn.started', session_id: 's_app000000', turn_id: 't_1' });
     h.emit({ type: 'turn.output', session_id: 's_app000000', turn_id: 't_1', text: 'x'.repeat(5_000) });
+    h.emit({ type: 'turn.activity', session_id: 's_app000000', turn_id: 't_1', tool_name: 'Bash' });
     await waitFor(() => messageWith(h.api, 'more characters') !== undefined, 'the cut message');
     const cut = h.api.sent.filter((sent) => textOf(sent).includes('more characters'));
     assert.equal(cut.length, 1, 'one cut message, not ten pages');
@@ -967,6 +968,7 @@ describe('turn rendering', () => {
     const h = await harness();
     h.emit({ type: 'turn.started', session_id: 's_app000000', turn_id: 't_1' });
     h.emit({ type: 'turn.output', session_id: 's_app000000', turn_id: 't_1', text: '## Summary\n\nTwo files changed.' });
+    h.emit({ type: 'turn.activity', session_id: 's_app000000', turn_id: 't_1', tool_name: 'Bash' });
     await waitFor(() => messageWith(h.api, 'Summary') !== undefined, 'the output');
     assert.equal(messageWith(h.api, 'Summary')!.text, '[Output]\n\n### Summary\n\nTwo files changed.');
     await h.stop();
@@ -1048,6 +1050,24 @@ describe('plan confirmation cards', () => {
     const answer = h.commands.find((command) => command.type === 'approval.decide' && command.approval_id === CLARIFICATION.approval_id);
     assert.ok(answer?.type === 'approval.decide');
     assert.deepEqual(answer.answers, [['**literal label**']]);
+    await h.stop();
+  });
+
+  it('holds the whole plan on its card, under the line said before it, and keeps its answers when the plan is cut', async () => {
+    const h = await harness({ documentThresholdChars: 1_000 });
+    const greeting = h.api.sent.length;
+    const plan_text = `${'one step after another '.repeat(25)}LAST STEP`;
+    const plan = { plan_id: 'plan-12345678', turn_id: 't_1', requested_at: 1, preview: plan_text.slice(0, 500), state: 'pending' as const, capabilities: { execute: true, feedback: true } };
+    h.emit({ type: 'turn.output', session_id: 's_app000000', turn_id: 't_1', text: 'Here is what I would do.' });
+    h.emit({ type: 'plan.ready', session_id: 's_app000000', plan, plan_text });
+    await waitFor(() => messageWith(h.api, 'LAST STEP') !== undefined, 'the plan');
+    assert.equal(h.api.sent.length, greeting + 1);
+    assert.match(messageWith(h.api, 'LAST STEP')!.text, /intern says: Here is what I would do\.[\s\S]*LAST STEP/);
+    h.emit({ type: 'plan.ready', session_id: 's_app000000', plan: { ...plan, plan_id: 'plan-87654321' }, plan_text: 'one step after another '.repeat(100) });
+    await waitFor(() => messageWith(h.api, 'more characters') !== undefined, 'the cut plan');
+    const cut = messageWith(h.api, 'more characters')!;
+    assert.ok(cut.text.includes('plan-87654321'));
+    assert.equal(cut.buttons.length, 2);
     await h.stop();
   });
 

@@ -2,7 +2,7 @@ import { createHash, randomUUID, randomBytes } from 'node:crypto';
 import { chmodSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import Database from 'better-sqlite3';
-import { LOCKED_NOTIFICATIONS, NOTIFICATION_CATEGORIES, appearsOn, parseNotificationsOff, updateFinished } from '@boss/protocol';
+import { LOCKED_NOTIFICATIONS, NOTIFICATIONS_START_OFF, NOTIFICATION_CATEGORIES, appearsOn, parseNotificationsOff, updateFinished } from '@boss/protocol';
 import type { BuildInfo, NodeUpdate, NotificationCategory, NotificationSurface, UpdateProgress, KeyValueStore } from '@boss/protocol';
 import { METRIC_RETENTION_MS, type MetricSample } from './metrics.js';
 
@@ -32,7 +32,7 @@ export interface UserRow {
   /** Set while the Admin has disabled this User: no sign-in, and every token revoked. */
   disabled_at: number | null;
   last_signin_at: number | null;
-  /** The notification categories this User switched off, as JSON; null while all are on (ADR-0029). */
+  /** The notification categories this User's channels do not send, as JSON; null while they send all (ADR-0029). */
   notifications_off: string | null;
   /** The categories this User hides from Activity, as JSON; null while all show (ADR-0044). */
   activity_off: string | null;
@@ -485,11 +485,32 @@ MIGRATIONS.push(`
   ALTER TABLE users ADD COLUMN agent_updates TEXT;
 `);
 
+// v24: what an agent says on its way is a category of its own, `progress`, which no channel
+// sends until a User switches it on (ADR-0052). Activity shows it, except to a User who had
+// hidden output, which is where these words were until now. A result was output too, and is
+// now told with the Turn's end alone: whoever switched `done` off and kept output was
+// getting results, and goes on getting them.
+MIGRATIONS.push(['notifications_off', 'activity_off'].map((column) => `
+  UPDATE users SET ${column} = json_remove(${column}, (SELECT fullkey FROM json_each(${column}) WHERE value = 'done'))
+    WHERE json_valid(${column}) = 1 AND EXISTS (SELECT 1 FROM json_each(${column}) WHERE value = 'done')
+      AND NOT EXISTS (SELECT 1 FROM json_each(${column}) WHERE value = 'output');
+`).join('') + `
+  UPDATE users SET notifications_off = CASE json_valid(notifications_off)
+    WHEN 1 THEN json_insert(notifications_off, '$[#]', 'progress') ELSE '["progress"]' END;
+  UPDATE users SET activity_off = json_insert(activity_off, '$[#]', 'progress')
+    WHERE json_valid(activity_off) = 1 AND EXISTS (SELECT 1 FROM json_each(activity_off) WHERE value = 'output');
+`);
+
 /** The column each surface's switched-off categories are kept in; never built from a request. */
 const OFF_COLUMN: Readonly<Record<NotificationSurface, 'notifications_off' | 'activity_off'>> = {
   push: 'notifications_off',
   activity: 'activity_off',
 };
+
+/** Switched-off categories as their column keeps them; null while there are none. */
+function storedOff(categories: readonly NotificationCategory[]): string | null {
+  return categories.length > 0 ? JSON.stringify(categories) : null;
+}
 
 export interface AssistantFileRow {
   id: string;
@@ -770,8 +791,8 @@ export class HubStore {
     if (this.userByName(input.username)) throw new HubStoreError(`a User named "${input.username}" already exists`);
     const id = `u_${randomBytes(9).toString('base64url')}`;
     this.db
-      .prepare('INSERT INTO users (id, username, role, password_hash, created_at) VALUES (?, ?, ?, ?, ?)')
-      .run(id, input.username, input.role, input.passwordHash, now);
+      .prepare('INSERT INTO users (id, username, role, password_hash, created_at, notifications_off, activity_off) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(id, input.username, input.role, input.passwordHash, now, storedOff(NOTIFICATIONS_START_OFF.push), storedOff(NOTIFICATIONS_START_OFF.activity));
     return this.user(id)!;
   }
 
@@ -819,7 +840,7 @@ export class HubStore {
       if (on) off.delete(category);
       else off.add(category);
       const next = NOTIFICATION_CATEGORIES.filter((entry) => off.has(entry) && !LOCKED_NOTIFICATIONS.has(entry) && appearsOn(entry, surface));
-      this.db.prepare(`UPDATE users SET ${column} = ? WHERE id = ?`).run(next.length > 0 ? JSON.stringify(next) : null, userId);
+      this.db.prepare(`UPDATE users SET ${column} = ? WHERE id = ?`).run(storedOff(next), userId);
       return next;
     }).immediate();
   }

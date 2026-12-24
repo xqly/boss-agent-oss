@@ -42,6 +42,8 @@ import {
   type TaskFlagProblem,
   type TaskOptions,
   type KnownSession,
+  TurnWords,
+  type AskedRequest,
   STATUS_REPORT_WAIT_MS,
   statusLines,
   displaySessionLabel as sessionLabel,
@@ -210,11 +212,10 @@ export class FeishuConnector implements Connector {
 
   private cards = new Map<string, CardRecord>();
   private readonly completions: CompletionMessages<CompletionCard>;
-  private approvals = new Map<string, ApprovalRequestedEvent>();
+  private approvals = new Map<string, AskedRequest>();
   private requestAttachments = new Set<string>();
   /** What each Session is: its origin is null when only its Title has been heard of. */
   private sessions = new Map<string, KnownSession>();
-  private turns = new Map<string, { sentOutput: boolean }>();
   private pending = new Map<string, PendingStart>();
   private queries = new Map<string, (event: ControlEvent) => void>();
   /**
@@ -256,13 +257,14 @@ export class FeishuConnector implements Connector {
   private readonly fileInbox: FileInbox;
   private readonly settingsInbox: SettingsInbox;
   private readonly notifications: NotificationGate;
+  private readonly words: TurnWords;
 
   constructor(private readonly options: FeishuConnectorOptions) {
     this.logger = options.logger.child({ component: 'connector' });
     this.i18n = options.i18n ?? english;
     this.t = this.i18n.t;
     this.plans = new PlanInbox({ link: options.link, store: options.store, i18n: this.i18n,
-      actor: () => `feishu:${this.operator}`, show: (value) => this.showPlan(value), close: (id, message) => this.closePlan(id, message),
+      actor: () => `feishu:${this.operator}`, show: (value) => this.showPlan(value), close: (value, message) => this.closePlan(value, message),
       say: (message) => this.reply(escapeLarkMd(message)),
     });
     this.h = this.i18n.markup(escapeLarkMd);
@@ -281,6 +283,10 @@ export class FeishuConnector implements Connector {
     this.completions = new CompletionMessages(options.store);
     this.loadCards();
     this.notifications = new NotificationGate(options.notifications);
+    this.words = new TurnWords({ notifications: this.notifications,
+      send: (said, category) => this.sendLongText(said.text, said.session_id, category, said.source ? bold(this.labelFor(said.session_id, said.source)) : undefined),
+      later: (work) => { this.renderTail = this.renderTail.then(work).catch((error) => this.logger.error('failed to send what an agent said', { error: String(error) })); },
+    });
     this.fileInbox = new FileInbox({ access: options.files, i18n: this.i18n, sessions: this.sessions, notifications: this.notifications,
       say: (text, buttons, category) => this.sendCardTo(card([...markdownToCard(text).map(div), ...buttons.map((entry) => actionRow([
         { ...button(entry.label, { kind: 'files', command: entry.command }), ...(entry.url ? { url: entry.url } : {}) },
@@ -340,6 +346,7 @@ export class FeishuConnector implements Connector {
     await this.gateway?.stop();
     this.gateway = null;
     await this.renderTail.catch(() => {});
+    await this.words.stop();
     await this.queue.drain();
   }
 
@@ -727,44 +734,66 @@ export class FeishuConnector implements Connector {
   /* ── commands ──────────────────────────────────────────────────────── */
 
   private async showPlan(value: IncomingPlan): Promise<void> {
-    const { plan, session_id } = value;
+    const { plan } = value;
     const key = `plan_card:${plan.plan_id}`;
     const previous = this.planMessage(key);
-    if (!previous && value.text.length > 500) await this.sendLongText(value.text, session_id, 'plan');
-    const elements: PendingElement[] = [div(escapeLarkMd(this.labelFor(session_id))), markdown(plan.preview), div(codeSpan(plan.plan_id))];
-    if (plan.state === 'editing') elements.push(div(escapeLarkMd(this.t('plan.feedbackCommand', { id: plan.plan_id }))));
-    if (plan.state === 'pending' && plan.capabilities.execute) elements.push(actionRow([
+    const controls: PendingElement[] = [];
+    if (plan.state === 'editing') controls.push(div(escapeLarkMd(this.t('plan.feedbackCommand', { id: plan.plan_id }))));
+    if (plan.state === 'pending' && plan.capabilities.execute) controls.push(actionRow([
       button(this.t('web.task.implement'), { kind: 'plan', plan_id: plan.plan_id, action: 'execute' }, 'primary'),
       button(this.t('web.task.keepPlanning'), { kind: 'plan', plan_id: plan.plan_id, action: 'continue_planning' }),
     ]));
-    if (!plan.capabilities.feedback) elements.push(div(escapeLarkMd(this.t('notice.planUnavailable'))));
+    if (!plan.capabilities.feedback) controls.push(div(escapeLarkMd(this.t('notice.planUnavailable'))));
     const header = { title: this.t(plan.state === 'editing' ? 'plan.editing' : 'plan.ready'), template: TEMPLATE.approval };
-    if (previous) await this.editCard(previous.messageId, pendingCard(elements, header, previous.legacy), 'plan');
-    else {
-      const sent = await this.sendPendingCard(elements, header, 'plan');
-      if (sent) {
-        this.options.store.set(key, JSON.stringify({ messageId: sent.messageId, legacy: !('body' in sent.card) }));
-        if (sent.overflow) await this.attachRequest(plan.plan_id, sent.overflow);
-      }
+    // The plan is on its card, and beside it, as a file, only when it is too long for one.
+    let excerpt = (previous?.excerpt ?? false) || this.preparePendingCard([...this.planBody(value), ...controls], header, previous?.legacy).overflow !== undefined;
+    if (previous) {
+      await this.editCard(previous.messageId, pendingCard([...this.planBody(value, excerpt), ...controls], header, previous.legacy), 'plan');
+      return;
     }
+    let sent = await this.sendPendingCard([...this.planBody(value, excerpt), ...controls], header, 'plan');
+    if (!sent && !excerpt && value.text !== plan.preview) {
+      // Whatever Feishu held against the whole plan must not cost the Operator the question.
+      excerpt = true;
+      sent = await this.sendPendingCard([...this.planBody(value, excerpt), ...controls], header, 'plan');
+    }
+    if (!sent) return;
+    this.options.store.set(key, JSON.stringify({ messageId: sent.messageId, legacy: !('body' in sent.card), excerpt }));
+    if (excerpt) await this.attachRequest(plan.plan_id, value.text);
   }
 
-  private async closePlan(id: string, message: string): Promise<void> {
-    const key = `plan_card:${id}`;
+  private planBody(value: IncomingPlan, excerpt = false): PendingElement[] {
+    return [
+      ...this.saidFirst(value.said), div(escapeLarkMd(this.labelFor(value.session_id))),
+      markdown(excerpt ? value.plan.preview : value.text), div(codeSpan(value.plan.plan_id)),
+    ];
+  }
+
+  /** The plan stays on its card, under what became of it: it is nowhere else in the chat. */
+  private async closePlan(value: IncomingPlan, message: string): Promise<void> {
+    const key = `plan_card:${value.plan.plan_id}`;
     const previous = this.planMessage(key);
-    if (previous) await this.editCard(previous.messageId, pendingCard([text(message), div(codeSpan(id))], undefined, previous.legacy), 'plan');
+    if (previous) await this.editCard(previous.messageId, this.preparePendingCard(this.planBody(value, previous.excerpt), { title: message }, previous.legacy).card, 'plan');
     this.options.store.delete(key);
   }
 
-  /** Pre-Markdown versions saved only the message id, for a JSON 1.0 card. */
-  private planMessage(key: string): { messageId: string; legacy: boolean } | null {
+  /** What the agent said right before it asked, at the top of what it asks (ADR-0052). */
+  private saidFirst(said: string | null | undefined): PendingElement[] {
+    return said ? [markdown(this.t('bot.internSays', { words: said }))] : [];
+  }
+
+  /**
+   * Pre-Markdown versions saved only the message id, for a JSON 1.0 card. Until the plan
+   * itself went on its card, a card held only the start of it: `excerpt`.
+   */
+  private planMessage(key: string): { messageId: string; legacy: boolean; excerpt: boolean } | null {
     const saved = this.options.store.get(key);
     if (!saved) return null;
     try {
       const record = JSON.parse(saved);
-      if (typeof record.messageId === 'string') return record;
+      if (typeof record.messageId === 'string') return { excerpt: true, ...record };
     } catch { /* An old message id is not JSON. */ }
-    return { messageId: saved, legacy: true };
+    return { messageId: saved, legacy: true, excerpt: true };
   }
 
   private async showProjects(): Promise<void> {
@@ -1099,8 +1128,10 @@ export class FeishuConnector implements Connector {
       }
     }
 
-    await this.fileInbox.handle(controlEvent);
-    if (await this.plans.handle(controlEvent)) return;
+    // The files a finished Turn names are offered under its result.
+    const ended = controlEvent.type === 'turn.completed' || controlEvent.type === 'session.settled';
+    if (!ended) await this.fileInbox.handle(controlEvent);
+    if (await this.plans.handle(controlEvent, controlEvent.type === 'plan.ready' ? await this.words.asked(controlEvent) : null)) return;
     if (controlEvent.type === 'inventory.result') {
       const changes = reconcileInventory(controlEvent, this.sessions, this.approvals);
       for (const sessionId of changes.retitled) await this.retitleCompletion(sessionId);
@@ -1127,34 +1158,28 @@ export class FeishuConnector implements Connector {
         break;
       }
 
-      case 'turn.started':
-        // Not announced (ADR-0018, amended): a Turn starting asks nothing of the Operator,
-        // and every prompt typed into a terminal starts one.
-        this.turns.set(controlEvent.session_id, { sentOutput: false });
-        break;
+      // A Turn starting is not announced (ADR-0018, amended): it asks nothing of the
+      // Operator, and every prompt typed into a terminal starts one.
 
       case 'turn.activity':
-        // Only a liveness signal in the MVP: streaming is deferred (ARCHITECTURE §6), and
-        // Feishu has no cheap "typing" affordance worth the extra call.
+        // Not shown: streaming is deferred (ARCHITECTURE §6), and Feishu has no cheap
+        // "typing" affordance worth the extra call. It does tell what was said before it.
+        await this.words.activity(controlEvent);
         break;
 
-      case 'turn.output': {
-        // Unsent, it is not counted as sent, so the completion carries the answer instead.
-        if (!this.notifications.permits(controlEvent)) break;
-        const state = this.turns.get(controlEvent.session_id);
-        if (state) state.sentOutput = true;
-        const header = controlEvent.source ? bold(this.labelFor(controlEvent.session_id, controlEvent.source)) : undefined;
-        await this.sendLongText(controlEvent.text, controlEvent.session_id, this.notifications.category(controlEvent) ?? 'output', header);
+      case 'turn.output':
+        await this.words.output(controlEvent);
         break;
-      }
 
       case 'turn.completed':
       case 'session.settled': {
-        if (controlEvent.plan_ready) { this.turns.delete(controlEvent.session_id); break; }
         const completed = turnCompletion(controlEvent, this.sessions.get(controlEvent.session_id)?.origin);
         if (!completed) break;
-        const state = this.turns.get(controlEvent.session_id);
-        const bits = [completed.duration_ms === null ? null : formatDuration(completed.duration_ms, this.i18n), formatCost(completed.cost_usd)].filter(Boolean);
+        const message = await this.words.completed(controlEvent, completed);
+        if (!message) break;
+        const running = this.notifications.running(controlEvent);
+        const bits = [completed.duration_ms === null ? null : formatDuration(completed.duration_ms, this.i18n), formatCost(completed.cost_usd),
+          running > 0 ? this.t('common.stillRunning', { count: running }) : null].filter(Boolean);
         const header = [
           completed.interrupted
             ? `⏹ ${this.h('bot.stopped')}`
@@ -1165,23 +1190,14 @@ export class FeishuConnector implements Connector {
           ...(bits.length > 0 ? [escapeLarkMd(bits.join(' · '))] : []),
         ].join(' · ');
         // Nobody is going to ask what happened, so this message has to say it.
-        // `turn.output` already carried the prose for this Turn when there was any;
-        // repeating it under a "Done" header would say everything twice.
-        if (this.notifications.permits(controlEvent)) {
-          const category = this.notifications.category(controlEvent) ?? 'done';
-          if (!state?.sentOutput && completed.result) {
-            await this.sendLongText(completed.result, controlEvent.session_id, category, header);
-          } else {
-            await this.send(header, category, {}, controlEvent.session_id);
-          }
-        }
-        this.turns.delete(controlEvent.session_id);
+        if (message.words) await this.sendLongText(message.words, controlEvent.session_id, message.category, header);
+        else await this.send(header, message.category, {}, controlEvent.session_id);
         break;
       }
 
       case 'approval.requested': {
         if (this.operator === null) break;
-        await this.sendApprovalCard(controlEvent);
+        await this.sendApprovalCard({ ...controlEvent, said: await this.words.asked(controlEvent) });
         break;
       }
 
@@ -1218,7 +1234,7 @@ export class FeishuConnector implements Connector {
       }
 
       case 'session.exited': {
-        this.turns.delete(controlEvent.session_id);
+        await this.words.exited(controlEvent.session_id);
         // Eviction, shutdown and a terminal simply being closed, or its agent simply
         // gone, are bookkeeping: the transcript survives and there is nothing for the
         // Operator to do. A crash or a kill is not, and still gets said out loud.
@@ -1253,11 +1269,12 @@ export class FeishuConnector implements Connector {
       default:
         break;
     }
+    if (ended) await this.fileInbox.handle(controlEvent);
   }
 
   /* ── the approval card ─────────────────────────────────────────────── */
 
-  private async sendApprovalCard(approval: ApprovalRequestedEvent): Promise<void> {
+  private async sendApprovalCard(approval: AskedRequest): Promise<void> {
     if (approval.kind !== 'approval' && approval.questions && approval.questions.length > 0) {
       return this.sendClarificationCard(approval, approval.questions);
     }
@@ -1273,6 +1290,7 @@ export class FeishuConnector implements Connector {
         : this.t('bot.answerableUntil', { duration: formatAge(roundToMinute(approval.expires_at - Date.now()), this.i18n) });
 
     const elements: PendingElement[] = [
+      ...this.saidFirst(approval.said),
       div(`${bold(this.labelFor(approval.session_id, approval.project))} · ${bold(toolCard.headline)}`),
       ...toolCard.blocks,
       hr,
@@ -1337,11 +1355,11 @@ export class FeishuConnector implements Connector {
    * it and stranding them. The caller knows whether to stay (a multi-select mid-build)
    * or advance (a single-select just answered).
    */
-  private clarificationCard(approval: ApprovalRequestedEvent, questions: ClarificationQuestion[], activeIndex: number): { elements: PendingElement[]; header: CardHeader } {
+  private clarificationCard(approval: AskedRequest, questions: ClarificationQuestion[], activeIndex: number): { elements: PendingElement[]; header: CardHeader } {
     const chosen = this.answers.get(approval.approval_id) ?? [];
     const committed = this.formCommitted.get(approval.approval_id);
     const form = approval.kind === 'elicitation';
-    const elements: PendingElement[] = [div(bold(this.labelFor(approval.session_id, approval.project)))];
+    const elements: PendingElement[] = [...this.saidFirst(approval.said), div(bold(this.labelFor(approval.session_id, approval.project)))];
     if (form) elements.push(markdown(formMessage(approval)));
     questions.forEach((question, at) => {
       const picked = chosen[at] ?? [];

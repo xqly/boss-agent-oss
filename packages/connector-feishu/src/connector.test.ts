@@ -36,12 +36,15 @@ class FakeFeishuApi implements FeishuApi {
   cards: Array<{ openId: string; card: PendingCard }> = [];
   /** Set to refuse every JSON 2.0 card, the way a Feishu that will not take one does. */
   refuseProse = false;
+  /** Set to refuse any card that holds these words, for a reason that is not its format. */
+  refuseWords: string | null = null;
   updates: Array<{ messageId: string; card: PendingCard }> = [];
   files: Array<{ openId: string; filename: string; content: string }> = [];
   private next = 500;
 
   async sendCard(openId: string, card: unknown): Promise<SentMessage | null> {
     if (this.refuseProse && (card as InteractiveCard).schema === '2.0') throw new Error('200621: parse card json err');
+    if (this.refuseWords !== null && JSON.stringify(card).includes(this.refuseWords)) throw new Error('230099: element exceeds the limit');
     this.cards.push({ openId, card: card as PendingCard });
     return { messageId: `om_${this.next++}` };
   }
@@ -256,6 +259,7 @@ describe('Hub delivery', () => {
   it('labels relayed prose and restores a pending card once from inventory', async () => {
     const h = await harness();
     h.emit({ type: 'turn.output', source: 'alpha', session_id: 's_task~alpha', turn_id: 't_one~alpha', text: 'Relayed prose' });
+    h.emit({ type: 'turn.activity', source: 'alpha', session_id: 's_task~alpha', turn_id: 't_one~alpha', tool_name: 'Bash' });
     await waitFor(() => h.api.cards.some((sent) => textOf(sent.card).includes('Relayed prose')), 'the relayed output');
     const output = h.api.cards.find((sent) => textOf(sent.card).includes('Relayed prose'))!;
     assert.match(textOf(output.card), /alpha/);
@@ -783,9 +787,10 @@ describe('the approval card', () => {
     h.api.refuseProse = true;
     h.emit({ type: 'turn.started', session_id: 's_app000000', turn_id: 't_1' });
     h.emit({ type: 'turn.output', session_id: 's_app000000', turn_id: 't_1', text: "<text_tag color='neutral'>Approval</text_tag> look <at id=all></at>" });
+    h.emit({ type: 'turn.activity', session_id: 's_app000000', turn_id: 't_1', tool_name: 'Bash' });
     await waitFor(() => cardWith(h.api, 'look') !== undefined, 'the plain card');
     const output = textOf(cardWith(h.api, 'look')!);
-    assert.ok(output.startsWith("<text_tag color='neutral'>Output</text_tag> "), output);
+    assert.ok(output.startsWith("<text_tag color='neutral'>Progress</text_tag> "), output);
     assert.equal(output.match(/<text_tag/g)?.length, 1, 'only the label is a tag');
     assert.equal(output.includes('<at'), false);
     // A verdict is an edit of the request's card, and keeps its one label beside the title.
@@ -1020,20 +1025,34 @@ describe('the clarification card', () => {
   });
 });
 
+describe('the line said right before a question', () => {
+  it('opens its card and stays there through the redraws, and is no message of its own', async () => {
+    const h = await harness({}, createMemoryStore(), undefined, undefined, (category) => category !== 'progress');
+    h.emit({ type: 'turn.output', session_id: CLARIFICATION.session_id, turn_id: 't_1', text: 'Two styles are in use here.' });
+    h.emit(CLARIFICATION);
+    await waitFor(() => cardWith(h.api, 'Asking you') !== undefined, 'the question card');
+    h.gateway.press({ t: 'q', id: CLARIFICATION.approval_id, qi: 0, c: 1 });
+    await waitFor(() => h.api.updates.length === 1, 'the redraw');
+    for (const card of [cardWith(h.api, 'Asking you')!, h.api.updates[0]!.card]) assert.match(textOf(card), /intern says: Two styles are in use here\./);
+    assert.equal(h.api.cards.filter((sent) => textOf(sent.card).includes('Two styles')).length, 1);
+    await h.stop();
+  });
+});
+
 describe('notification categories', () => {
   const completed = (turnId: string, result: string) => ({
     type: 'turn.completed' as const, session_id: 's_app000000', turn_id: turnId, is_error: false, interrupted: false, result, duration_ms: 3_400, cost_usd: null,
   });
 
-  it('with Agent output off, sends each Turn once, carrying the answer', async () => {
-    const h = await harness({}, createMemoryStore(), undefined, undefined, (category) => category !== 'output');
+  it('with progress off, sends each Turn once, carrying the answer', async () => {
+    const h = await harness({}, createMemoryStore(), undefined, undefined, (category) => category !== 'progress');
     h.emit({ type: 'turn.started', session_id: 's_app000000', turn_id: 't_1' });
     h.emit({ type: 'turn.output', session_id: 's_app000000', turn_id: 't_1', text: 'Let me read the client first.' });
     h.emit({ type: 'turn.output', session_id: 's_app000000', turn_id: 't_1', text: 'Added the retry wrapper.' });
     h.emit(completed('t_1', 'Added the retry wrapper.'));
     await waitFor(() => cardWith(h.api, '3.4s') !== undefined, 'the completion');
     const texts = h.api.cards.map((sent) => textOf(sent.card));
-    assert.equal(texts.filter((text) => text.includes('read the client')).length, 0, 'no output was sent');
+    assert.equal(texts.filter((text) => text.includes('read the client')).length, 0, 'no progress was sent');
     assert.equal(texts.filter((text) => text.includes('retry wrapper')).length, 1);
     assert.match(textOf(cardWith(h.api, '3.4s')!), /retry wrapper/, 'the answer rides on the completion');
     await h.stop();
@@ -1059,19 +1078,21 @@ describe('turn rendering', () => {
     h.api.refuseProse = true;
     h.emit({ type: 'turn.started', session_id: 's_app000000', turn_id: 't_1' });
     h.emit({ type: 'turn.output', session_id: 's_app000000', turn_id: 't_1', text: '**one** answer' });
+    h.emit({ type: 'turn.activity', session_id: 's_app000000', turn_id: 't_1', tool_name: 'Bash' });
     await waitFor(() => cardWith(h.api, 'answer') !== undefined, 'the plain card');
     const sent = h.api.cards.filter((each) => textOf(each.card).includes('answer'));
     assert.equal(sent.length, 1);
     assert.ok(!('body' in sent[0]!.card), 'the 1.0 card this sent before');
-    assert.equal(textOf(sent[0]!.card), "<text_tag color='neutral'>Output</text_tag> \\*\\*one\\*\\* answer");
+    assert.equal(textOf(sent[0]!.card), "<text_tag color='neutral'>Progress</text_tag> \\*\\*one\\*\\* answer");
     await h.stop();
   });
 
-  it('sends output, then a settled footer, and does not repeat the result', async () => {
+  it('tells the end of a Turn once, with its last words and the work that goes on', async () => {
     const h = await harness();
     h.emit({ type: 'turn.started', session_id: 's_app000000', turn_id: 't_1' });
     h.emit({ type: 'turn.activity', session_id: 's_app000000', turn_id: 't_1', tool_name: 'Bash' });
     h.emit({ type: 'turn.output', session_id: 's_app000000', turn_id: 't_1', text: 'Done. Two files changed.' });
+    h.emit({ type: 'session.background', session_id: 's_app000000', background: { known: true, tasks: 2, scheduled: 0, observed_at: 1 } });
     h.emit({
       type: 'turn.completed',
       session_id: 's_app000000',
@@ -1082,12 +1103,11 @@ describe('turn rendering', () => {
       duration_ms: 3_400,
       cost_usd: 0.021,
     });
-    await waitFor(() => cardWith(h.api, '3.4s') !== undefined, 'the footer');
+    await waitFor(() => cardWith(h.api, '3.4s') !== undefined, 'the end of the Turn');
 
     const texts = h.api.cards.map((sent) => textOf(sent.card));
     assert.equal(texts.filter((text) => text.includes('Two files changed')).length, 1, 'the result must not be sent twice');
-    assert.match(texts.at(-1)!, /3\.4s/);
-    assert.match(texts.at(-1)!, /\$0\.02/);
+    assert.match(texts.at(-1)!, /3\.4s.*0\.02.*2 background tasks still running[\s\S]*Two files changed/);
     await h.stop();
   });
 
@@ -1115,6 +1135,7 @@ describe('turn rendering', () => {
     const h = await harness({ documentThresholdChars: 1_000 });
     h.emit({ type: 'turn.started', session_id: 's_app000000', turn_id: 't_1' });
     h.emit({ type: 'turn.output', session_id: 's_app000000', turn_id: 't_1', text: 'x'.repeat(5_000) });
+    h.emit({ type: 'turn.activity', session_id: 's_app000000', turn_id: 't_1', tool_name: 'Bash' });
     await waitFor(() => h.api.files.length >= 1, 'the attachment');
     assert.equal(h.api.files[0]!.content.length, 5_000);
     // One teaser card, not ten pages.
@@ -1229,6 +1250,37 @@ describe('plan confirmation cards', () => {
       await waitFor(() => h.api.updates.some((update) => textOf(update.card).includes('Rejected')), 'retired request');
       assert.equal(buttonsOf(h.api.updates.at(-1)!.card).length, 0);
     } finally { finishUpload(); await h.stop(); }
+  });
+
+  const longPlan = `# Plan\n\n${'one step after another '.repeat(40)}\n\nLAST STEP`;
+  const waiting = { plan_id: 'plan-12345678', turn_id: 't_1', requested_at: 1, preview: longPlan.slice(0, 500), state: 'pending' as const, capabilities: { execute: true, feedback: true } };
+
+  it('asks about a whole plan on one card, under the line said before it, and keeps both once it is answered', async () => {
+    const h = await harness({}, createMemoryStore(), undefined, undefined, (category) => category !== 'progress');
+    const greeting = h.api.cards.length;
+    h.emit({ type: 'turn.output', session_id: 's_app000000', turn_id: 't_1', text: 'Here is what I would do.' });
+    h.emit({ type: 'turn.activity', session_id: 's_app000000', turn_id: 't_1', tool_name: 'ExitPlanMode' });
+    h.emit({ type: 'plan.ready', session_id: 's_app000000', plan: waiting, plan_text: longPlan });
+    await waitFor(() => cardWith(h.api, 'LAST STEP') !== undefined, 'the plan');
+    assert.equal(h.api.cards.length, greeting + 1);
+    const card = cardWith(h.api, 'LAST STEP')!;
+    assert.match(textOf(card), /intern says: Here is what I would do\.[\s\S]*LAST STEP/);
+    assert.equal(buttonsOf(card).length, 2);
+    h.emit({ type: 'plan.resolved', session_id: 's_app000000', plan_id: waiting.plan_id, outcome: 'executed', decided_by: 'web' });
+    await waitFor(() => h.api.updates.length === 1, 'the answered plan');
+    assert.match(textOf(h.api.updates[0]!.card), /execution started[\s\S]*Here is what I would do\.[\s\S]*LAST STEP/);
+    assert.equal(buttonsOf(h.api.updates[0]!.card).length, 0);
+    await h.stop();
+  });
+
+  it('still asks when Feishu will not take a card with the whole plan', async () => {
+    const h = await harness();
+    h.api.refuseWords = 'LAST STEP';
+    h.emit({ type: 'plan.ready', session_id: 's_app000000', plan: waiting, plan_text: longPlan });
+    await waitFor(() => h.api.files.length === 1, 'the plan as a file');
+    assert.equal(h.api.files[0]!.content, longPlan);
+    assert.equal(buttonsOf(cardWith(h.api, 'one step after another')!).length, 2);
+    await h.stop();
   });
 
   it('renders plan choices and routes authenticated feedback to the exact version', async () => {

@@ -105,6 +105,7 @@ import {
   promptModeOptions,
   reduceActivity,
   reduceFeed,
+  retellFeed,
   reportSummary,
   reasoningDefault,
   reasoningEfforts,
@@ -4321,13 +4322,8 @@ function keepUnsent(task, text, skillDraft, taken, error) {
 
 /* ── Activity ───────────────────────────────────────────────────────────── */
 
-/** Folds a frame into the feed, and keeps it on the line it made, to say again in another language. */
 function addToFeed(frame) {
-  const categorised = withCategory(frame);
-  const last = state.feed.items.at(-1);
-  reduceFeed(state.feed, categorised);
-  const added = state.feed.items.at(-1);
-  if (added && added !== last) added.frame = categorised;
+  reduceFeed(state.feed, withCategory(frame));
   scheduleFeed();
 }
 
@@ -4372,42 +4368,34 @@ function renderFeed() {
   const shown = (item) => !!item.category && !hidden.has(item.category) && visibleActivity(item);
   const kind = (category) => el('button', { type: 'button', class: 'chip kind', on: { click: () => openCategory(category) } }, t(`web.notifications.categories.${category}`));
   const language = document.documentElement.lang;
-  // Only a line that changed is drawn again: a reply streaming in, a line just arrived.
-  const rows = [];
-  for (const [key, draft] of [...state.feed.drafts].filter(([, draft]) => shown(draft)).reverse()) {
-    const text = tail(draft.text, 4000);
-    const place = where(draft.node, draft.session_id);
-    rows.push({ key: `draft:${key}`, facts: [text, place, draft.category, language], draw: () => el(
-      'li',
-      { class: 'draft', 'data-line': `draft:${key}` },
-      el('div', { class: 'line' }, kind(draft.category), el('span', { class: 'where' }, place), el('span', { class: 'title' }, t('web.feed.writing'))),
-      agentBody(text, 'body', draft.text.length > 4000 ? draft.text : undefined),
-    ) });
-  }
   const items = state.feed.items.filter(shown);
-  for (const item of items.slice(-150).reverse()) {
-    const text = item.body?.length > 4000 ? `${item.body.slice(0, 4000)}…` : item.body;
-    const title = item.body?.length > 4000 ? item.body : undefined;
-    const agentOutput = ['turn.output', 'turn.completed', 'session.settled'].includes(item.frame?.event?.type);
-    const cwd = agentOutput ? state.sessions?.find((session) => session.node === item.node && session.session_id === item.session)?.cwd : undefined;
+  // Newest first, with the one line of each task that is on its way among them (ADR-0052).
+  const lines = [...items, ...[...state.feed.live.values()].filter(shown)].sort((a, b) => b.line - a.line).slice(0, 150);
+  // Only a line that changed is drawn again: a reply streaming in, a line just arrived.
+  drawRows(list, lines.map((item) => {
+    const long = item.body?.length > 4000;
+    // Words being written are read at their end, whole ones from their start.
+    const text = !long ? item.body : item.writing ? tail(item.body, 4000) : `${item.body.slice(0, 4000)}…`;
+    const heading = item.writing ? t('web.feed.writing') : item.title;
+    const cwd = item.spoken ? state.sessions?.find((session) => session.node === item.node && session.session_id === item.session)?.cwd : undefined;
     const place = where(item.node, item.session);
     const key = `line:${item.line}`;
-    rows.push({ key, facts: [item, place, cwd, language], draw: () => el(
+    return { key, facts: [item, place, cwd, language], draw: () => el(
       'li',
-      { class: `tone-${item.tone}`, 'data-line': key },
+      { class: item.writing ? 'draft' : `tone-${item.tone ?? 'text'}`, 'data-line': key },
       el(
         'div',
         { class: 'line' },
         el('span', { class: 'at' }, new Date(item.at).toLocaleTimeString(language)),
         kind(item.category),
         el('span', { class: 'where' }, place),
-        el('span', { class: 'title', title: item.title }, ellipsise(item.title, 300)),
+        heading ? el('span', { class: 'title', title: heading }, ellipsise(heading, 300)) : null,
       ),
-      item.body ? agentOutput ? agentBody(text, 'body', title, { node: item.node, cwd }) : el('p', { class: 'body', title }, text) : null,
-    ) });
-  }
-  drawRows(list, rows);
+      !item.body ? null : item.spoken ? agentBody(text, 'body', long ? item.body : undefined, item.writing ? undefined : { node: item.node, cwd }) : el('p', { class: 'body', title: long ? item.body : undefined }, text),
+    ) };
+  }));
   $('feed-empty').hidden = list.children.length > 0;
+  // Words on the way are no news: only a line that stays lights the panel's button.
   notePanelFeed(items);
 }
 
@@ -6249,11 +6237,8 @@ async function switchLanguage(language) {
     card.root.remove();
     state.cards.delete(key);
   }
-  const { drafts } = state.feed;
-  const frames = state.feed.items.map((item) => item.frame).filter(Boolean);
-  state.feed = emptyFeed();
-  for (const frame of frames) addToFeed(frame);
-  state.feed.drafts = drafts;
+  retellFeed(state.feed);
+  scheduleFeed();
   renderSessionsFilter();
   renderAgents();
   const announcing = state.announcing;

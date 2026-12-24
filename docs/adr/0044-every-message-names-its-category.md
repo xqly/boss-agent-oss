@@ -4,6 +4,11 @@ status: accepted
 
 # Every message names its category
 
+Amended by [ADR-0052](./0052-what-an-intern-says-on-its-way-is-not-its-result.md)
+(2026-12-24): a category may start switched off, as `progress` does for the channels; the live
+draft of output takes `progress`; and frames an earlier HQ named `output` or `agent_turn` are
+named again.
+
 [ADR-0029](./0029-a-user-chooses-which-notifications-reach-them.md) gave every message a
 channel sends unasked a category, and let a User switch each one off for their channels.
 That left gaps. Activity showed everything, by a rule of its own. A channel's replies to

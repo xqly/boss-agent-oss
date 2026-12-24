@@ -688,37 +688,58 @@ describe('web logic: what Allow for this Session grants', () => {
 });
 
 describe('web logic: the feed', () => {
-  const frame = (event: Record<string, unknown>, node = 'alpha') => ({ t: 'event', seq: 1, hub_epoch: 'e', node, received_at: 5, event });
+  const frame = (event: Record<string, unknown>, node = 'alpha', category?: string) => ({ t: 'event', seq: 1, hub_epoch: 'e', node, received_at: 5, event, category });
+  const turn = { session_id: 's_1', turn_id: 't1' };
+  const delta = (text: string, node?: string) => frame({ type: 'turn.delta', ...turn, text }, node, 'progress');
+  const output = (text: string, category: string) => frame({ type: 'turn.output', ...turn, text }, 'alpha', category);
+  const completed = (result: string | null, category: string, more = {}) => frame({ type: 'turn.completed', ...turn, result, is_error: false, interrupted: false, duration_ms: 1_000, cost_usd: null, ...more }, 'alpha', category);
+  const fold = (...frames: unknown[]): any => frames.reduce((feed, next) => logic.reduceFeed(feed, next), logic.emptyFeed());
+  const live = (feed: any) => [...feed.live.values()].map(({ body, writing }) => ({ body, writing }));
+  const kept = (feed: any) => feed.items.map((item: any) => `${item.category}: ${item.body}`);
 
-  it('builds a draft from deltas, and replaces it with the output', () => {
-    const feed = logic.emptyFeed();
-    logic.reduceFeed(feed, frame({ type: 'turn.delta', session_id: 's_1', turn_id: 't1', text: 'Hel' }));
-    logic.reduceFeed(feed, frame({ type: 'turn.delta', session_id: 's_1', turn_id: 't1', text: 'lo' }));
-    assert.equal([...feed.drafts.values()][0].text, 'Hello');
-    assert.equal(feed.items.length, 0);
-
-    logic.reduceFeed(feed, frame({ type: 'turn.output', session_id: 's_1', turn_id: 't1', text: 'Hello.' }));
-    assert.equal(feed.drafts.size, 0);
-    assert.deepEqual(
-      { title: feed.items[0].title, body: feed.items[0].body, node: feed.items[0].node, session: feed.items[0].session },
-      { title: 'Output', body: 'Hello.', node: 'alpha', session: 's_1' },
-    );
+  it('gives a task one line for what it says on its way, which its next words take over and the end of its Turn removes', () => {
+    const feed = fold(delta('Hel'), delta('lo'));
+    assert.deepEqual(live(feed), [{ body: 'Hello', writing: true }]);
+    const first = [...feed.live.values()][0].line;
+    logic.reduceFeed(feed, output('Hello.', 'progress'));
+    assert.deepEqual(live(feed), [{ body: 'Hello.', writing: false }]);
+    assert.equal([...feed.live.values()][0].line, first, 'whole, the words stay where they were written');
+    logic.reduceFeed(feed, delta('Next'));
+    assert.deepEqual(live(feed), [{ body: 'Next', writing: true }]);
+    assert.ok([...feed.live.values()][0].line > first, 'new words are the newest line');
+    assert.deepEqual(kept(feed), []);
+    logic.reduceFeed(feed, completed('All green.', 'done'));
+    assert.deepEqual([live(feed), kept(feed)], [[], ['done: All green.']]);
   });
 
-  it('keeps the same turn on two Nodes apart', () => {
-    const feed = logic.emptyFeed();
-    logic.reduceFeed(feed, frame({ type: 'turn.delta', session_id: 's_1', turn_id: 't1', text: 'a' }, 'alpha'));
-    logic.reduceFeed(feed, frame({ type: 'turn.delta', session_id: 's_1', turn_id: 't1', text: 'b' }, 'beta'));
-    assert.equal(feed.drafts.size, 2);
+  it('tells a result once, and loses no words that differ from it', () => {
+    assert.deepEqual(kept(fold(output('- a report', 'output'), completed('- a report', 'done'))), ['done: - a report']);
+    assert.deepEqual(kept(fold(output('- a report', 'output'), completed('API error', 'failed', { is_error: true }))), ['output: - a report', 'failed: API error']);
+    // Codex gives no result for a Turn that was stopped.
+    assert.deepEqual(kept(fold(output('Reading on.', 'progress'), completed(null, 'failed', { interrupted: true }))), ['failed: Reading on.']);
+    // The plan follows, whole, on a line of its own.
+    const plan = { plan_id: 'plan-1', preview: '- a', state: 'pending' };
+    assert.deepEqual(kept(fold(output('- a plan', 'output'), completed('- a plan', 'plan', { plan_ready: true }), frame({ type: 'plan.ready', session_id: 's_1', plan, plan_text: '- a plan' }, 'alpha', 'plan'))), ['plan: - a plan']);
   });
 
-  it('clears old activity and unfinished drafts before replaying saved activity on resync', () => {
-    const feed = logic.emptyFeed();
-    logic.reduceFeed(feed, frame({ type: 'notice', level: 'info', text: 'old' }));
-    logic.reduceFeed(feed, frame({ type: 'turn.delta', session_id: 's_1', turn_id: 't1', text: 'unfinished' }));
+  it('leaves a report from work that goes on as the task\'s one line, and says what goes on after a result', () => {
+    const feed = fold(output('3 of 5 done.', 'progress'), completed('3 of 5 done.', 'progress'));
+    assert.deepEqual([live(feed), kept(feed)], [[{ body: '3 of 5 done.', writing: false }], []]);
+    assert.match(fold({ ...completed('Started.', 'done'), running: 2 }).items[0].title, /2 background tasks/);
+  });
+
+  it('keeps the same task id on two Nodes apart, and drops the line of an agent that is gone', () => {
+    const feed = fold(delta('a', 'alpha'), delta('b', 'beta'));
+    assert.equal(feed.live.size, 2);
+    logic.reduceFeed(feed, frame({ type: 'session.exited', session_id: 's_1', reason: 'crashed', detail: null }, 'beta', 'exit'));
+    assert.deepEqual(live(feed), [{ body: 'a', writing: true }]);
+  });
+
+  it('clears old activity and unfinished words before replaying saved activity on resync', () => {
+    const feed = fold(frame({ type: 'notice', level: 'info', text: 'old' }), delta('unfinished'));
     logic.reduceFeed(feed, { t: 'resync', hub_epoch: 'new', seq: 10 });
     assert.equal(feed.items.length, 0);
-    assert.equal(feed.drafts.size, 0);
+    assert.equal(feed.live.size, 0);
     logic.reduceFeed(feed, frame({ type: 'notice', level: 'info', text: 'saved' }));
     assert.deepEqual(feed.items.map((item: { title: string }) => item.title), ['saved']);
   });

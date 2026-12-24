@@ -2499,7 +2499,7 @@ Read by `packages/connector-telegram/src/config.ts`. The token comes from
 | `operatorId` | `null` | The Boss's numeric Telegram id, which `/start` prints. Pin it. |
 | `chatId` | learned | The chat to post in. Learned from `/start` when unset. |
 | `defaultProject` | `null` | Where a plain message starts a task. Unset, the bot asks every time. |
-| `streamDrafts` | `true` | Stream a task's prose as a live draft with a Stop button. Works in private chats only. |
+| `streamDrafts` | `true` | Stream a task's prose as a live draft with a Stop button. Works in private chats only, and on HQ only once the User switches **Progress** on for their channels ([ADR-0052](./docs/adr/0052-what-an-intern-says-on-its-way-is-not-its-result.md)). |
 | `buttonStyles` | `false` | Coloured buttons. Needs Bot API 10.3. |
 | `nodeName` | the hostname | Shown on messages, so several Leaders' bots can be told apart. |
 | `bootstrapWindowMs` | `900000` | How long after start-up an unpinned bot can be claimed. |
@@ -3055,7 +3055,7 @@ run `systemctl --user cat boss-leader` and `systemctl --user cat boss-hq`: the
   everything on. HQ-hosted channels apply each User's choice; no Leader
   update or restart, configuration, credential or hook change is needed, and no
   agent is started. A Leader built before 2026-11-18 does not mark the instructions its
-  agent starts itself, so their messages follow the **Instructions you gave** switches.
+  agent starts itself, so their messages count as those of instructions you gave.
 - **When adopting a category on every message**, update HQ from its page, then
   refresh the page. HQ adds `users.activity_off` to its existing `hub.db`
   (schema v21) automatically, preserving everything else. Every User keeps
@@ -3063,6 +3063,15 @@ run `systemctl --user cat boss-leader` and `systemctl --user cat boss-hq`: the
   what its hosted channels send; a Leader's own channel labels its messages
   once that Leader is updated. Leaders need nothing else, and no configuration,
   credential or hook changes ([ADR-0044](./docs/adr/0044-every-message-names-its-category.md)).
+- **When adopting Progress apart from Output**, update HQ from its page, then
+  refresh the page. HQ changes each User's choices in its existing `hub.db`
+  (schema v24) automatically, preserving everything else: **Progress** is off for
+  everyone's channels and shown in Activity, except to a User who hides **Output**
+  there; and a User who had **Done** off and **Output** on gets **Done** switched
+  on, since results now come as **Done** alone. A Leader's own channel follows the
+  new rule once that Leader is updated, and has no switches. Leaders need nothing
+  else, and no configuration, credential or hook changes
+  ([ADR-0052](./docs/adr/0052-what-an-intern-says-on-its-way-is-not-its-result.md)).
 - **When adopting Leaders that follow HQ's updates**, update HQ from its page.
   HQ adds `users.auto_update_since` and `nodes.auto_update_build` to its existing
   `hub.db` (schema v20) automatically, preserving everything else, and every
