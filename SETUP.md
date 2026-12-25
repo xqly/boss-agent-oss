@@ -1788,14 +1788,17 @@ manages certificates.
    Selecting a Leader or **All Leaders** clears the Project/Repository scope.
    **Project management** groups the same Repository across Leaders, as before.
    Offline or failed Project queries keep the last reported list, marked as such.
-   On a phone, **Menu** opens the same navigation in a drawer; select a destination,
-   use **Close menu**, tap outside, or press Escape to close it.
+   On a phone, the bar at the foot leads to Interns, Activity, a new conversation (**＋**),
+   the Secretary and Todos, and **Menu** opens the rest in a drawer: Leaders and their
+   Projects, management and the account. Select a destination, use **Close menu**, tap
+   outside, or press Back or Escape to close it.
 
    Opening an Intern adds a tab beneath the top bar; opening it again selects the
    same tab. Leaders, Projects and management pages add none. Tabs survive refresh
    in that browser tab, not across devices. Closing the current tab returns to the
    last one used or, when none remain, to the list last shown, as the
-   conversation's Back does. Closing an Intern tab does not stop the Intern or
+   conversation's Back does. On a phone the tabs are a number in the top bar, which
+   opens the list of them. Closing an Intern tab does not stop the Intern or
    discard its text draft. Returning to an open conversation restores the message
    you were reading, or follows the latest reply if you left at the end.
 
@@ -1948,7 +1951,8 @@ manages certificates.
    **Change an existing conversation.** The input of a conversation Boss Agent
    manages shows one row of chips under the message box: **Mode**, **Model**,
    **Reasoning effort** and **Permissions**, each with its current value. When
-   they do not fit, the row scrolls sideways beside **Send**. Their model catalog
+   they do not fit, the row scrolls sideways beside **Send**; on a phone they show once
+   you tap the box, each as its value alone. Their model catalog
    and effort choices load from that Leader when the conversation opens, as for a
    new conversation; a failed load waits for the refresh button beside them, and
    custom model IDs remain accepted. A chip left alone keeps its value; one the

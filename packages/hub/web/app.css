@@ -483,13 +483,7 @@ body.panel-dragging { cursor: col-resize; user-select: none; }
   .app.panel-sheet .rail-head { height: var(--bar-h); }
   .app.panel-sheet .panel-backdrop { display: none; }
   .app.panel-sheet .rail-side-open:not([hidden]) { display: inline-flex; }
-  /* On a phone the panel's button counts the task's side chats, which open from Properties. */
-  .app:has(> .content > #task:not([hidden])) .panel-side-count:not(:empty) {
-    position: absolute; top: 4px; right: 2px; display: inline-grid; place-items: center; height: 16px; line-height: 16px;
-    box-shadow: 0 0 0 2px var(--bg);
-  }
 }
-.panel-side-count { display: none; }
 
 /* ── Link status, counts, chips: one tint recipe for every state ────────── */
 
@@ -1033,7 +1027,6 @@ td.origin .origin-note { display: block; margin-top: 1px; }
 }
 .rail-head > :is(h2, .rail-title) { flex: 1; min-width: 0; margin: 0; font-size: 14px; font-weight: 500; }
 .task-summary > .rail-head, .panel-close, .rail-side-open { display: none; }
-.rail-side-open { gap: 6px; font-size: 13px; }
 .session-summary-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px 20px; }
 .session-heading { min-width: 0; flex: 1; }
 .session-project { margin: 0 0 4px; font-size: 13px; font-weight: 500; color: var(--muted); overflow-wrap: anywhere; }
@@ -1561,15 +1554,12 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
 
 @media (max-width: 760px) {
   .app, .app.focused-view { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'top' 'tabs' 'main'; }
-  .topbar { gap: 4px; padding: 0 8px 0 4px; }
   .navigation-toggle { display: inline-flex; }
   .crumbs li:not(:last-child), .crumbs li:last-child .crumb-separator { display: none; }
   .crumbs ol { font-size: 14px; }
   .crumbs li:last-child > span { font-weight: 600; }
   /* The link's word is still read out; on a phone the dot says it. */
   #link-status { width: 28px; height: 28px; justify-content: center; gap: 0; padding: 0; font-size: 0; }
-  .waiting-open { padding: 0 8px; }
-  .waiting-open .waiting-open-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .sound-resume, .hub-reload, .app-update-open { padding: 0 8px; }
   .sidebar { position: fixed; z-index: 30; inset: 0 auto 0 0; width: min(85vw, 280px); height: 100dvh; box-shadow: var(--shadow-md); }
   .navigation-backdrop { display: block; position: fixed; z-index: 20; inset: 0; background: rgb(0 0 0 / .5); }
@@ -1581,15 +1571,8 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
   .thread-column > .task-summary { padding: 10px 12px; }
   /* A phone's column is narrow: the intern's words start at its mark's edge, not under its name. */
   .transcript li.agent > .text { padding-left: 0; }
-  .transcript li.agent > .message-meta { padding-left: 0; margin-left: -4px; }
-  /* The bar's Side chats are a phone's from Properties. */
+  /* A phone's Side chats open from the conversation's ⋯ page. */
   #view-menu .bar-actions[data-view="task"] { display: none; }
-  .takeover { max-height: 55dvh; padding-inline: 10px; }
-  /* Three short answers fit one row, which leaves the request more of its panel. */
-  :is(.takeover, .side-requests) .actions.answer > button { padding-inline: 8px; }
-  .thread { padding: 12px; }
-  .dock { padding: 0 12px 12px; }
-  .composer { padding: 10px 12px; }
   .transcript li.you .text { max-width: 90%; }
   .doing-steps .at { display: none; }
   .doing-steps .step { grid-template-columns: 20px auto minmax(0, 1fr); }
@@ -1911,11 +1894,6 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
 .assistant-timeline { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 16px; align-content: start; width: 100%; }
 .assistant-dock { padding: 0 0 16px; }
 .assistant-dock > .result { margin: 0; }
-@media (max-width: 760px) {
-  .assistant .thread-wrap { margin: 0 -16px; }
-  .assistant-thread { padding: 0 16px 12px; }
-  .assistant-dock { padding: 0 0 12px; }
-}
 .assistant-message { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
 .assistant-message.mine { align-items: flex-end; }
 /* The Boss's words in the blue bubble a task's conversation gives them; the Secretary's as prose, unframed. */
@@ -1976,3 +1954,308 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
 .knowledge-edit textarea { width: 100%; resize: vertical; font-size: var(--field-font-size); }
 .knowledge-edit .actions { margin: 0; padding-top: 0; border-top: 0; }
 .checkbox-field { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+
+/* ── A phone's own layout (ADR-0053) ─────────────────────────────────────── */
+
+/*
+ * One column of rows, the pages in a bar at the foot, and a conversation with the screen to itself.
+ * phone.js draws what is not on a wide screen at all; `data-view` names the page that shows.
+ */
+.phone-filter, .phone-nav, .phone-notice, .phone-rows, .open-tabs, .phone-icon, .when-more, .task-dismiss, .rail-title-task, .card-kind { display: none; }
+.phone-back:not([data-kind=back]) .when-back, .phone-back:not([data-kind=close]) .when-close { display: none; }
+
+@media (max-width: 760px) {
+  :root { --bar-h: 48px; --nav-h: calc(54px + env(safe-area-inset-bottom, 0px)); }
+  .app:not(.admin) { grid-template-rows: var(--bar-h) 0 minmax(0, 1fr) auto; grid-template-areas: 'top' 'tabs' 'main' 'nav'; }
+  .app:not(.admin):has(> .workspace-tabs) { --tabs-h: 0px; }
+  .app:not(.admin) > .content { grid-row: 1 / 4; }
+  .app > .workspace-tabs, .app .waiting, .app .waiting-open, .app .account-menu-open, .app .navigation-todos { display: none; }
+
+  /* The bar: the way back or the menu, where you are, the list's filter, the open conversations, and a conversation's ⋯. */
+  .topbar { gap: 0; padding: 0 4px; }
+  .toolbar { gap: 0; }
+  .crumbs li:last-child > span, .crumb-link.crumb-current { font-size: 16px; }
+  .crumb-title { font-size: 15px; line-height: 20px; }
+  .crumb-sub { font-size: 12px; }
+  .app:is([data-view=task], [data-view=new], [data-view=shell]) .navigation-toggle#navigation-open, .app[data-view=new] #open-tabs-toggle { display: none; }
+  .app[data-view]:not([data-view=task]) .panel-toggle { display: none !important; }
+  .when-more { display: block; }
+  .panel-toggle .when-panel { display: none; }
+  .topbar .icon-button > .icon { width: 20px; height: 20px; }
+  /* Connected, it says nothing; only a lost link shows. */
+  #link-status:not(.warn) { display: none; }
+  .phone-back { position: relative; }
+  .phone-back .count, .phone-nav .count {
+    position: absolute; min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; box-shadow: 0 0 0 2px var(--bg);
+  }
+  .phone-back .count { top: 4px; right: 4px; }
+  .phone-filter:not([hidden]) { display: flex; }
+  .phone-filter select {
+    width: auto; max-width: 9.5em; min-height: var(--control-size); padding: 0 18px 0 8px; border: 0; background: none; box-shadow: none;
+    appearance: none; field-sizing: content; font-size: 13px; color: var(--muted); text-overflow: ellipsis;
+  }
+  .phone-filter { position: relative; align-items: center; color: var(--muted); }
+  .phone-filter::after {
+    content: ''; position: absolute; top: 50%; right: 6px; width: 5px; height: 5px;
+    border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-70%) rotate(45deg); pointer-events: none;
+  }
+  .open-tabs-count {
+    display: grid; place-items: center; min-width: 22px; height: 22px; padding: 0 2px; border: 2px solid currentColor;
+    border-radius: 6px; font: 700 11px/1 var(--mono);
+  }
+
+  /* The pages, each a press away. */
+  .phone-nav:not([hidden]) {
+    grid-area: nav; z-index: 10; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); height: var(--nav-h);
+    padding-bottom: env(safe-area-inset-bottom, 0px); border-top: 1px solid var(--line); background: var(--bg);
+  }
+  .phone-nav button {
+    position: relative; display: grid; justify-items: center; align-content: center; gap: 2px; min-width: 0; padding: 0; border: 0; border-radius: 0;
+    background: none; box-shadow: none; font-size: 11px; font-weight: 400; line-height: 14px; color: var(--muted); white-space: nowrap;
+  }
+  :lang(ja) .phone-nav button { font-size: 10px; }
+  .phone-nav button:hover:not(:disabled) { background: none; }
+  .phone-nav button:focus-visible { outline-offset: -3px; }
+  .phone-nav button[aria-current=page] { color: var(--text); font-weight: 600; }
+  .phone-nav .icon { width: 20px; height: 20px; }
+  .phone-nav .count { top: 3px; left: calc(50% + 5px); }
+  .phone-nav .panel-unseen { top: 6px; right: auto; left: calc(50% + 8px); }
+  .phone-nav-plus { display: grid; place-items: center; width: 44px; height: 34px; border-radius: 12px; background: var(--primary); color: var(--primary-ink); }
+  /* The keyboard has the room while the Boss types. */
+  .app.typing > .phone-nav { display: none; }
+
+  /* The Interns, in groups by what they need of the Boss. */
+  .app[data-view=overview] > .content { padding-inline: 0; padding-bottom: 0; }
+  .app[data-view=overview] #overview > :not(section, .visually-hidden), #sessions-section > :is(.result, .empty), #overview > .setup-tip { margin-inline: 16px; }
+  #sessions-section > .empty { margin-top: 16px; }
+  #sessions-section > :is(.section-head, .table-wrap, #archive-result) { display: none; }
+  .phone-rows { list-style: none; margin: 0; padding: 0; }
+  .phone-rows:not([hidden]) { display: block; }
+  .phone-group h3 { display: flex; align-items: center; gap: 6px; height: 30px; margin: 0; padding: 6px 16px 0; font-size: 12px; font-weight: 600; line-height: 1; color: var(--muted); }
+  .phone-group-count { font: 600 11px/1 var(--mono); }
+  .phone-row { display: flex; align-items: center; min-width: 0; border-bottom: 1px solid var(--line); }
+  .phone-row-open { flex: 1; min-width: 0; display: block; padding: 9px 0 9px 16px; color: inherit; text-decoration: none; }
+  .phone-row-open:focus-visible { outline-offset: -3px; }
+  .phone-row > .phone-row-open:last-child { padding-right: 16px; }
+  .phone-row-title, .phone-row-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+  .phone-row-title { font-size: 15px; font-weight: 600; line-height: 21px; }
+  .phone-row-words { margin-top: 2px; font-size: 13px; line-height: 19px; }
+  .phone-row-words.lines-3 { -webkit-line-clamp: 3; }
+  .phone-row:is(.is-idle, .is-quiet, .is-exited) .phone-row-title { font-weight: 500; }
+  .phone-row:is(.is-idle, .is-quiet, .is-exited) .phone-row-words { color: var(--muted); }
+  .phone-row-facts { display: flex; align-items: center; margin-top: 3px; overflow: hidden; font-size: 12px; line-height: 17px; color: var(--muted); white-space: nowrap; }
+  .phone-row-facts > * { flex: none; }
+  .phone-row-facts > * + *::before { content: '·'; margin: 0 4px; }
+  .phone-row-facts > :not(.phone-state, .phone-age) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .phone-state { --sc: var(--muted); display: inline-flex; align-items: center; gap: 5px; }
+  .phone-state::before { content: ''; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--sc); }
+  .phone-state.tone-waiting { --sc: var(--hue-violet); }
+  .phone-state.tone-unread { --sc: var(--hue-gold); }
+  .phone-state.tone-working { --sc: var(--hue-green); }
+  .phone-state.tone-settled { --sc: var(--hue-blue); }
+  .phone-state.tone-error { --sc: var(--hue-red); }
+  .phone-age { font-variant-numeric: tabular-nums; }
+  .phone-row .phone-row-act { flex: none; min-width: var(--control-size); color: var(--muted); }
+  .phone-row-act > .icon { width: 18px; height: 18px; }
+  .phone-row .phone-row-act[data-role=unarchive] { width: auto; height: var(--control-size); padding: 0 16px; font-size: 13px; color: var(--text); }
+  /* One line: its title, and how long ago. */
+  .phone-row.one-line .phone-row-open { display: flex; align-items: center; gap: 10px; height: var(--control-size); padding-block: 0; }
+  .phone-row.one-line .phone-row-title { display: block; flex: 1; min-width: 0; font-weight: 400; white-space: nowrap; text-overflow: ellipsis; }
+  .phone-row.one-line .phone-age { flex: none; font-size: 12px; color: var(--muted); }
+  .phone-notice:not([hidden]) {
+    position: absolute; z-index: 12; right: 12px; bottom: calc(var(--nav-h) + 10px); left: 12px; display: flex; align-items: center; gap: 8px;
+    padding: 4px 4px 4px 14px; border-radius: var(--radius-lg); background: var(--primary); box-shadow: var(--shadow-md);
+  }
+  .phone-notice .result { flex: 1; min-width: 0; margin: 0; padding: 10px 0; font-size: 13px; color: var(--primary-ink); }
+  .phone-notice button.ghost { color: var(--primary-ink); font-weight: 600; }
+  .phone-notice button.ghost:hover:not(:disabled) { background: color-mix(in srgb, var(--primary-ink) 14%, transparent); }
+
+  /* Activity is a page of its own, named by the bar. */
+  .app[data-view=activity]:not(.panel-sheet) #activity { display: block; }
+  .app[data-view=activity] > .content { padding-inline: 0; }
+  .app[data-view=activity] #activity > .rail-head { display: none; }
+
+  /* The menu ends with the account, its version last. */
+  .phone-account .manage-open, .phone-account > button { width: 100%; justify-content: flex-start; gap: 10px; min-height: var(--control-size); padding: 6px 8px; border-radius: var(--radius-lg); font-size: 13px; font-weight: 500; }
+  .phone-account .version { padding: 6px 8px; }
+
+  /* The open conversations, over the page. */
+  .open-tabs:not([hidden]) { position: fixed; z-index: 30; inset: 0; display: block; overflow-y: auto; overscroll-behavior: contain; padding-bottom: env(safe-area-inset-bottom, 0px); background: var(--bg); }
+  .open-tabs .rail-head { height: var(--bar-h); margin: 0; padding: 0 4px 0 16px; background: var(--bg); }
+  .open-tabs .rail-title { font-size: 16px; font-weight: 600; }
+  .open-tabs .rail-head button { padding-inline: 10px; font-size: 13px; }
+  .open-tabs .rail-head .icon { width: 20px; height: 20px; }
+  .open-tabs .phone-row-title { font-size: 15px; }
+  .open-tabs [aria-current=page] .phone-row-title { font-weight: 600; }
+
+  /* A new conversation: where it runs, the words, and what runs it at the foot, over the keyboard. */
+  .content:has(> #new:not([hidden])) { display: flex; flex-direction: column; padding-bottom: 0; }
+  #new:not([hidden]) { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .new-places { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 0 0; }
+  .place { position: relative; height: 36px; min-height: 36px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 18px; background: none; box-shadow: none; font-size: 14px; font-weight: 500; white-space: nowrap; }
+  .place:is([aria-pressed=true], .chosen) { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
+  .place > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .place.composer-field { padding-right: 0; color: var(--text); }
+  .place.composer-field select { max-width: 60vw; font-size: 14px; }
+  .new-page .new-conversation { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .new-page .new-conversation > .new-composer {
+    flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 12px 0 10px; border: 0; border-radius: 0; background: none; box-shadow: none;
+  }
+  .new-page .new-composer > :is(.skill-input, textarea) { flex: 1; min-height: 3lh; }
+  .new-page .new-composer textarea { height: 100% !important; max-height: none; padding: 4px 0; font-size: 16px; }
+  .new-page .new-composer .composer-toolbar { flex-wrap: wrap; row-gap: 6px; }
+  .new-page .new-composer .composer-options { order: -1; flex: 1 0 100%; margin: 0; padding: 0; }
+  .new-page .new-composer .composer-attach { margin-left: -12px; }
+  .new-page :is(#new-node-field, #new-project-field, #new-project-path) { display: none; }
+
+  /* A choice says only what is chosen; its name is read out. It looks 36px high and takes 44. */
+  .composer-options { flex-wrap: wrap; overflow: visible; mask-image: none; animation: none; }
+  .composer-options .composer-field { height: 36px; padding-left: 0; }
+  .composer-options .composer-field > span:not(.composer-model-id) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .composer-options .composer-field select { max-width: 11em; padding: 0 21px 0 11px; font-size: 13px; }
+  .composer-options .composer-field::after { right: 10px; }
+  .copy-message, .composer :is(.send, .composer-attach) { position: relative; }
+  :is(.composer-options .composer-field, .place)::before, .copy-message::after, .composer :is(.send, .composer-attach)::after { content: ''; position: absolute; inset: -4px; }
+  .composer-options > .icon-button, .composer-settings > .icon-button { width: 36px; min-width: 36px; height: 36px; min-height: 36px; }
+  /* The list of choices is read again only where it did not come. */
+  #task-composer:not(:has(#task-settings-result:not([hidden]))) #task-settings-refresh, .new-composer:not(:has(#new-options-hint:not(:empty))) #new-options-refresh { display: none; }
+
+  /*
+   * The box to write in: the paperclip, the words and Send on one line, growing with the words.
+   * A task's has its choices under them while somebody is in it (phone.js, `at-rest`).
+   */
+  .dock { padding: 0 10px 10px; }
+  .dock > .composer, .side-panel .composer { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0; padding: 0; border-radius: 23px; }
+  :is(.dock > .composer, .side-panel .composer) > * { flex: 1 0 100%; }
+  :is(.dock > .composer, .side-panel .composer) > :is(.note, .result) { order: 5; padding: 4px 10px; }
+  :is(.dock > .composer, .side-panel .composer) > .result:empty { display: none; }
+  :is(.dock > .composer, .side-panel .composer) > :is(.plan-confirmation, .composer-attachments):not([hidden]) { flex-basis: calc(100% - 12px); margin: 4px 6px 6px; }
+  /* The plan to answer says what the note under the box would. */
+  .composer:has(> .plan-confirmation:not([hidden])) > #task-mode-hint { display: none; }
+  :is(.dock > .composer, .side-panel .composer) > :is(textarea, .skill-input) { order: 2; flex: 1 1 40%; min-width: 0; }
+  :is(.dock > .composer, .side-panel .composer) textarea { min-height: 44px; padding: 10px 4px; }
+  :is(.dock > .composer, .side-panel .composer) > :is(textarea, .skill-input):first-child, :is(.dock > .composer, .side-panel .composer):has(.composer-attach[hidden]) textarea { padding-left: 16px; }
+  :is(.dock > .composer, .side-panel .composer) .composer-toolbar { display: contents; }
+  :is(.dock > .composer, .side-panel .composer) :is(.composer-attach, .send) { flex: none; width: 36px; min-width: 36px; height: 36px; min-height: 36px; margin: 4px; }
+  :is(.dock > .composer, .side-panel .composer) .composer-attach { order: 1; margin-right: -4px; }
+  :is(.dock > .composer, .side-panel .composer) .send { order: 4; }
+  #task-composer .composer-options { order: 3; flex: 1 1 60%; margin: 0; padding: 0 0 4px 10px; }
+  #task-composer.at-rest .composer-options, .composer-options:not(:has(> :not([hidden]))) { display: none; }
+  #task-composer:not(.at-rest):has(.composer-options > :not([hidden])) > :is(textarea, .skill-input) { flex-basis: calc(100% - 36px); }
+  #task-composer:not(.at-rest):has(.composer-options > :not([hidden])):has(.composer-attach[hidden]) > :is(textarea, .skill-input) { flex-basis: 100%; }
+
+  /* A conversation: no name over every message, and its copy, time and length on one small line. */
+  .thread, .assistant-thread { padding: 12px 14px; }
+  .content:has(> .assistant.view:not([hidden])) { padding-inline: 0; }
+  .content:has(> .assistant.view:not([hidden])) > .admin-navigation, #admin-assistant > .view-head { margin-inline: 16px; }
+  .assistant .thread-wrap { margin: 0; }
+  .assistant > :is(.result, .assistant-unavailable) { margin-inline: 14px; }
+  .transcript li.agent:not(.draft) > .who { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .transcript li.agent:not(.draft) > .text { padding: 0; }
+  .transcript > li + li { margin-top: 14px; }
+  .transcript > li.day { margin: 14px 0 0; text-align: center; font-size: 12px; line-height: 18px; color: var(--muted); }
+  .message-meta, .transcript li.agent > .message-meta { gap: 0; min-height: 26px; margin-left: 0; padding: 0; }
+  .message-meta .copy-message { width: 26px; min-width: 26px; height: 26px; min-height: 26px; }
+  .message-meta .copy-message::after { inset: -6px -9px -10px; }
+  .transcript li.agent > .message-meta .copy-message { margin-left: -6px; }
+  .message-meta :is(.at, .took) { font: 12px/18px var(--sans); font-variant-numeric: tabular-nums; color: var(--muted); }
+  .message-meta .took::before { content: '·'; margin: 0 4px; }
+  .transcript li.event .at { font: 12px/18px var(--sans); }
+
+  /* What it asks, straight over the box: no frame round the card, its answers on one row, the rest two quiet links under them. */
+  .takeover { max-height: 62dvh; padding: 0; border: 0; border-radius: var(--radius-lg); background: none; box-shadow: none; }
+  .takeover > .cards { padding: 0; gap: 8px; }
+  .takeover-head { display: none; }
+  .takeover:has(.card:not(.done) + .card:not(.done)) > .takeover-head { display: block; margin-bottom: 4px; }
+  .takeover-head h3 { display: none; }
+  :is(.takeover, .side-requests) .card:not(.done) { display: flex; flex-wrap: wrap; gap: 0; padding: 10px 12px 12px 15px; }
+  :is(.takeover, .side-requests) .card:not(.done):has(> details) { padding-bottom: 0; }
+  :is(.takeover, .side-requests) .card:not(.done) > * { flex: 1 0 100%; min-width: 0; }
+  :is(.takeover, .side-requests) .card-head { flex-wrap: nowrap; }
+  :is(.takeover, .side-requests) .card-head .headline { flex: 1; min-width: 0; font-size: 15px; line-height: 21px; }
+  :is(#task-requests-panel, .side-requests) .card-head .meta, .takeover .card-head .meta:empty { display: none; }
+  /* The bar names the Intern of a conversation. In the Secretary's window any of them may ask, so each card names its own. */
+  #assistant-requests-panel .card-head { flex-wrap: wrap; row-gap: 2px; }
+  #assistant-requests-panel .card-head .meta { order: 1; flex: 1 0 100%; }
+  :is(.takeover, .side-requests) .card .when { flex: none; margin-left: 0; font-size: 12px; }
+  .card.done > .actions { margin: 0; padding: 0; border-top: 0; }
+  .card-kind { display: inline; }
+  .side-requests .card-side { display: none; }
+  :is(.takeover, .side-requests) .card > :is(.card-body, pre) { margin-top: 6px; }
+  :is(.takeover, .side-requests) .card-foot { margin-top: 2px; padding-top: 8px; border-top: 0; }
+  :is(.takeover, .side-requests) .actions.answer { gap: 8px; }
+  :is(.takeover, .side-requests) .actions.answer > button { flex: 1 1 auto; padding-inline: 10px; white-space: nowrap; }
+  :is(.takeover, .side-requests) .actions.answer > button.danger { flex: 0 1 72px; }
+  .takeover .actions.answer > :first-child { margin-right: 6px; }
+  :is(.takeover, .side-requests) .card:not(.done) > details { order: 2; flex: 0 0 auto; }
+  :is(.takeover, .side-requests) .card:not(.done) > details[open] { flex: 1 0 100%; }
+  :is(.takeover, .side-requests) .card:not(.done) > details.more { order: 1; }
+  :is(.takeover, .side-requests) .card:not(.done) > details:not(.more, [open]) { margin-left: auto; }
+  /* Over the answers' own room at the foot, which would take the top of the press. */
+  :is(.takeover, .side-requests) .card > details > summary { position: relative; z-index: 2; margin-top: 0; padding-block: 13px; line-height: 18px; list-style: none; }
+  /* A question's choices, each as close as its words allow: a press anywhere on one takes it. */
+  .card > fieldset { gap: 0; margin-top: 8px; padding: 0; border: 0; }
+  .card > fieldset > legend { padding: 0; font-size: 13px; line-height: 19px; }
+  .card > fieldset > .question-body > :first-child { margin-top: 2px; }
+  .card > fieldset > .question-body > :last-child { margin-bottom: 6px; }
+  .option { position: relative; align-items: start; padding-block: 9px; }
+  .option > input { align-self: start; margin-top: 3px; }
+  .option > label { min-height: 26px; line-height: 21px; align-items: start; }
+  .option:not(:has(> .desc)) > label { padding-block: 2px; }
+  .option > label::after { content: ''; position: absolute; inset: 0; }
+  .option .desc { font-size: 13px; line-height: 19px; }
+  .option .desc > :first-child { margin-top: -3px; }
+  .option .desc > :last-child { margin-bottom: 0; }
+  .option .desc a { position: relative; z-index: 1; }
+  .card > fieldset > .other { margin-top: 6px; }
+  :is(.takeover, .side-requests) .card > details > summary::-webkit-details-marker { display: none; }
+}
+
+/* A conversation's ⋯ page: what can be done with it, then what it is, then letting its Intern go. */
+@media (max-width: 760px) {
+  .side-top { height: var(--bar-h); padding-right: 4px; }
+  .side-top h2 { font-size: 16px; font-weight: 600; }
+  .side-top .icon { width: 20px; height: 20px; }
+  .side-head { padding: 2px 4px 0 16px; }
+  .side-tab, .side-back { position: relative; }
+  .side-tab::after, .side-back::after { content: ''; position: absolute; inset: -6px 0; }
+  .side-back::after { inset: -8px -4px; }
+  .transcript.side-lines { padding: 4px 14px 12px; }
+  .transcript > li.day:first-child { margin-top: 0; }
+  .rail-title-word, .app.panel-sheet .session-summary-head { display: none; }
+  .rail-title-task { display: inline; }
+  .app.panel-sheet:not(.side-open) #task-summary { display: flex; flex-direction: column; }
+  .app.panel-sheet:not(.side-open) #task-summary > * { flex: none; }
+  .app.panel-sheet:not(.side-open) .task-summary > .rail-head { flex: none; margin: 0; padding: 0 4px 0 16px; }
+  .rail-head > .rail-title:has(.rail-title-task) { font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rail-head .panel-close .icon { width: 20px; height: 20px; }
+  .app.panel-sheet:not(.side-open) .task-summary > .session-actions {
+    order: 1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0; margin: 0; padding: 6px 8px 10px;
+    border-top: 0; border-bottom: 1px solid var(--line);
+  }
+  .app.panel-sheet:not(.side-open) .task-summary .session-actions button {
+    position: relative; display: grid; justify-items: center; gap: 5px; padding: 8px 0; border: 0; background: none; box-shadow: none; font-size: 12.5px; font-weight: 400; line-height: 16px;
+  }
+  .task-summary .session-actions .icon { display: block; width: 20px; height: 20px; }
+  .task-summary .session-actions .side-count { position: absolute; top: 2px; left: calc(50% + 8px); min-width: 16px; padding: 0 4px; font: 600 10px/16px var(--mono); }
+  #task-stop:not([hidden]) ~ #task-archive { display: none; }
+  .task-summary > #task-archive-result { order: 2; }
+  .task-summary > #task-archive-result:empty { display: none; }
+  .task-summary > .task-facts { order: 3; }
+  .app.panel-sheet:not(.side-open) .session-facts { gap: 9px; margin-top: 12px; }
+  .app.panel-sheet:not(.side-open) .session-fact { grid-template-columns: 76px minmax(0, 1fr); gap: 12px; margin: 0; padding: 0; border: 0; }
+  .app.panel-sheet:not(.side-open) :is(.fact-background, .fact-scheduled) { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .session-fact dt { font-size: 13px; line-height: 20px; }
+  .session-fact dd { font-size: 14px; line-height: 20px; }
+  .session-fact dd code { padding: 0; background: none; font-size: 12.5px; line-height: 20px; }
+  .session-fact dd .phone-state { gap: 6px; }
+  .session-debug-id .copy-message { margin: -12px -8px -12px 0; }
+  .pull-requests { gap: 9px; }
+  .pull-request { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0 8px; }
+  .pull-request > a { grid-area: 1 / 1 / 3 / -1; display: grid; grid-template: subgrid / subgrid; }
+  .pull-request-title { grid-area: 2 / 1 / 3 / -1; margin: 0; }
+  .pull-request-owner { display: none; }
+  .pull-request-state.session-state, .pull-request-state { grid-area: 1 / 2; justify-self: start; }
+  .task-dismiss:not([hidden]) { order: 4; display: block; margin-top: 20px; padding: 8px 0 20px; border-top: 1px solid var(--line); }
+  .task-dismiss > button { margin-left: -14px; color: var(--error); }
+}

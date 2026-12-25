@@ -5,7 +5,7 @@ import { reveal } from './threads.js';
  * Model, effort and permissions beside the next message mode, in the composer. These
  * choices are a message draft. Only the composer's submit sends them.
  */
-export function createSettingsEditor({ root, api, t, context, saved, changed, missing = t }) {
+export function createSettingsEditor({ root, api, t, context, saved, changed, missing = t, brief = () => false }) {
   const document = root.ownerDocument;
   let owner = null;
   let generation = 0;
@@ -47,7 +47,7 @@ export function createSettingsEditor({ root, api, t, context, saved, changed, mi
     // Until the choices arrive, each field shows only what the conversation has now.
     const draft = snapshot ? task.settingsDraft ?? {} : {};
     const current = session.configured_model ?? snapshot?.session.configured_model;
-    const known = snapshot ? modelChoices(snapshot.options, current).filter((entry) => entry.value) : [];
+    const known = snapshot ? modelChoices(snapshot.options, current, brief() ? draft.model : null).filter((entry) => entry.value) : [];
     const model = draft.model ? known.some((entry) => entry.value === draft.model) ? draft.model : OTHER_MODEL : '';
     // A chip shows what it has now; Keep stands in only where the Node has not said.
     const keep = (value) => value || t('settings.keep');

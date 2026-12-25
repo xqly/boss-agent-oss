@@ -389,6 +389,7 @@
       "expired": "{what}，來自 {node}：實習生可能已不再等待"
     },
     "card": {
+      "kind": "{what}：",
       "inTerminal": "在終端機中",
       "fullInput": "完整輸入",
       "reasonPlaceholder": "駁回原因（選填）",
@@ -448,6 +449,7 @@
       "title": "新對話",
       "node": "Leader",
       "project": "專案",
+      "otherProject": "其他專案",
       "prompt": "提示詞",
       "promptPlaceholder": "要讓實習生做什麼？",
       "start": "建立對話",
@@ -513,6 +515,7 @@
       "session": "實習生",
       "state": "狀態",
       "origin": "來源",
+      "agent": "智能體",
       "directory": "目錄",
       "active": "最近活動",
       "lastActivity": "最近活動",
@@ -524,6 +527,7 @@
       "parked": "等你拍板",
       "lastKnown": "離線 · 上次狀態：{status}",
       "unreadResult": "有新匯報",
+      "quiet": "三天沒動",
       "settledCold": "待命（休眠）",
       "confirmKill": "要辭退 {node} 上的 {session} 嗎？它的處理程序會結束，所有正在等待的請求都會作廢。",
       "confirmKillCodex": "要辭退 {node} 上的 {session} 嗎？Codex 將封存它，正在等待的請求都會作廢。",
@@ -545,6 +549,7 @@
       "originCodexServer": "Codex 服務未執行"
     },
     "ago": {
+      "now": "剛剛",
       "seconds": "{n} 秒前",
       "minutes": "{n} 分鐘前",
       "hours": "{n} 小時前",
@@ -680,6 +685,7 @@
         "other": "{count} 項待處理"
       },
       "copyMessage": "複製訊息",
+      "took": "用時 {duration}",
       "send": "傳送",
       "message": "訊息",
       "empty": "這個任務裡還沒有任何對話。",
@@ -1270,7 +1276,9 @@
     },
     "tabs": {
       "title": "已開啟的分頁",
-      "close": "關閉「{name}」分頁"
+      "open": "開啟的對話",
+      "close": "關閉「{name}」分頁",
+      "closeAll": "全部關閉"
     },
     "navigation": {
       "title": "導覽",
@@ -1368,6 +1376,9 @@
     },
     "background": {
       "active": "背景：{tasks} 個任務 · {scheduled} 個排程任務",
+      "running": {
+        "other": "背景 {count} 個任務"
+      },
       "unknown": "背景狀態待確認"
     },
     "shell": {

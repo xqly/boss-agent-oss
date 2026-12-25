@@ -194,8 +194,8 @@ working, waiting on you, holding a report you have not read or still running bac
 work, each under its Project with its state in colour; an Intern's tab shows the same
 state as a dot. Expand a Leader to select any of its Projects;
 Awaiting your call, Interns and Activity follow that scope, and New conversation selects
-the same Project. **Project management** keeps the view across Leaders. On a phone,
-**Menu** opens the navigation drawer. **System status** leads with an overview
+the same Project. **Project management** keeps the view across Leaders.
+**System status** leads with an overview
 and items needing attention, followed by compact resource/channel cards and
 resource history. Diagnostic fields expand on demand. Select **Awaiting your call**
 in the top bar to see cards from all Leaders. **Help**, last in the
@@ -250,7 +250,16 @@ HQ the task's address ends in `#task=<leader>/<intern>`, typed in chat as
 On HQ, the page's **Help** is this guide in every language, with what differs on
 Feishu, Telegram and DingTalk.
 
-**On a phone**, HQ's page gives the room to what you read. While you scroll a conversation or a list, the bar folds into a strip that names the page and the box to write in down to its words; a tap on either brings them back, and so does reaching the newest message. A task's Properties, and the overview's Activity, open over the screen from the bar's right-hand button or from the task's title. Added to the home screen (in the browser's menu, *Add to Home screen* or *Install app*), the page opens on its own, with none of the browser's bars ([ADR-0045](./adr/0045-the-work-takes-the-room.md)).
+**On a phone**, HQ's page and the app have a layout of their own ([ADR-0053](./adr/0053-a-phone-has-a-layout-of-its-own.md)):
+
+- **Interns** opens first: what awaits your call at the top, then new reports, interns at work, those standing by, and those quiet for three days, one line each. Tap one to open its conversation, where you answer what it asks. The button at a row's end archives it at once, and **Restore** takes that back.
+- **The bar at the foot** leads to Interns, Activity, a new conversation (**＋**), the Secretary and Todos. **Menu**, at the top left, has your Leaders and Projects, management and your account.
+- **＋** opens a page to type in, with the Project you were looking at, or the last one you used, already chosen.
+- **In a conversation**, **⋯** or the title opens its Properties, with Side chats, Browse files, and Archive or Halt at the top and **Let go** at the end. Tap the box to see the model, effort and permissions of your next message. The number at the top opens your open conversations.
+- **Back** closes what lies over the page, then goes to the page before.
+- **While you scroll**, the top bar folds into a strip that names the page; a tap on it brings the bar back, and so does reaching the newest message or the list's top.
+
+Added to the home screen (in the browser's menu, *Add to Home screen* or *Install app*), the page opens on its own, with none of the browser's bars ([ADR-0045](./adr/0045-the-work-takes-the-room.md)).
 
 **From the terminal**, `boss logs [intern-or-project] [-f]` shows what tasks did — prompts, output, tools, and every Approval with how it was decided — straight from the EventLog, with the Leader running or not.
 

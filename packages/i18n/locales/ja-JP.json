@@ -389,6 +389,7 @@
       "expired": "{node} の {what}：インターンは待つのをやめた可能性があります"
     },
     "card": {
+      "kind": "{what}：",
       "inTerminal": "ターミナル内",
       "fullInput": "入力全体",
       "reasonPlaceholder": "却下する場合の理由（任意）",
@@ -448,6 +449,7 @@
       "title": "新しい会話",
       "node": "リーダー",
       "project": "プロジェクト",
+      "otherProject": "ほかのプロジェクト",
       "prompt": "プロンプト",
       "promptPlaceholder": "インターンに何をさせますか？",
       "start": "会話を作成",
@@ -513,6 +515,7 @@
       "session": "インターン",
       "state": "状態",
       "origin": "起動元",
+      "agent": "エージェント",
       "directory": "ディレクトリ",
       "active": "最終活動",
       "lastActivity": "最終活動",
@@ -524,6 +527,7 @@
       "parked": "あなたの判断待ち",
       "lastKnown": "オフライン・最後に確認した状態：{status}",
       "unreadResult": "新しい報告",
+      "quiet": "3日間動きなし",
       "settledCold": "待機中（休止）",
       "confirmKill": "{node} の {session} を解雇しますか？プロセスが終了し、待っているものはすべて破棄されます。",
       "confirmKillCodex": "{node} の {session} を解雇しますか？Codex がアーカイブし、保留中のリクエストは破棄されます。",
@@ -545,6 +549,7 @@
       "originCodexServer": "Codex サーバー停止中"
     },
     "ago": {
+      "now": "たった今",
       "seconds": "{n}秒前",
       "minutes": "{n}分前",
       "hours": "{n}時間前",
@@ -680,6 +685,7 @@
         "other": "{count} 件保留中"
       },
       "copyMessage": "メッセージをコピー",
+      "took": "所要時間 {duration}",
       "send": "送信",
       "message": "メッセージ",
       "empty": "このタスクではまだ何のやり取りもありません。",
@@ -1270,7 +1276,9 @@
     },
     "tabs": {
       "title": "開いているタブ",
-      "close": "「{name}」タブを閉じる"
+      "open": "開いている会話",
+      "close": "「{name}」タブを閉じる",
+      "closeAll": "すべて閉じる"
     },
     "navigation": {
       "title": "ナビゲーション",
@@ -1368,6 +1376,9 @@
     },
     "background": {
       "active": "バックグラウンド：{tasks} 件 · 予定：{scheduled} 件",
+      "running": {
+        "other": "バックグラウンド：{count} 件"
+      },
       "unknown": "バックグラウンドの状態は未確認"
     },
     "shell": {

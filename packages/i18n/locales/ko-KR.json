@@ -389,6 +389,7 @@
       "expired": "{node}의 {what}: 인턴이 더 이상 기다리고 있지 않을 수 있습니다"
     },
     "card": {
+      "kind": "{what}: ",
       "inTerminal": "터미널에서",
       "fullInput": "전체 입력",
       "reasonPlaceholder": "반려 사유 (선택)",
@@ -448,6 +449,7 @@
       "title": "새 대화",
       "node": "리더",
       "project": "프로젝트",
+      "otherProject": "다른 프로젝트",
       "prompt": "프롬프트",
       "promptPlaceholder": "인턴이 무엇을 해야 하나요?",
       "start": "대화 만들기",
@@ -513,6 +515,7 @@
       "session": "인턴",
       "state": "상태",
       "origin": "출처",
+      "agent": "에이전트",
       "directory": "디렉터리",
       "active": "최근 활동",
       "lastActivity": "최근 활동",
@@ -524,6 +527,7 @@
       "parked": "결재 대기",
       "lastKnown": "오프라인 · 마지막으로 확인된 상태: {status}",
       "unreadResult": "새 보고",
+      "quiet": "3일간 변화 없음",
       "settledCold": "대기 중 (휴면)",
       "confirmKill": "{node} 리더의 {session} 인턴을 해고할까요? 인턴의 프로세스가 끝나고, 대기 중이던 요청은 모두 폐기됩니다.",
       "confirmKillCodex": "{node} 리더의 {session} 인턴을 해고할까요? Codex가 보관하며, 대기 중인 요청은 폐기됩니다.",
@@ -545,6 +549,7 @@
       "originCodexServer": "Codex 서버 미실행"
     },
     "ago": {
+      "now": "방금",
       "seconds": "{n}초 전",
       "minutes": "{n}분 전",
       "hours": "{n}시간 전",
@@ -680,6 +685,7 @@
         "other": "{count}건 대기 중"
       },
       "copyMessage": "메시지 복사",
+      "took": "소요 {duration}",
       "send": "보내기",
       "message": "메시지",
       "empty": "이 작업에서는 아직 오간 말이 없습니다.",
@@ -1270,7 +1276,9 @@
     },
     "tabs": {
       "title": "열린 탭",
-      "close": "{name} 탭 닫기"
+      "open": "열린 대화",
+      "close": "{name} 탭 닫기",
+      "closeAll": "모두 닫기"
     },
     "navigation": {
       "title": "탐색",
@@ -1368,6 +1376,9 @@
     },
     "background": {
       "active": "백그라운드: 작업 {tasks}개 · 예약 {scheduled}개",
+      "running": {
+        "other": "백그라운드: 작업 {count}개"
+      },
       "unknown": "백그라운드 상태 확인 필요"
     },
     "shell": {

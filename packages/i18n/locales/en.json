@@ -394,6 +394,7 @@
       "expired": "{what}, on {node}: the intern may have stopped waiting"
     },
     "card": {
+      "kind": "{what}: ",
       "inTerminal": "in a terminal",
       "fullInput": "Full input",
       "reasonPlaceholder": "Reason, if rejecting (optional)",
@@ -453,6 +454,7 @@
       "title": "New conversation",
       "node": "Leader",
       "project": "Project",
+      "otherProject": "Other project",
       "prompt": "Prompt",
       "promptPlaceholder": "What should the intern do?",
       "start": "Create conversation",
@@ -518,6 +520,7 @@
       "session": "Intern",
       "state": "State",
       "origin": "Origin",
+      "agent": "Agent",
       "directory": "Directory",
       "active": "Active",
       "lastActivity": "Last activity",
@@ -529,6 +532,7 @@
       "parked": "awaiting your call",
       "lastKnown": "Offline · last known: {status}",
       "unreadResult": "New report",
+      "quiet": "Quiet for 3 days",
       "settledCold": "standing by (dormant)",
       "confirmKill": "Let {session} on {node} go? Its process ends; anything it is waiting on is abandoned.",
       "confirmKillCodex": "Let {session} on {node} go? Codex archives it; pending requests are abandoned.",
@@ -550,6 +554,7 @@
       "originCodexServer": "Codex server not running"
     },
     "ago": {
+      "now": "just now",
       "seconds": "{n}s ago",
       "minutes": "{n}m ago",
       "hours": "{n}h ago",
@@ -687,6 +692,7 @@
         "other": "{count} pending"
       },
       "copyMessage": "Copy message",
+      "took": "took {duration}",
       "send": "Send",
       "message": "Message",
       "empty": "Nothing has been said in this task yet.",
@@ -1280,7 +1286,9 @@
     },
     "tabs": {
       "title": "Open tabs",
-      "close": "Close {name} tab"
+      "open": "Open conversations",
+      "close": "Close {name} tab",
+      "closeAll": "Close all"
     },
     "navigation": {
       "title": "Navigation",
@@ -1381,6 +1389,10 @@
     },
     "background": {
       "active": "Background: {tasks} tasks · {scheduled} scheduled",
+      "running": {
+        "one": "Background: {count} task",
+        "other": "Background: {count} tasks"
+      },
       "unknown": "Background status unconfirmed"
     },
     "shell": {

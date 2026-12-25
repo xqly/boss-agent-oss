@@ -6,6 +6,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -68,10 +69,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Back steps through the page's own history first, and leaves the app once there is none. */
+    /** Whether Back has anywhere to go in the page, once the page has said so; null for one that does not say. */
+    private var pageBack: Boolean? = null
+
+    /**
+     * Back closes what lies over the page, then goes to the page before, and leaves the app once
+     * there is none (ADR-0053). The page takes the step itself: [WebView.goBack] passes over the
+     * steps it made without a touch, as the list it puts under a task that a push opened.
+     */
     private val back = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
-            web?.goBack()
+            if (pageBack == null) web?.goBack() else web?.evaluateJavascript("history.back()", null)
         }
     }
 
@@ -182,6 +190,7 @@ class MainActivity : ComponentActivity() {
         }
         frame.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         web = view
+        pageBack = null
         back.isEnabled = false
         return view
     }
@@ -196,7 +205,8 @@ class MainActivity : ComponentActivity() {
 
     /**
      * The page says who is signed in, `{"t":"signin","token":…}` or `{"t":"signout"}`; asks
-     * which release the app is, `{"t":"app"}`; or has it update itself, `{"t":"update"}`.
+     * which release the app is, `{"t":"app"}`; has it update itself, `{"t":"update"}`; or says
+     * whether Back has anywhere to go in it, `{"t":"back","can":…}`.
      */
     private fun fromPage(message: String?, reply: JavaScriptReplyProxy) {
         val said = try {
@@ -218,6 +228,11 @@ class MainActivity : ComponentActivity() {
                 val token = said.optString("token")
                 if (token.isEmpty()) return
                 receivePushes(reconnect = SavedSignIn.write(this, token))
+            }
+            "back" -> {
+                val can = said.optBoolean("can")
+                pageBack = can
+                back.isEnabled = can
             }
             "signout" -> {
                 SavedSignIn.clear(this)
@@ -291,8 +306,13 @@ class MainActivity : ComponentActivity() {
             return true
         }
 
+        /** Another page has loaded, not another address of the same one: it says for itself where Back goes. */
+        override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+            pageBack = null
+        }
+
         override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
-            back.isEnabled = view.canGoBack()
+            back.isEnabled = pageBack ?: view.canGoBack()
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {

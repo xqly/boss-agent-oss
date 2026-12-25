@@ -45,7 +45,7 @@ function page(language = 'en') {
   const copied: string[] = [];
   const names = [
     'el', 'clear', 'copyButton', 'debugIdValue', 'sessionFacts', 'pullRequestFacts', 'backgroundFacts', 'renderSessionState', 'statusCell', 'renderSessions', 'refreshAges',
-    'confirmRow', 'askKill', 'settleKill', 'showQuestion', 'inQuestion', 'steer', 'taskLink', 'archiveButton', 'archiveHeld', 'archiveOutcomeText',
+    'confirmRow', 'killQuestion', 'askKill', 'settleKill', 'showQuestion', 'inQuestion', 'steer', 'taskLink', 'archiveButton', 'archiveHeld', 'archiveOutcomeText',
     'taskSession', 'renderTaskHead', 'taskSendable', 'attachmentsAvailable', 'renderSendButton', 'watchTableFit',
     'columnCount', 'moreButton', 'actionsRow', 'actionsOpen', 'rowControl', 'inPlace',
   ];

@@ -1,0 +1,605 @@
+/**
+ * What a phone has in place of a wide screen's layout (ADR-0053): the Interns as rows in groups,
+ * the pages in a bar at the screen's foot, a page for a new conversation, the open conversations
+ * as a list behind their number, a conversation's ⋯ page, and its box as one line until it is
+ * written in. Which it is, a phone or not, is `media`'s to say, as it is the stylesheet's.
+ *
+ * Only what is shown is decided here. The page's state, its requests to HQ and every action are
+ * `app.js`'s, handed over in `app`.
+ */
+import { escapePressed } from './boxes.js';
+import { drawRows } from './threads.js';
+import {
+  agentLabel, canArchive, countdown, formatAge, formatDays, isArchived, isSideChat, modeLabel, phoneGroups, phoneLines, plainWords,
+  projectDisplayName, reasoningLabel, requestWords, sessionActions, sessionTitle, shortState, t, waitingCounts, workModeLabel,
+} from './logic.js';
+
+/** The projects last given a new conversation here, on this browser. */
+const PLACES_KEY = 'boss.hub.places';
+const PLACES_KEPT = 8;
+/** The projects a new conversation offers as buttons; the others are in a menu. */
+const PLACE_BUTTONS = 3;
+/** What was archived says so, with the way back, for this long. */
+const OUTCOME_MS = 6_000;
+/** Activity moves faster than a list can be read: what the Interns say is drawn again at most this often. */
+const WORDS_MS = 500;
+/** A screen this much shorter than it was has a keyboard over it. */
+const KEYBOARD = 140;
+/** A press on a chip or on Send takes the focus out of the box first: the box waits this long before it folds. */
+const REST_MS = 150;
+/** These have the whole screen, without the bar of pages. */
+const WHOLE = ['task', 'new', 'shell'];
+const DAY = 86_400_000;
+
+const GROUPS = {
+  waiting: 'web.waiting.title', unread: 'web.sessions.unreadResult', working: 'common.state.working',
+  idle: 'common.state.settled', quiet: 'web.sessions.quiet', exited: 'common.state.exited',
+};
+
+export function createPhone(app) {
+  const { $, el, icon, state, media, layers, view, known, online, keyOf, domKey, timeOf } = app;
+  const doc = $('app').ownerDocument;
+  const window = doc.defaultView;
+  const now = () => Date.now() + state.skew;
+  const language = () => doc.documentElement.lang;
+
+  /** A button whose press leaves the focus where it is, so that the keyboard stays up. */
+  const keepFocus = (event) => event.preventDefault();
+
+  function age(at, live = null, short = false) {
+    return el('time', {
+      class: 'phone-age', 'data-at': String(at), 'data-activity': live, 'data-short': short ? '' : null,
+      datetime: new Date(at).toISOString(), title: timeOf(at),
+    }, ageText(now() - at, short));
+  }
+
+  /** A row of one line has room for a number alone. */
+  const ageText = (ms, short) => (short && ms >= DAY ? formatDays(ms) : formatAge(ms));
+
+  function stateWords({ text, tone, expires }) {
+    return el('span', { class: `phone-state tone-${tone}`, 'data-expires': expires ?? null }, text);
+  }
+
+  /** The ages and the time left to answer, each second, without drawing a row again. */
+  function tick() {
+    if (!media.matches) return;
+    for (const time of doc.querySelectorAll('.phone-age')) {
+      const text = ageText(now() - Number(time.dataset.at), time.dataset.short !== undefined);
+      if (time.textContent !== text) time.textContent = text;
+    }
+    for (const left of doc.querySelectorAll('.phone-state[data-expires]')) {
+      const text = countdown(Number(left.dataset.expires), Date.now(), state.skew).text;
+      if (left.textContent !== text) left.textContent = text;
+    }
+    typing();
+  }
+
+  /* ── the list of Interns ──────────────────────────────────────────────── */
+
+  let wordsTimer = 0;
+  const plain = new Map();
+
+  /** An Intern's words without their marks, worked out again only when they change. */
+  function plainOf(key, text) {
+    if (!text) return '';
+    if (plain.get(key)?.text !== text) plain.set(key, { text, words: plainWords(text) });
+    return plain.get(key).words;
+  }
+
+  /** The newest words of each Intern, by its key, from what Activity has. */
+  function spoken() {
+    const newest = new Map();
+    for (const item of [...state.feed.items, ...state.feed.live.values()]) {
+      if (!item.spoken || !item.body || !item.session) continue;
+      const key = `${item.node}\u0000${item.session}`;
+      if (!(newest.get(key)?.line > item.line)) newest.set(key, item);
+    }
+    return newest;
+  }
+
+  /** What an Intern's row says of it, and in which hue. */
+  function stateOf(group, { session, requests, mark }) {
+    if (requests.length > 0) {
+      const [first] = requests;
+      const word = mark?.word ?? t('common.state.parked');
+      if (first.stale) return { text: t('web.sessions.lastKnown', { status: word }), tone: 'neutral' };
+      const left = countdown(first.expires_at, Date.now(), state.skew);
+      return { text: left?.text ?? word, tone: left?.expired ? 'neutral' : 'waiting', expires: left && !left.expired ? first.expires_at : null };
+    }
+    if (isArchived(session)) return { text: t('web.archive.show.archived'), tone: 'neutral' };
+    if (group === 'working' && mark.tone === 'settled') return { text: t('web.background.running', { count: session.background.tasks }), tone: 'working' };
+    if (mark) return { text: mark.stale ? t('web.sessions.lastKnown', { status: mark.word }) : mark.word, tone: mark.tone };
+    return shortState(session, online(session.node));
+  }
+
+  function internRow(group, row, { words, shared }) {
+    const { session, requests } = row;
+    const oneLine = (group === 'quiet' || group === 'exited') && !isArchived(session);
+    const title = sessionTitle(session);
+    const said = oneLine ? '' : requests.length > 0 ? requestWords(requests[0])
+      : plainOf(row.key, (group === 'working' && words.get(row.key)?.body) || session.last_turn?.text);
+    const status = stateOf(group, row);
+    const more = requests.length > 1 ? t('web.task.pendingRequests', { count: requests.length }) : '';
+    const project = projectDisplayName(session.project, session.cwd);
+    // The list of one Project says its name once, in the bar.
+    const place = state.project !== null || !project ? '' : shared.has(project) ? `${project} · ${session.node}` : project;
+    // What waits on the Boss is answered, not put away.
+    const act = isArchived(session) ? 'unarchive' : group !== 'waiting' && canArchive(session) ? 'archive' : null;
+    const held = !online(session.node) || state.archiving.has(row.key);
+    const key = domKey(session);
+    const at = requests.length > 0 ? row.at : session.last_activity_at ?? row.at;
+    const live = requests.length > 0 ? null : key;
+    const lines = group === 'waiting' || group === 'unread' ? 3 : 2;
+    return {
+      key: `intern:${key}`, said,
+      // An age moves by itself, and so do the words of one that is speaking (below): neither draws the row again.
+      facts: [group, title, !!said, status.expires ? null : status.text, status.tone, status.expires ?? null, more, place, act, held, live ? null : at, language()],
+      draw: () => {
+        const action = act && t(act === 'archive' ? 'web.archive.action' : 'web.archive.restore');
+        return el('li', { class: `phone-row is-${group}${oneLine ? ' one-line' : ''}`, 'data-line': `intern:${key}`, 'data-key': key },
+          el('a', {
+            class: 'phone-row-open', href: app.taskHash(session.node, session.session_id), 'data-role': 'open',
+            on: { click: app.inPlace(() => app.openTask(session.node, session.session_id)) },
+          },
+            el('span', { class: 'phone-row-title' }, title),
+            said ? el('span', { class: `phone-row-words lines-${lines}` }, said) : null,
+            oneLine ? age(at, live, true) : el('span', { class: 'phone-row-facts' }, stateWords(status),
+              more ? el('span', {}, more) : null, place ? el('span', {}, place) : null, age(at, live))),
+          act ? el('button', {
+            type: 'button', class: 'ghost icon-button phone-row-act', 'data-role': act, disabled: held, 'aria-label': `${action} · ${title}`,
+            on: { click: () => app.archive(session, act === 'archive') },
+          }, act === 'archive' ? icon('archive') : action) : null);
+      },
+    };
+  }
+
+  /**
+   * Draws the Interns in view as a phone lists them, and says so; elsewhere the table does.
+   * `sessions` are the rows the filter leaves, in its order. The groups are the default list's:
+   * any other shows one kind of Intern, or all of them, and keeps its order.
+   */
+  function list(sessions) {
+    const box = $('phone-list');
+    box.hidden = !media.matches;
+    if (!media.matches) return false;
+    // What became of a dismissal is told as the rows are drawn, and it was asked for in the conversation.
+    if (state.task) dismissal(app.taskSession());
+    const grouped = state.states === 'unarchived';
+    const listed = new Set(sessions.map(keyOf));
+    const requests = app.waiting().filter((item) => item.kind !== 'unread' && app.inView(item)
+      && (grouped || listed.has(keyOf({ node: item.node, session_id: item.session_id }))));
+    const groups = phoneGroups(sessions, requests, { now: Date.now(), skew: state.skew, known });
+    // A Project two Leaders both have is told apart by its Leader.
+    const leaders = new Map();
+    for (const { session } of groups.flatMap((group) => group.rows)) {
+      const project = projectDisplayName(session.project, session.cwd);
+      leaders.set(project, new Set([...(leaders.get(project) ?? []), session.node]));
+    }
+    const context = { words: spoken(), shared: new Set([...leaders].filter(([, nodes]) => nodes.size > 1).map(([project]) => project)) };
+    let rows;
+    if (grouped) {
+      rows = groups.flatMap(({ name, rows: interns }) => [{
+        key: `group:${name}`, facts: [interns.length, language()],
+        draw: () => el('li', { class: 'phone-group', 'data-line': `group:${name}` },
+          el('h3', {}, t(GROUPS[name]), el('span', { class: 'phone-group-count' }, String(interns.length)))),
+      }, ...interns.map((row) => internRow(name, row, context))]);
+    } else {
+      const placed = new Map(groups.flatMap(({ name, rows: interns }) => interns.map((row) => [row.key, [name, row]])));
+      rows = sessions.filter((session) => placed.has(keyOf(session))).map((session) => internRow(...placed.get(keyOf(session)), context));
+    }
+    const focused = box.contains(doc.activeElement)
+      ? { key: doc.activeElement.closest('[data-key]')?.dataset.key, role: doc.activeElement.dataset.role } : null;
+    drawRows(box, rows);
+    // A row drawn again under a finger would lose the press, and an Intern speaks twice a second.
+    const drawn = new Map([...box.children].map((node) => [node.dataset.line, node]));
+    for (const { key, said } of rows) {
+      const words = said && drawn.get(key).querySelector('.phone-row-words');
+      if (words && words.textContent !== said) words.textContent = said;
+    }
+    if (focused && !box.contains(doc.activeElement)) {
+      [...box.children].find((row) => row.dataset.key === focused.key)?.querySelector(`[data-role="${focused.role}"]`)?.focus({ preventScroll: true });
+    }
+    $('sessions-empty').hidden = rows.length > 0 || !grouped;
+    return true;
+  }
+
+  /** Something the list says has changed: it is drawn again, soon. */
+  function heard(ms = WORDS_MS) {
+    if (!media.matches || wordsTimer || view() !== 'overview') return;
+    wordsTimer = setTimeout(() => {
+      wordsTimer = 0;
+      if (view() === 'overview') app.redraw();
+    }, ms);
+  }
+
+  /* ── what was just archived, and the way back ─────────────────────────── */
+
+  const notice = el('div', { id: 'phone-notice', class: 'phone-notice', hidden: true });
+  $('app').append(notice);
+  let noticed = null;
+  let noticeTimer = 0;
+
+  /** `outcome` is the last archive or restore: its row has gone, so what became of it stands over the bar of pages. */
+  function archived(outcome, text, tone) {
+    const said = outcome && !WHOLE.includes(view()) && media.matches ? `${keyOf(outcome.session)} ${outcome.archived} ${outcome.status}` : null;
+    if (said === noticed) return;
+    noticed = said;
+    clearTimeout(noticeTimer);
+    notice.hidden = said === null;
+    if (said === null) return;
+    const done = outcome.status === 200;
+    notice.replaceChildren(el('p', { class: `result ${tone}` }, text), ...(done && outcome.archived ? [el('button', {
+      type: 'button', class: 'ghost', on: { click: () => app.archive(outcome.session, false) },
+    }, t('web.archive.restore'))] : []));
+    if (outcome.status !== null) noticeTimer = setTimeout(() => { notice.hidden = true; }, OUTCOME_MS);
+  }
+
+  /* ── the bar of pages, and the one at the top ─────────────────────────── */
+
+  let tallest = 0;
+  let width = 0;
+  let under = false;
+
+  /** Whether the Boss is typing: a field has the focus and the keyboard has taken its part of the screen. */
+  function typing() {
+    if (window.innerWidth !== width) { width = window.innerWidth; tallest = 0; }
+    tallest = Math.max(tallest, window.innerHeight);
+    const field = doc.activeElement?.matches('textarea, input:not([type=checkbox], [type=radio], [type=file])');
+    const next = !!field && tallest - window.innerHeight > KEYBOARD;
+    if (next !== under) {
+      under = next;
+      $('app').classList.toggle('typing', next);
+    }
+  }
+
+  /** The requests of other Interns, while one's conversation is open. */
+  function others() {
+    const task = state.task;
+    const own = (item) => item.node === task.node && (item.session_id === task.session_id || known(item.node, item.session_id)?.side_of === task.session_id);
+    return waitingCounts(app.waiting().filter((item) => item.kind !== 'unread' && !(task && own(item))), Date.now(), state.skew).open;
+  }
+
+  /** `count` is what waits on the Boss, as the Workspace counts it, and `label` the same in words. */
+  function counts({ open, held }, label) {
+    $('phone-nav-count').textContent = open > 0 ? String(open) : held > 0 ? String(held) : '';
+    $('phone-nav-count').classList.toggle('quiet', open === 0);
+    $('phone-nav-label').textContent = label;
+    heard(0);
+  }
+
+  function unseen(on) {
+    $('phone-nav-unseen').hidden = !on;
+  }
+
+  function bars() {
+    const page = view();
+    $('app').dataset.view = page;
+    const whole = WHOLE.includes(page);
+    $('phone-nav').hidden = !media.matches || whole;
+    for (const button of $('phone-nav').querySelectorAll('[data-page]')) {
+      if (button.dataset.page === page) button.setAttribute('aria-current', 'page');
+      else button.removeAttribute('aria-current');
+    }
+    const back = $('phone-back');
+    back.hidden = !media.matches || !whole;
+    back.dataset.kind = page === 'new' ? 'close' : 'back';
+    const waiting = media.matches && page === 'task' ? others() : 0;
+    $('phone-back-count').textContent = waiting > 0 ? String(waiting) : '';
+    $('phone-back-label').textContent = waiting > 0 ? t('web.nodes.pending', { count: waiting }) : '';
+    $('phone-filter').hidden = page !== 'overview';
+    // Files and terminals are a Leader's or a Project's: the list of everyone has neither to offer.
+    $('files-open').hidden = media.matches && state.selected === null;
+    if (!media.matches) archived(null);
+    rest();
+  }
+
+  $('phone-nav').addEventListener('click', (event) => {
+    const page = event.target.closest('[data-page]')?.dataset.page;
+    if (!page) return;
+    const here = view() === page && (page !== 'overview' || state.selected === null && state.repository === null);
+    if (here) app.toTop(page);
+    else if (page === 'overview') app.openList();
+    else app.openPage(page);
+  });
+  // ‹ leads to the list, whichever page the conversation was opened from; ✕ to where ＋ was pressed.
+  $('phone-back').addEventListener('click', () => {
+    if (view() === 'task' ? layers.overList : layers.entered) layers.history.back();
+    else app.openList();
+  });
+  window.addEventListener('resize', typing);
+  for (const type of ['focusin', 'focusout']) doc.addEventListener(type, () => setTimeout(typing, 0));
+
+  /* ── the open conversations ───────────────────────────────────────────── */
+
+  let shownTabs = null;
+
+  function tabs() {
+    const open = app.tabs()?.open ?? [];
+    $('open-tabs-toggle').hidden = !media.matches || open.length === 0;
+    $('open-tabs-count').textContent = open.length > 99 ? '99+' : String(open.length);
+    if (!shownTabs) return;
+    if (open.length === 0) return closeTabs();
+    drawRows($('open-tabs-list'), open.map((tab) => {
+      const key = JSON.stringify([tab.node, tab.id]);
+      const session = known(tab.node, tab.id);
+      const status = session ? shortState(session, online(tab.node)) : { tone: 'neutral', text: '' };
+      const tone = tab.mark?.tone ?? status.tone;
+      const word = tab.mark?.word ?? status.text;
+      const at = session?.last_activity_at;
+      return {
+        key, facts: [tab.label, tone, word, tab.current, Number.isFinite(at), language()],
+        draw: () => el('li', { class: 'phone-row one-line', 'data-line': key, 'data-key': key },
+          el('a', {
+            class: 'phone-row-open', href: app.taskHash(tab.node, tab.id), 'aria-current': tab.current ? 'page' : null,
+            on: { click: app.inPlace(() => {
+              if (!tab.current) app.openTask(tab.node, tab.id);
+              closeTabs();
+            }) },
+          },
+            el('span', { class: `phone-state tone-${tone}` }, el('span', { class: 'visually-hidden' }, word)),
+            el('span', { class: 'phone-row-title' }, tab.label),
+            Number.isFinite(at) ? age(at, domKey({ node: tab.node, session_id: tab.id })) : null),
+          el('button', {
+            type: 'button', class: 'ghost icon-button phone-row-act', 'aria-label': t('web.tabs.close', { name: tab.label }),
+            on: { click: () => app.tabs().dismiss(tab) },
+          }, icon('x'))),
+      };
+    }));
+  }
+
+  function openTabs() {
+    if (shownTabs) return;
+    const box = $('open-tabs');
+    box.hidden = false;
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    shownTabs = { inert: app.isolate(box), opener: doc.activeElement };
+    layers.opened('tabs', closeTabs);
+    tabs();
+    $('open-tabs-close').focus({ preventScroll: true });
+  }
+
+  function closeTabs() {
+    if (!shownTabs) return;
+    const { inert, opener } = shownTabs;
+    shownTabs = null;
+    for (const [node, was] of inert) node.inert = was;
+    $('open-tabs').hidden = true;
+    layers.closed('tabs');
+    if (opener?.isConnected && !opener.closest('[hidden]')) opener.focus({ preventScroll: true });
+  }
+
+  $('open-tabs').addEventListener('keydown', (event) => {
+    if (!escapePressed(event)) return;
+    event.preventDefault();
+    closeTabs();
+  });
+  $('open-tabs-toggle').addEventListener('click', openTabs);
+  $('open-tabs-close').addEventListener('click', closeTabs);
+  $('open-tabs-clear').addEventListener('click', () => {
+    app.tabs()?.dismiss();
+    closeTabs();
+  });
+
+  /* ── a new conversation ───────────────────────────────────────────────── */
+
+  /** The project the next conversation runs in, `{ node, project }`, and where ＋ was pressed. */
+  let place = null;
+  let from = null;
+
+  const same = (a, b) => a?.node === b?.node && a?.project === b?.project;
+  const placesKey = () => `${PLACES_KEY}:${state.me?.id ?? ''}`;
+
+  function kept() {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(placesKey()));
+      return Array.isArray(saved) ? saved.filter((entry) => typeof entry?.node === 'string' && typeof entry.project === 'string' && Number.isFinite(entry.at)) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /** A conversation was created in this project: the next ＋ offers it first. */
+  function used(node, project) {
+    try {
+      window.localStorage.setItem(placesKey(), JSON.stringify([{ node, project, at: now() }, ...kept().filter((entry) => !same(entry, { node, project }))].slice(0, PLACES_KEPT)));
+    } catch { /* The newest conversations still say where the last one was. */ }
+  }
+
+  /** Every project, the one a conversation was last created in first; those never used follow by name. */
+  function projects() {
+    const last = new Map();
+    const note = (node, project, at) => {
+      const key = `${node}\u0000${project}`;
+      if (project && !(last.get(key) > at)) last.set(key, at);
+    };
+    for (const session of [...state.sessions, ...state.history]) if (!isSideChat(session)) note(session.node, session.project, session.created_at ?? 0);
+    for (const entry of kept()) note(entry.node, entry.project, entry.at);
+    const all = new Map();
+    for (const { projects: members } of state.overview?.groups ?? []) {
+      for (const { node, name, cwd } of members) {
+        const key = `${node}\u0000${name}`;
+        all.set(key, { node, project: name, cwd, label: projectDisplayName(name, cwd), at: last.get(key) ?? 0 });
+      }
+    }
+    return [...all.values()].sort((a, b) => b.at - a.at || (a.label < b.label ? -1 : a.label > b.label ? 1 : a.node < b.node ? -1 : 1));
+  }
+
+  function choose(next) {
+    place = { node: next.node, project: next.project };
+    app.pick(place);
+    places();
+  }
+
+  /** The project the new conversation runs in: the one ＋ was pressed on, else the one last used. */
+  function places() {
+    if (!media.matches || view() !== 'new' || !state.overview) return;
+    const all = projects();
+    if (place && !all.some((entry) => same(entry, place))) place = null;
+    if (!place) {
+      const own = all.filter((entry) => entry.node === from?.node);
+      const first = own.find((entry) => entry.project === from.project) ?? own.find((entry) => online(entry.node)) ?? all.find((entry) => online(entry.node));
+      if (first) return choose(first);
+    } else if (online(place.node) && $('new-node').value !== place.node && !state.creating) app.pick(place);
+    const twice = new Set(all.map((entry) => entry.label).filter((label, at, labels) => labels.indexOf(label) !== at));
+    const name = (entry) => (twice.has(entry.label) ? `${entry.label} · ${entry.node}` : entry.label);
+    const reachable = all.filter((entry) => online(entry.node));
+    // One project left over is a button too: a menu of one is a press more.
+    const buttons = all.length === PLACE_BUTTONS + 1 ? all : reachable.slice(0, PLACE_BUTTONS);
+    const others = all.filter((entry) => !buttons.includes(entry));
+    const rows = buttons.map((entry) => {
+      const key = JSON.stringify([entry.node, entry.project]);
+      const chosen = same(entry, place);
+      const held = state.creating || !online(entry.node);
+      return { key, facts: [name(entry), chosen, held], draw: () => el('button', {
+        type: 'button', class: 'place', 'data-line': key, 'aria-pressed': String(chosen), disabled: held, title: entry.cwd,
+        on: { mousedown: keepFocus, click: () => choose(entry) },
+      }, el('span', {}, name(entry))) };
+    });
+    if (others.length > 0) {
+      const chosen = others.find((entry) => same(entry, place));
+      const nodes = [...new Set(others.map((entry) => entry.node))].sort();
+      const options = nodes.map((node) => [node, online(node), others.filter((entry) => entry.node === node).map((entry) => [entry.project, entry.label])]);
+      rows.push({ key: 'others', facts: [JSON.stringify(options), chosen ? JSON.stringify(place) : '', state.creating, language()], draw: () => {
+        const select = el('select', {
+          disabled: state.creating, 'aria-label': t('web.newTask.otherProject'),
+          on: { change: () => choose(others.find((entry) => JSON.stringify([entry.node, entry.project]) === select.value)) },
+        },
+          el('option', { value: '', disabled: true, hidden: true }, t('web.newTask.otherProject')),
+          options.map(([node, up, entries]) => el('optgroup', { label: up ? node : t('web.newTask.offlineNode', { node }) },
+            entries.map(([project, label]) => el('option', { value: JSON.stringify([node, project]), disabled: !up }, label)))));
+        select.value = chosen ? JSON.stringify([chosen.node, chosen.project]) : '';
+        return el('label', { class: `place composer-field${chosen ? ' chosen' : ''}`, 'data-line': 'others' }, select);
+      } });
+    }
+    drawRows($('new-places'), rows);
+  }
+
+  /** ＋ was pressed with this Leader's or Project's list open, if either was. */
+  function openNew(scope) {
+    from = scope;
+    place = null;
+    places();
+    $('new-prompt').focus({ preventScroll: true });
+  }
+
+  /** The conversation takes the place of the page it was written on: Back from it leads past that. */
+  function created(node, project) {
+    used(node, project);
+    if (view() === 'new') layers.finish();
+  }
+
+  /* ── a conversation ───────────────────────────────────────────────────── */
+
+  const lines = (all) => (media.matches ? phoneLines(all, now()) : all);
+
+  /** The state under a conversation's title, as its row in the list says it. */
+  const brief = (session) => (media.matches ? stateWords(shortState(session, online(session.node))) : null);
+
+  const fact = (name, label, ...value) => el('div', { class: `session-fact fact-${name}` }, el('dt', {}, t(label)), el('dd', {}, ...value));
+
+  /** "opus-5" for "claude-opus-5": the agent's name stands before it. */
+  const modelName = (agent, model) => (model.toLowerCase().startsWith(`${agent}-`) ? model.slice(agent.length + 1) : model);
+
+  /**
+   * The facts of a conversation's ⋯ page, what the Boss looks for first at the top and the ids
+   * last; null on a wide screen, which shows `own` and then `work` as they are.
+   */
+  function facts(task, session, own, work) {
+    if (!media.matches) return null;
+    $('task-summary-name').textContent = sessionTitle(session ?? { session_id: task.session_id });
+    dismissal(session);
+    if (!session) return [fact('node', 'web.sessions.node', task.node)];
+    const at = session.last_activity_at;
+    const model = session.model || session.configured_model;
+    const settings = [
+      [agentLabel(session.agent), model ? modelName(session.agent, model) : null].filter(Boolean).join(' '),
+      session.reasoning_effort ? reasoningLabel(session.reasoning_effort) : null,
+      session.work_mode ? workModeLabel(session.agent, session.work_mode) : null,
+      session.mode ? modeLabel(session.agent, session.mode) : null,
+    ].filter(Boolean).join(' · ');
+    return [
+      fact('state', 'web.sessions.state', stateWords(shortState(session, online(task.node))),
+        ...(Number.isFinite(at) ? [' · ', age(at, domKey({ node: task.node, session_id: session.session_id }))] : [])),
+      fact('project', 'web.newTask.project', [projectDisplayName(session.project, session.cwd), task.node].filter(Boolean).join(' · ')),
+      ...(session.agent ? [fact('agent', 'web.sessions.agent', settings)] : []),
+      ...(session.cwd ? [fact('directory', 'web.sessions.directory', el('code', {}, session.cwd))] : []),
+      ...work,
+      ...['origin', 'desk-build', 'debug-id', 'session-id'].flatMap((name) => own.filter((row) => row.classList.contains(`fact-${name}`))),
+    ];
+  }
+
+  let asking = null;
+
+  /** Letting an Intern go: at the foot of its ⋯ page, asked once more, as in the table's row. */
+  function dismissal(session) {
+    const box = $('task-dismiss');
+    const key = session ? keyOf(session) : null;
+    if (asking && asking !== key) asking = null;
+    const steering = key && state.steering.get(key);
+    const shown = !!session && (sessionActions(session, online(session.node)).kill || !!steering);
+    box.hidden = !shown;
+    const signature = JSON.stringify([key, asking === key, steering ?? null, language()]);
+    if (box.dataset.signature === signature) return;
+    box.dataset.signature = signature;
+    if (!shown) return;
+    const settle = (yes) => {
+      asking = null;
+      if (yes) app.kill(session);
+      dismissal(session);
+    };
+    const said = steering ? [el('p', { class: `result ${steering.tone}`, role: 'status' }, steering.text)] : [];
+    box.replaceChildren(...said, asking === key
+      ? app.confirmation(null, app.killQuestion(session), t('web.sessions.kill'), () => settle(true), () => settle(false))
+      : el('button', { type: 'button', class: 'danger ghost', disabled: !!steering?.busy, on: { click: () => { asking = key; dismissal(session); } } }, t('web.sessions.kill')));
+  }
+
+  /* ── the box to write in, one line until it is written in ─────────────── */
+
+  const box = $('task-composer');
+
+  /** Nobody is in the box, and nothing waits in it: no words, no files, no plan to answer. */
+  function rest() {
+    box.classList.toggle('at-rest', media.matches && !box.contains(doc.activeElement) && !$('task-text').value
+      && !box.querySelector('.composer-attachments > li') && !box.querySelector('.plan-confirmation:not([hidden])'));
+  }
+
+  box.addEventListener('focusin', rest);
+  box.addEventListener('focusout', () => setTimeout(rest, REST_MS));
+  box.addEventListener('input', rest);
+  new window.MutationObserver(rest).observe(box, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
+
+  /* ── what a phone keeps elsewhere on the page ─────────────────────────── */
+
+  const moves = [
+    [$('new-title').parentElement, $('new')],
+    [$('sessions-filter'), $('phone-filter')],
+    [$('account-open'), $('phone-account')], [$('sign-out'), $('phone-account')], [$('hub-version'), $('phone-account')],
+  ].map(([node, to]) => {
+    const home = doc.createComment('');
+    node.before(home);
+    return { node, to, home };
+  });
+
+  /** Puts each of them where this screen has it; a moved node keeps its words and its listeners. */
+  function arrange() {
+    for (const { node, to, home } of moves) {
+      if (media.matches) to.append(node);
+      else home.after(node);
+    }
+    $('phone-account').hidden = !media.matches;
+    if (!media.matches) closeTabs();
+    tabs();
+    bars();
+  }
+
+  media.addEventListener('change', () => {
+    arrange();
+    app.rearranged();
+  });
+
+  return {
+    arrange, archived, bars, brief, counts, created, facts, heard, lines, list, openNew, places, rest, tabs, tick, unseen,
+    get on() { return media.matches; },
+  };
+}

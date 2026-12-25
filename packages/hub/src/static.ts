@@ -39,6 +39,9 @@ const FILES: Record<string, { file: string; type: string; headers?: Readonly<Rec
   '/secretary-settings.js': { file: 'secretary-settings.js', type: 'text/javascript; charset=utf-8' },
   '/notifications.js': { file: 'notifications.js', type: 'text/javascript; charset=utf-8' },
   '/bars.js': { file: 'bars.js', type: 'text/javascript; charset=utf-8' },
+  // A phone's own layout, and what Back does there (ADR-0053).
+  '/phone.js': { file: 'phone.js', type: 'text/javascript; charset=utf-8' },
+  '/layers.js': { file: 'layers.js', type: 'text/javascript; charset=utf-8' },
   // A Shell's own document, framed by the page (ADR-0024), and what it loads.
   '/shell.html': { file: 'shell.html', type: 'text/html; charset=utf-8', headers: SHELL_DOCUMENT_HEADERS },
   '/shell-frame.js': { file: 'shell-frame.js', type: 'text/javascript; charset=utf-8' },

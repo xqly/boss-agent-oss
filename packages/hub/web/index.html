@@ -38,6 +38,8 @@
       <!-- The bar over the work: where you are and the open view's own buttons, then the link, what waits on you and your account. -->
       <header id="app-topbar" class="topbar">
         <button id="navigation-open" type="button" class="ghost icon-button navigation-toggle" aria-controls="navigation" aria-expanded="false"><span class="icon" data-icon="menu"></span><span class="visually-hidden" data-i18n="web.navigation.menu">Menu</span></button>
+        <!-- A phone's way back from a conversation, with how many others wait on the Boss, and out of a new one (phone.js). -->
+        <button id="phone-back" type="button" class="ghost icon-button phone-back" hidden><span class="icon when-back" data-icon="chevron-left"></span><span class="icon when-close" data-icon="x"></span><span class="visually-hidden" data-i18n="files.back">Back</span><span id="phone-back-count" class="count" aria-hidden="true"></span><span id="phone-back-label" class="visually-hidden"></span></button>
         <button id="workspace-toggle" type="button" class="ghost icon-button workspace-toggle" aria-controls="navigation" aria-expanded="true"><span class="icon" data-icon="panel-left"></span><span id="workspace-toggle-label" class="visually-hidden" data-i18n="web.panel.hideWorkspace">Hide Workspace</span></button>
         <h1 class="visually-hidden">Boss Agent</h1>
         <nav class="crumbs" aria-label="Breadcrumb" data-i18n-aria-label="web.navigation.breadcrumb"><ol id="crumbs"></ol></nav>
@@ -81,6 +83,8 @@
           </div>
         </div>
         <div class="toolbar">
+          <!-- On a phone the list's filter stands here (phone.js). -->
+          <div id="phone-filter" class="phone-filter"></div>
           <span id="link-status" class="pill" role="status" data-i18n="web.topbar.connecting">connecting…</span>
           <button id="waiting-open" type="button" class="ghost waiting-open"><span class="icon" data-icon="inbox"></span><span class="waiting-open-label" data-i18n="web.waiting.title">Awaiting your call</span><span id="waiting-global-count" class="count" aria-hidden="true"></span><span id="waiting-global-label" class="visually-hidden"></span></button>
           <button id="sound-resume" type="button" class="ghost sound-resume" hidden><span class="icon" data-icon="volume-2"></span><span class="toolbar-action-label" data-i18n="web.sound.resume">Restore sound</span></button>
@@ -94,9 +98,11 @@
             <button id="account-open" type="button" class="ghost account-name" data-i18n-aria-label="web.account.title" aria-label="Your account"></button>
             <button id="sign-out" type="button" class="ghost"><span class="icon" data-icon="log-out"></span><span data-i18n="web.topbar.signOut">Sign out</span></button>
           </div>
+          <!-- A phone's open conversations, as a number that opens the list of them. -->
+          <button id="open-tabs-toggle" type="button" class="ghost icon-button open-tabs-toggle" aria-controls="open-tabs" hidden><span id="open-tabs-count" class="open-tabs-count" aria-hidden="true"></span><span class="visually-hidden" data-i18n="web.tabs.open">Open conversations</span></button>
           <!-- Folds the panel beside the work away and back, or, where there is no room beside it, opens it over the work.
-               Its dot stands for Activity that came while it was away; on a phone its count is the task's side chats. -->
-          <button id="panel-toggle" type="button" class="ghost icon-button panel-toggle" aria-controls="activity" aria-expanded="true"><span class="icon" data-icon="panel-right"></span><span id="panel-toggle-label" class="visually-hidden" data-i18n="web.panel.hideActivity">Hide Activity</span><span id="panel-unseen" class="panel-unseen" hidden><span class="visually-hidden" data-i18n="web.panel.unseen">New activity</span></span><span id="panel-side-count" class="side-count panel-side-count" aria-hidden="true"></span></button>
+               Its dot stands for Activity that came while it was away. On a phone it is a conversation's ⋯, and its panel a page (ADR-0053). -->
+          <button id="panel-toggle" type="button" class="ghost icon-button panel-toggle" aria-controls="activity" aria-expanded="true"><span class="icon when-panel" data-icon="panel-right"></span><span class="icon when-more" data-icon="ellipsis-vertical"></span><span id="panel-toggle-label" class="visually-hidden" data-i18n="web.panel.hideActivity">Hide Activity</span><span id="panel-unseen" class="panel-unseen" hidden><span class="visually-hidden" data-i18n="web.panel.unseen">New activity</span></span></button>
         </div>
       </header>
 
@@ -126,6 +132,8 @@
         <button id="settings-open" type="button" class="ghost manage-open"><span class="icon" data-icon="settings"></span><span data-i18n="web.settings.title">Settings</span></button>
         <button id="help-open" type="button" class="ghost manage-open"><span class="icon" data-icon="circle-question-mark"></span><span data-i18n="web.help.title">Help</span></button>
         </div>
+        <!-- On a phone the account's buttons stand here, not behind a button of their own (phone.js). -->
+        <div id="phone-account" class="navigation-management phone-account" hidden><h2 class="nav-label" data-i18n="web.account.title">Your account</h2></div>
         </nav>
       </aside>
       <div id="workspace-handle" class="workspace-handle" role="separator" aria-orientation="vertical" aria-controls="navigation" tabindex="0" data-i18n-aria-label="web.panel.resizeWorkspace" aria-label="Resize Workspace"></div>
@@ -157,9 +165,7 @@
                      While side chats are open, it sits atop the conversation and scrolls away with it. -->
                 <div id="task-summary" class="session-summary task-summary">
                   <div class="rail-head">
-                    <p class="rail-title" data-i18n="web.task.properties">Properties</p>
-                    <!-- A phone's bar has no room for Side chats; they open from here (renderTaskHead keeps it with the bar's). -->
-                    <button id="task-side-sheet" type="button" class="ghost rail-side-open" aria-controls="task-side" hidden><span class="icon" data-icon="message-square"></span><span data-i18n="web.side.open">Side chats</span><span id="task-side-sheet-count" class="side-count"></span></button>
+                    <p class="rail-title"><span class="rail-title-word" data-i18n="web.task.properties">Properties</span><span id="task-summary-name" class="rail-title-task"></span></p>
                     <button id="task-summary-close" type="button" class="ghost icon-button panel-close" aria-label="Hide Properties" data-i18n-aria-label="web.panel.hideProperties"><span class="icon" data-icon="x"></span></button>
                   </div>
                   <div class="session-summary-head">
@@ -174,11 +180,15 @@
                     <dl id="task-meta" class="session-facts"></dl>
                   </details>
                   <div class="session-actions">
+                    <!-- A phone's bar has no room for Side chats; they open from here. -->
+                    <button id="task-side-sheet" type="button" class="rail-side-open" aria-controls="task-side" hidden><span class="icon" data-icon="message-square"></span><span data-i18n="web.side.open">Side chats</span><span id="task-side-sheet-count" class="side-count"></span></button>
                     <button id="task-files" type="button"><span class="icon" data-icon="folder-open"></span><span data-i18n="files.browse">Browse files</span></button>
-                    <button id="task-stop" type="button" data-i18n="web.sessions.stop" hidden>Halt</button>
-                    <button id="task-archive" type="button" data-i18n="web.archive.action" hidden>Archive</button>
+                    <button id="task-stop" type="button" hidden><span class="icon phone-icon" data-icon="square"></span><span data-i18n="web.sessions.stop">Halt</span></button>
+                    <button id="task-archive" type="button" hidden><span class="icon phone-icon" data-icon="archive"></span><span id="task-archive-label" data-i18n="web.archive.action">Archive</span></button>
                   </div>
                   <p id="task-archive-result" class="result" role="status"></p>
+                  <!-- A phone lets an Intern go from here: its list has no such button (ADR-0053). -->
+                  <div id="task-dismiss" class="task-dismiss" hidden></div>
                 </div>
                 <ol id="task-lines" class="transcript"></ol>
                 <p id="task-empty" class="empty" data-i18n="web.task.empty" hidden>Nothing has been said in this task yet.</p>
@@ -472,6 +482,11 @@
           </div>
         </section>
 
+        <!-- A phone's new conversation is a page of its own: where it runs, then the form, which stands over the list on a wide screen. -->
+        <section id="new" class="view new-page" aria-labelledby="new-title" hidden>
+          <div id="new-places" class="new-places" role="group" aria-label="Project" data-i18n-aria-label="web.newTask.project"></div>
+        </section>
+
         <div id="overview">
         <!-- The scope's name is the bar's last crumb; here it is the heading a screen reader lands on. -->
         <h2 id="overview-title" class="visually-hidden" tabindex="-1"></h2>
@@ -482,7 +497,7 @@
         </section>
         <!-- A new conversation is written as a task's next message is: its words, then one row of choices, then Send. -->
         <section class="new-conversation" aria-labelledby="new-title">
-          <h2 id="new-title" class="visually-hidden" data-i18n="web.newTask.title">New conversation</h2>
+          <h2 id="new-title" class="visually-hidden" tabindex="-1" data-i18n="web.newTask.title">New conversation</h2>
           <form id="new-task" class="composer new-composer">
             <ul id="new-attachments" class="composer-attachments" hidden data-i18n-aria-label="attachments.list" aria-label="Attachments"></ul>
             <textarea id="new-prompt" rows="1" data-enter="send" placeholder="What should the intern do?" data-i18n-placeholder="web.newTask.promptPlaceholder" aria-label="Prompt" data-i18n-aria-label="web.newTask.prompt"></textarea>
@@ -514,15 +529,17 @@
           </form>
         </section>
 
-        <section aria-labelledby="sessions-title">
+        <section id="sessions-section" aria-labelledby="sessions-title">
           <div class="section-head">
             <h2 id="sessions-title" data-i18n="web.sessions.title">Interns</h2>
-            <label class="filter"><span data-i18n="web.sessions.show">Show</span> <select id="sessions-filter"></select></label>
+            <label id="sessions-filter-field" class="filter"><span data-i18n="web.sessions.show">Show</span> <select id="sessions-filter"></select></label>
           </div>
           <p id="sessions-result" class="result" role="status"></p>
           <p id="sessions-empty" class="empty" data-i18n="web.sessions.empty">No interns.</p>
           <p id="sessions-none" class="empty" data-i18n="web.sessions.noMatch" hidden>No tasks match this filter.</p>
           <p id="archive-result" class="result" role="status"></p>
+          <!-- A phone's list, in groups by what each Intern needs of the Boss; a wide screen has the table (ADR-0053). -->
+          <ul id="phone-list" class="phone-rows" hidden></ul>
           <div class="table-wrap">
             <table id="sessions" class="sessions">
               <thead>
@@ -545,13 +562,29 @@
         <!-- Beside the work on a wide screen; below that width, over the work from the bar's panel button. -->
         <section id="activity" class="activity" aria-labelledby="feed-title">
           <div class="rail-head">
-            <h2 id="feed-title" data-i18n="web.feed.title">Activity</h2>
+            <h2 id="feed-title" tabindex="-1" data-i18n="web.feed.title">Activity</h2>
             <button id="activity-close" type="button" class="ghost icon-button panel-close" aria-label="Hide Activity" data-i18n-aria-label="web.panel.hideActivity"><span class="icon" data-icon="x"></span></button>
           </div>
           <p id="feed-empty" class="muted feed-empty" data-i18n="web.feed.empty">No recent activity yet.</p>
           <ol id="feed" class="feed" reversed></ol>
         </section>
       </main>
+      <!-- A phone's pages, always at hand; a conversation, a new one, a file and a Terminal have the room instead (ADR-0053). -->
+      <nav id="phone-nav" class="phone-nav" aria-label="Navigation" data-i18n-aria-label="web.navigation.title" hidden>
+        <button type="button" data-page="overview"><span class="icon" data-icon="bot"></span><span data-i18n="web.sessions.title">Interns</span><span id="phone-nav-count" class="count" aria-hidden="true"></span><span id="phone-nav-label" class="visually-hidden"></span></button>
+        <button type="button" data-page="activity"><span class="icon" data-icon="activity"></span><span data-i18n="web.feed.title">Activity</span><span id="phone-nav-unseen" class="panel-unseen" hidden><span class="visually-hidden" data-i18n="web.panel.unseen">New activity</span></span></button>
+        <button type="button" data-page="new" class="phone-nav-new"><span class="phone-nav-plus"><span class="icon" data-icon="plus"></span></span><span class="visually-hidden" data-i18n="web.newTask.title">New conversation</span></button>
+        <button type="button" data-page="assistant"><span class="icon" data-icon="message-square"></span><span data-i18n="web.assistant.title">Secretary</span></button>
+        <button type="button" data-page="todos"><span class="icon" data-icon="list-todo"></span><span data-i18n="web.todos.title">Todos</span></button>
+      </nav>
+      <section id="open-tabs" class="open-tabs" aria-labelledby="open-tabs-title" hidden>
+        <div class="rail-head">
+          <h2 id="open-tabs-title" class="rail-title" data-i18n="web.tabs.open">Open conversations</h2>
+          <button id="open-tabs-clear" type="button" class="ghost" data-i18n="web.tabs.closeAll">Close all</button>
+          <button id="open-tabs-close" type="button" class="ghost icon-button"><span class="icon" data-icon="x"></span><span class="visually-hidden" data-i18n="files.back">Back</span></button>
+        </div>
+        <ul id="open-tabs-list" class="phone-rows"></ul>
+      </section>
       <!-- A file, over the page it was opened from; that page stays as it was underneath (ADR-0043). -->
       <section id="files" class="file-layer" hidden aria-labelledby="files-title">
         <div class="view-head">
