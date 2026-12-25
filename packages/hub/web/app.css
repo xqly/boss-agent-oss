@@ -243,7 +243,8 @@ input[type=checkbox], input[type=radio] { accent-color: var(--primary); margin: 
   --panel-room: calc((100vw - var(--workspace-track)) / 2);
   --rail: clamp(260px, var(--rail-w), var(--panel-room));
   --side: clamp(320px, var(--side-w), var(--panel-room));
-  display: grid; height: 100dvh; overflow: hidden;
+  /* Positioned and clipped, so nothing in it, seen or hidden, makes the page wider than the screen. */
+  position: relative; display: grid; height: 100dvh; overflow: clip;
   grid-template-columns: var(--workspace-track) minmax(0, 1fr);
   grid-template-rows: var(--bar-h) var(--tabs-h) minmax(0, 1fr);
   grid-template-areas: 'side top' 'side tabs' 'side main';
@@ -254,8 +255,9 @@ input[type=checkbox], input[type=radio] { accent-color: var(--primary); margin: 
   height: var(--bar-h); padding: 0 24px; border-bottom: 1px solid var(--line); background: var(--bg);
 }
 .version { color: var(--muted); font: 12px var(--mono); }
+/* Positioned, so a tab's visually hidden state scrolls inside it and does not widen the page past a phone's screen. */
 .workspace-tabs {
-  grid-area: tabs; display: flex; min-width: 0; padding-inline: 8px;
+  position: relative; grid-area: tabs; display: flex; min-width: 0; padding-inline: 8px;
   overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: thin;
   scrollbar-color: var(--ring) transparent; background: var(--sunken); border-bottom: 1px solid var(--line);
 }
@@ -796,7 +798,7 @@ div.confirm-row > .note { margin: 8px 0; }
  */
 .card.stale::before, .card.expired::before, .card.done::before { background: var(--line-strong); }
 .card.stale, .card.expired, .card.done { box-shadow: none; }
-.card.stale > :not(.card-head, .result) { opacity: .5; }
+.card.stale > :not(.card-head, .card-foot, .result), .card.stale > .card-foot > :not(.result) { opacity: .5; }
 /* Already faded with the rest of the card; fading again would put them at a quarter. */
 .card.stale :disabled { opacity: 1; }
 .card.stale .when { color: var(--muted); font-weight: 400; }
@@ -820,6 +822,10 @@ div.confirm-row > .note { margin: 8px 0; }
 .actions input { width: auto; flex: 1 1 160px; min-width: 0; }
 /* Two Allows side by side must not be one slip apart. */
 .actions.answer > :first-child { margin-right: 8px; }
+.card-foot { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.card-foot > .actions { margin-top: 0; padding-top: 0; border-top: 0; }
+.card-foot > .result { margin: 0 0 10px; }
+.card-foot > .scope { margin-top: 8px; }
 details.more > .actions { margin-top: 10px; padding-top: 0; border-top: 0; }
 .result { margin-top: 10px; font-size: 13px; }
 .result:empty { display: none; }
@@ -1151,15 +1157,16 @@ td.origin .origin-note { display: block; margin-top: 1px; }
 .side-head .session-state { margin-right: auto; }
 .thread-wrap.side-thread { min-height: 0; }
 /* Positioned, as .thread is, so a copy button's visually hidden label scrolls inside it. */
-.side-lines {
+.transcript.side-lines {
   position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; padding: 16px;
   scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent;
 }
-.side-lines > li.agent > .text { padding-left: 0; }
-.side-lines > li.agent > .message-meta { padding-left: 0; }
+.transcript.side-lines > li.agent > .text { padding-left: 0; }
+.transcript.side-lines > li.agent > .message-meta { padding-left: 0; margin-left: -4px; }
 .side-back { min-height: 28px; padding: 2px 8px; font-size: 12px; }
 .side-requests { flex: none; max-height: 45dvh; overflow-y: auto; padding: 0 12px; }
-.side-requests:not(:empty) { padding-block: 8px; border-top: 1px solid var(--line); }
+.side-requests:not(:empty) { padding-top: 8px; border-top: 1px solid var(--line); }
+.side-requests > .card:last-child { margin-bottom: 8px; }
 .side-requests .card { box-shadow: none; }
 .side-form { flex: none; margin: 0 12px 12px; }
 .side-form textarea { min-height: 40px; }
@@ -1224,7 +1231,8 @@ td.origin .origin-note { display: block; margin-top: 1px; }
   border-radius: var(--radius-full); background: var(--bg); box-shadow: var(--shadow-sm);
 }
 .jump:hover:not(:disabled) { background: var(--sunken); }
-.dock { flex: none; display: grid; gap: 8px; width: 100%; padding: 0 24px 16px; }
+/* It gives way before the conversation loses its last lines, and in it the requests do: they scroll, the box to write in does not. */
+.dock { flex: 0 1 auto; min-height: 0; display: grid; gap: 8px; width: 100%; padding: 0 24px 16px; }
 .dock .note { margin: 0; }
 
 .transcript { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
@@ -1291,14 +1299,27 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
 
 /* This task's own requests: above the box, as the overview shows them. */
 .takeover {
-  max-height: 50dvh; overflow-y: auto; overscroll-behavior: contain; padding: 12px 14px 14px;
+  max-height: 50dvh; overflow-y: auto; overscroll-behavior: contain; padding: 12px 14px 0;
   border: 1px solid var(--line); border-radius: var(--radius-xl); background: var(--panel); box-shadow: var(--shadow-sm);
 }
+.takeover > .cards { padding-bottom: 14px; }
+.takeover:has(.card:not(.done)) { min-height: min(9rem, 40dvh); }
 .takeover-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; }
 .takeover-head h3 { margin: 0; font-size: 14px; font-weight: 600; }
 .takeover-count { color: var(--muted); font-size: 12px; }
 .takeover .card { box-shadow: none; }
 .takeover .card.reminded { box-shadow: 0 0 0 2px var(--attention); }
+/*
+ * A request taller than its panel keeps its answers at the panel's foot while the rest scrolls behind them.
+ * Only the first one, whose head stands over them: another's would be offered before what it asks is seen.
+ * Not once its rarer answers are open, nor on a short screen, where they would leave it no room.
+ */
+@media (min-height: 501px) {
+  :is(.takeover, .side-requests) { scroll-padding-bottom: 8rem; }
+  :is(.takeover, .side-requests) .card:first-child:not(:has(> .more[open])) > .card-foot {
+    position: sticky; bottom: 0; z-index: 1; margin-bottom: -12px; padding-bottom: 12px; background: var(--panel);
+  }
+}
 
 /* The box to write in: a card that grows with its words, Send (or Stop) at its corner. */
 .composer {
@@ -1563,7 +1584,9 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
   .transcript li.agent > .message-meta { padding-left: 0; margin-left: -4px; }
   /* The bar's Side chats are a phone's from Properties. */
   #view-menu .bar-actions[data-view="task"] { display: none; }
-  .takeover { max-height: 40dvh; }
+  .takeover { max-height: 55dvh; padding-inline: 10px; }
+  /* Three short answers fit one row, which leaves the request more of its panel. */
+  :is(.takeover, .side-requests) .actions.answer > button { padding-inline: 8px; }
   .thread { padding: 12px; }
   .dock { padding: 0 12px 12px; }
   .composer { padding: 10px 12px; }

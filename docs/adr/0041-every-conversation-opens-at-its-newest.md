@@ -36,7 +36,7 @@ The Boss's answers, 2026-12-08:
   the line being read where it was. A task's conversation still reads its whole history at
   once; paging it would need its Leader to answer in pages.
 - **Awaiting your call** in the Secretary's window sits above its box, as in a task's: with
-  its count, at most half the screen (40% on a phone), and scrolling on its own.
+  its count, at most half the screen (on a phone 40%, and 55% since 2026-12-25), and scrolling on its own.
 - **Writing in a field inside the conversation pauses following.** While the cursor is in a
   field on a Secretary card, what arrives does not move it. The round button shows instead.
   A focused button, such as Copy, does not pause it.
