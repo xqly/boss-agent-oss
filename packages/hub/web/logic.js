@@ -246,14 +246,14 @@ export const OTHER_MODEL = '\u0000other';
  * under a text field: a browser suggests only entries matching the text already in the
  * field, so a remembered model used to hide every other one.
  */
-export function modelChoices(options, model) {
+export function modelChoices(options, model, brief = null) {
   const choices = [{
     value: '',
     label: options?.default_model ? t('web.newTask.modelDefault', { model: options.default_model }) : t('common.mode.default'),
   }];
   for (const entry of options?.models ?? []) {
     if (!entry.id || entry.id === OTHER_MODEL || choices.some((choice) => choice.value === entry.id)) continue;
-    choices.push({ value: entry.id, label: entry.resolved_model ? `${entry.label} · ${entry.resolved_model}` : entry.label });
+    choices.push({ value: entry.id, label: entry.resolved_model && entry.id !== brief ? `${entry.label} · ${entry.resolved_model}` : entry.label });
   }
   if (model && !choices.some((choice) => choice.value === model)) choices.push({ value: model, label: model });
   choices.push({ value: OTHER_MODEL, label: t('web.newTask.modelOther') });
@@ -488,6 +488,16 @@ export function formatAgo(ms) {
   if (seconds < 3600) return t('web.ago.minutes', { n: Math.round(seconds / 60) });
   if (seconds < 86_400) return t('web.ago.hours', { n: Math.round(seconds / 3600) });
   return t('web.ago.days', { n: Math.round(seconds / 86_400) });
+}
+
+/** On a phone's rows: what moved within the last minute moved just now. */
+export function formatAge(ms) {
+  return ms < 60_000 ? t('web.ago.now') : formatAgo(ms);
+}
+
+/** "3d", for what has not moved in days: its row has room for no more. */
+export function formatDays(ms) {
+  return new Intl.NumberFormat(i18n.language, { style: 'unit', unit: 'day', unitDisplay: 'narrow' }).format(Math.floor(ms / 86_400_000));
 }
 
 /** Shortens a single-line value, keeping both ends visible. */
@@ -1010,6 +1020,14 @@ export function backgroundLabel(session) {
   return t('web.background.active', { tasks: background.tasks, scheduled: background.scheduled });
 }
 
+/** An Intern's state in the few words a phone has room for: what goes on in the background by its number alone. */
+export function shortState(session, online) {
+  const status = statusLabel(session, online);
+  const { known: sure, tasks, scheduled } = session.background ?? {};
+  if (!sure || !tasks || scheduled) return status;
+  return { ...status, text: status.text.replace(backgroundLabel(session), () => t('web.background.running', { count: tasks })) };
+}
+
 /* ── Interns in the Workspace ───────────────────────────────────────────── */
 
 /** The groups a Project lists its Interns in, in this order. */
@@ -1105,6 +1123,94 @@ export function workspaceInterns(node, sessions, requests, projects, keep = null
   const loose = [...folders.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.cwd < b.cwd ? -1 : 1));
   for (const folder of loose) folder.interns.sort(order);
   return { byProject, folders: loose, entries: [...byProject.values(), ...loose.map((folder) => folder.interns)].flat() };
+}
+
+/* ── a phone's list of Interns (ADR-0053) ───────────────────────────────── */
+
+/** An Intern that has not moved for this long takes one line, under the others. */
+export const QUIET_AFTER = 3 * 86_400_000;
+
+const mostRecent = (a, b) => b.at - a.at || (a.key < b.key ? -1 : 1);
+
+/**
+ * The Interns a phone lists, in groups: those waiting on the Boss, those with a new report,
+ * those at work or with work in the background, those standing by, those that have not moved
+ * for three days, and those off duty. In each the most recent comes first.
+ *
+ * `requests` are the open Approvals, questions, forms and plans in view, and every one of
+ * them has a row in the first group, whatever the page knows of its Intern: a side chat's
+ * request is its task's, and one whose Intern is not among `sessions` stands by itself.
+ * `known(node, id)` is a Session the page has heard of, listed or not. A row is
+ * `{key, session, requests, mark, at}`; `mark` is the Workspace's, or null while it stands by.
+ */
+export function phoneGroups(sessions, requests, { now, skew = 0, known = () => undefined }) {
+  const keyOf = (node, id) => `${node}\u0000${id}`;
+  const listed = new Map(sessions.map((session) => [keyOf(session.node, session.session_id), session]));
+  const asked = new Map();
+  for (const request of requests) {
+    const task = known(request.node, request.session_id)?.side_of;
+    const key = keyOf(request.node, task && known(request.node, task) ? task : request.session_id);
+    asked.set(key, [...(asked.get(key) ?? []), request]);
+  }
+  const groups = { waiting: [], unread: [], working: [], idle: [], quiet: [], exited: [] };
+  for (const [key, own] of asked) {
+    // What can still be answered stands for the rest, the latest of it first.
+    const open = (request) => (request.stale || expired(request, now, skew) ? 0 : 1);
+    own.sort((a, b) => open(b) - open(a) || b.requested_at - a.requested_at);
+    const [node, id] = key.split('\u0000');
+    const session = listed.get(key) ?? known(node, id) ?? { ...own[0], node, session_id: id };
+    groups.waiting.push({ key, session, requests: own, mark: internMark(session, own), at: own[0].requested_at, open: open(own[0]) });
+  }
+  for (const [key, session] of listed) {
+    if (asked.has(key)) continue;
+    const mark = internMark(session);
+    const moved = session.last_activity_at ?? session.created_at ?? 0;
+    const row = (at) => ({ key, session, requests: [], mark, at });
+    if (mark?.group === AWAITING) groups.waiting.push({ ...row(mark.at), open: session.stale ? 0 : 1 });
+    else if (mark?.group === UNREAD) groups.unread.push(row(mark.at));
+    // By when it last came to rest, not by its last step: a row does not move while its Intern works.
+    else if (mark) groups.working.push(row(session.last_turn?.at ?? session.created_at ?? 0));
+    else if (sessionRuntimeState(session) === 'exited') groups.exited.push(row(moved));
+    else groups[now + skew - moved >= QUIET_AFTER ? 'quiet' : 'idle'].push(row(moved));
+  }
+  groups.waiting.sort((a, b) => b.open - a.open || mostRecent(a, b));
+  for (const name of ['unread', 'working', 'idle', 'quiet', 'exited']) groups[name].sort(mostRecent);
+  return Object.entries(groups).filter(([, rows]) => rows.length > 0).map(([name, rows]) => ({ name, rows }));
+}
+
+/**
+ * An agent's Markdown as the running words of a line or two: no marks, no code blocks, a
+ * link by its name. Names with underscores stay as they are.
+ */
+export function plainWords(markdown, max = 240) {
+  const words = String(markdown ?? '').slice(0, 4000)
+    .replace(/(^|\n)\s*(```|~~~)[\s\S]*?(\n\s*\2[^\n]*|$)/g, '$1 ')
+    .replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/g, '$1')
+    .replace(/^[ \t]*\|?[ \t:|-]*-{3,}[ \t:|-]*$/gm, ' ')
+    .replace(/^[ \t]*(?:#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+|\d+[.)][ \t]+)+/gm, '')
+    .replace(/^[ \t]*\||\|[ \t]*$/gm, '')
+    .replace(/[ \t]+\|[ \t]+/g, ' · ')
+    .replace(/\*\*|~~|`/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return words.length > max ? `${[...words].slice(0, max).join('')}…` : words;
+}
+
+/**
+ * What a request asks, in the running words of a phone's row: an Approval's reason and what
+ * it would run, a question's own words, a form's. Its conversation has it in full.
+ */
+export function requestWords(request) {
+  if (request.kind === 'plan') return plainWords(request.plan?.preview) || t('plan.ready');
+  if (request.kind === 'approval') {
+    const { headline, blocks } = summariseTool(request.tool_name, request.tool_input);
+    const said = blocks.map((block) => (block.kind === 'markdown' ? plainWords(block.text) : ellipsise(block.text, 200))).filter(Boolean);
+    return [headline, ...said].join(' · ');
+  }
+  const first = plainWords(request.questions?.[0]?.question);
+  if (request.kind !== 'elicitation') return first || t('web.card.asking');
+  const { server, message } = formInfo(request);
+  return [t('web.card.formFrom', { server }), plainWords(message) || first].filter(Boolean).join(' · ');
 }
 
 const CHIP_STATES = SESSION_FILTERS.state;
@@ -1290,6 +1396,9 @@ export function historyLines(entries, mine = null) {
         const cost = formatCost(entry.cost_usd);
         const text = [t(how), entry.duration_ms === null ? null : formatDuration(entry.duration_ms), cost].filter(Boolean).join(' · ');
         line = { role: 'event', at: entry.at, tone: entry.outcome === 'failed' ? 'error' : 'quiet', text };
+        if (how === 'web.feed.turnComplete') {
+          line.done = [entry.duration_ms === null ? null : t('web.task.took', { duration: formatDuration(entry.duration_ms) }), cost].filter(Boolean).join(' · ');
+        }
         break;
       }
       case 'approval': {
@@ -1328,6 +1437,48 @@ export function historyLines(entries, mine = null) {
     lines.push({ ...line, key: `${identity}:${occurrence}` });
   }
   return lines;
+}
+
+/** An `Intl` formatter for the page's language; making one costs more than all it formats. */
+let clocks = {};
+function clock(name, options) {
+  if (clocks.language !== i18n.language) clocks = { language: i18n.language };
+  return (clocks[name] ??= new Intl.DateTimeFormat(i18n.language, options));
+}
+
+function dayName(at, now) {
+  const days = Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 86_400_000);
+  if (days === 0 || days === -1) return new Intl.RelativeTimeFormat(i18n.language, { numeric: 'auto' }).format(days, 'day');
+  return new Date(at).getFullYear() === new Date(now).getFullYear()
+    ? clock('day', { month: 'long', day: 'numeric' }).format(at) : clock('date', { dateStyle: 'long' }).format(at);
+}
+
+/**
+ * A conversation's lines as a phone shows them (ADR-0053). Each time is the hour and minute,
+ * under the day's name where the day changes; a Turn that simply ended says how long it took
+ * beside its last words, not on a line of its own. One that was halted, that failed or that
+ * said nothing keeps its line.
+ */
+export function phoneLines(lines, now = Date.now()) {
+  const shown = [];
+  let day = null;
+  let said = null;
+  for (const line of lines) {
+    if (line.done !== undefined && said) {
+      if (line.done) said.took = line.done;
+      said = null;
+      continue;
+    }
+    const own = new Date(line.at).setHours(0, 0, 0, 0);
+    // Today needs no name until another day has come before it.
+    if (day === null ? own !== new Date(now).setHours(0, 0, 0, 0) : own > day) shown.push({ role: 'day', at: line.at, text: dayName(line.at, now), key: `day:${own}` });
+    if (day === null || own > day) day = own;
+    const next = { ...line, time: clock('time', { hour: '2-digit', minute: '2-digit' }).format(line.at) };
+    if (line.role === 'you') said = null;
+    else if (line.role === 'agent') said = next;
+    shown.push(next);
+  }
+  return shown;
 }
 
 /** What puts each agent problem right, as a button beside it says (ADR-0050). */

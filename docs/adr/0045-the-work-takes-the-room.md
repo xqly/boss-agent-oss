@@ -4,6 +4,13 @@ status: accepted
 
 # The work takes the room
 
+Amended by [ADR-0053](./0053-a-phone-has-a-layout-of-its-own.md) (2026-12-25): a phone, 760px
+or narrower, has a layout of its own. Its Interns are rows in groups, with what awaits the
+Boss's call among them; a bar at its foot leads to Activity, a new conversation, the Secretary
+and Todos; its tabs and its account button are gone from the top; a task's Properties are its ⋯
+page; and its box to write in is one line, whose choices show while the Boss is in it. The top
+bar still folds while they read, and a phone on its side keeps what is written here.
+
 On 2026-12-18 the Boss wrote: 「当前整个中间的工作区，空间利用效率很低，你有办法帮我优化一下吗？保证排版美观的前提下。」
 Asked how, they named the phone first: 「我希望在看中间内容（例如滑动中间页面）时，上面和下面无关的内容能自动收缩掉」, and 「很难看到当前实习生的属性。我不知道在手机上怎么看」.
 

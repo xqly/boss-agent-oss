@@ -22,7 +22,7 @@ export function sideChatsOf(sessions, node, taskId) {
 
 export function createSideChats({
   root, toggle, count, api, t, errorText, announce = () => {}, icon, messageRow, messageFacts = () => null, renderState, agentName,
-  context, newId, modal, bringBack, timeOf, docked = () => {}, tray = null,
+  context, newId, modal, bringBack, timeOf, docked = () => {}, tray = null, lines = (all) => all,
   storage = globalThis.sessionStorage, draftPrefix = () => 'boss.hub.draft:side:',
 }) {
   const doc = root.ownerDocument;
@@ -339,7 +339,9 @@ export function createSideChats({
   function lineRows(chat, session, task) {
     const agent = agentName(session?.agent ?? context().session?.agent ?? 'agent');
     const ctx = { node: chat.node, session: { cwd: session?.cwd ?? task.session?.cwd } };
-    const rows = historyLines(chat.entries, context().mine).map((line) => ({
+    const said = historyLines(chat.entries, context().mine);
+    if (chat.pending) said.push({ role: 'you', at: chat.pending.at, text: chat.pending.text, attachments: chat.pending.attachments, pending: true, key: 'pending' });
+    const rows = lines(said).map((line) => ({
       key: line.key, facts: messageFacts(line, agent, ctx),
       draw: () => {
         const row = messageRow(line, agent, ctx);
@@ -352,10 +354,6 @@ export function createSideChats({
         return row;
       },
     }));
-    if (chat.pending) {
-      const line = { role: 'you', at: chat.pending.at, text: chat.pending.text, attachments: chat.pending.attachments, pending: true, key: 'pending' };
-      rows.push({ key: 'pending', facts: messageFacts(line, agent, ctx), draw: () => messageRow(line, agent, ctx) });
-    }
     const activity = sessionAtWork(session) ? activityOf(context().activity, chat.node, chat.id) : null;
     if (activity?.steps.length) {
       const step = activity.steps.at(-1);

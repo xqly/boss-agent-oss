@@ -8,9 +8,9 @@ function keyOf(tab) {
  * The route owns selection. Leaving for any other page deselects, without closing anything.
  * `markOf(tab)` is what the Intern shows in the Workspace, `{word, tone, stale}`, or null
  * while it stands by: a dot in its hue before the ×, the word in the tooltip and for
- * screen readers.
+ * screen readers. A phone lists the tabs instead (phone.js), and hears of each change.
  */
-export function createWorkspaceTabs({ root, icon, t, navigate, onClose, markOf = () => null, storage = () => sessionStorage }) {
+export function createWorkspaceTabs({ root, icon, t, navigate, onClose, changed = () => {}, markOf = () => null, storage = () => sessionStorage }) {
   const tabs = new Map();
   const rows = new Map();
   let user = null;
@@ -18,6 +18,8 @@ export function createWorkspaceTabs({ root, icon, t, navigate, onClose, markOf =
   let recent = [];
   /** The last tab has closed with its page still on screen: the strip keeps its room until another page opens. */
   let holding = false;
+  /** Closed from the list while its page is on screen: it gets a tab again once another page has been open. */
+  let dismissed = null;
   const storageKey = () => `boss.hub.workspaceTabs:${user}`;
 
   function persist() {
@@ -32,6 +34,7 @@ export function createWorkspaceTabs({ root, icon, t, navigate, onClose, markOf =
     active = null;
     recent = [];
     holding = false;
+    dismissed = null;
     tabs.clear();
     rows.clear();
     root.replaceChildren();
@@ -52,6 +55,8 @@ export function createWorkspaceTabs({ root, icon, t, navigate, onClose, markOf =
   function visit(tab) {
     if (user == null) return;
     const key = keyOf(tab);
+    if (key && key === dismissed) return;
+    dismissed = null;
     const old = tabs.get(key);
     const label = key && (tab.label || old?.label || tab.id);
     if (key === active && (!key || label === old?.label)) return;
@@ -140,10 +145,19 @@ export function createWorkspaceTabs({ root, icon, t, navigate, onClose, markOf =
       if (key === active) open.setAttribute('aria-current', 'page');
       else open.removeAttribute('aria-current');
     }
+    changed();
   }
 
   return {
     setUser, visit, refresh: render,
+    /** The open conversations, the last one visited first: `{ …tab, mark, current }`. */
+    get open() { return recent.map((key) => ({ ...tabs.get(key), mark: markOf(tabs.get(key)), current: key === active })); },
+    /** Closes tabs and nothing else: the page on screen stays, even when its own tab is one of them. */
+    dismiss(...closed) {
+      const keys = closed.length ? closed.map(keyOf) : [...tabs.keys()];
+      if (keys.includes(active)) dismissed = active;
+      for (const key of keys) close(key, false);
+    },
     /** The Intern was archived: its tab closes, and whatever page is on screen stays where it is. */
     drop(tab) { close(keyOf(tab), false); },
     /** Another page opens: a strip kept for its room alone goes. */

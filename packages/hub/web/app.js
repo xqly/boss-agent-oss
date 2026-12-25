@@ -29,6 +29,8 @@ import { createAssistant } from './assistant.js';
 import { createSecretarySettings } from './secretary-settings.js';
 import { createNotifications } from './notifications.js';
 import { createBarFolding } from './bars.js';
+import { createLayers } from './layers.js';
+import { createPhone } from './phone.js';
 import { Marked } from '/marked.js';
 import markedCjkFriendly from '/marked-cjk.js';
 import { bareAddresses, createMarkdownRenderer } from './markdown.js';
@@ -179,10 +181,21 @@ const TASK_HASH = /^#task=([^/]+)\/(.+)$/;
 const SERVER_HASH = /^#server=(.+)$/;
 /** A Leader's agents (ADR-0050): `#agents=<node>`. */
 const AGENTS_HASH = /^#agents=(.+)$/;
-/** The addresses of the other views a User can open. */
-const PANELS = { '#assistant': 'assistant', '#todos': 'todos', '#nodes': 'manage', '#projects': 'projects', '#account': 'account', '#channels': 'channels', '#notifications': 'notifications', '#status': 'system', '#settings': 'settings', '#help': 'help' };
+/** The addresses of the other views a User can open; `new` and `activity` are pages on a phone alone (ADR-0053). */
+const PANELS = { '#new': 'new', '#activity': 'activity', '#assistant': 'assistant', '#todos': 'todos', '#nodes': 'manage', '#projects': 'projects', '#account': 'account', '#channels': 'channels', '#notifications': 'notifications', '#status': 'system', '#settings': 'settings', '#help': 'help' };
 /** Every view of the main column; one shows at a time. */
-const VIEWS = ['shell', 'overview', 'task', 'assistant', 'todos', 'manage', 'projects', 'account', 'channels', 'notifications', 'server', 'agents', 'system', 'settings', 'help'];
+const VIEWS = ['shell', 'overview', 'new', 'activity', 'task', 'assistant', 'todos', 'manage', 'projects', 'account', 'channels', 'notifications', 'server', 'agents', 'system', 'settings', 'help'];
+/** A phone: one column, with the pages in a bar at its foot (ADR-0053), as the stylesheet has it. */
+const phoneWide = matchMedia('(max-width: 760px)');
+/** The page writes its steps through this, which knows what Back closes on a phone. */
+const layers = createLayers({
+  history: window.history, location, active: () => phoneWide.matches,
+  list: () => ({ state: { bossScope: { user: state.me?.id, node: null, project: null, repository: null } }, address: location.pathname + location.search }),
+  isList: (hash) => !hash || /^#(leader=|card-)/.test(hash) || !!readProjectRoute(hash),
+  // The app's Back key asks the page first; whether it has anywhere to go is the page's to say.
+  tell: (can) => tellApp({ t: 'back', can }),
+});
+const history = layers.history;
 /** The Hub's own rules, checked here too so a typo is caught before the round trip. */
 const NODE_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const USERNAME = /^[a-z0-9][a-z0-9._-]{0,31}$/;
@@ -195,6 +208,9 @@ const state = {
   agentUpdates: 'remind',
   /** Whether Update agents is asking each Leader now. */
   updatingAgents: false,
+  /** What lies over the page on a phone, and what a phone shows in place of a wide screen's layout (ADR-0053). */
+  layers: null,
+  phone: null,
   fileViewer: null,
   /** What opened the file over the page, to be focused again when the file closes. */
   filesReturn: null,
@@ -345,6 +361,7 @@ const state = {
   /** This page's sound preference, playback resources and live-event cursor. */
   sound: null,
 };
+state.layers = layers;
 
 const $ = (id) => document.getElementById(id);
 /** The task's conversation, read as every conversation on the page is (threads.js, ADR-0041). */
@@ -832,6 +849,7 @@ async function signOut(reason) {
 
 function start() {
   startSound();
+  state.layers?.start();
   restoreOverviewScope();
   history.replaceState(overviewState(), '');
   void api('GET', '/api/v1/health').then(({ body }) => {
@@ -1130,7 +1148,8 @@ function renderNodes() {
   const nodes = [...state.nodes].sort((a, b) =>
     Number(b.online) - Number(a.online) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
   );
-  for (const node of nodes) list.append(nodeButton(node.name, node.name, node.online, counts(node.name), node, listings.get(node.name)));
+  // A phone's menu leads to Leaders and Projects; its Interns are the list's.
+  for (const node of nodes) list.append(nodeButton(node.name, node.name, node.online, counts(node.name), node, state.phone?.on ? undefined : listings.get(node.name)));
   workspaceTabs?.refresh();
   if (focused !== undefined) list.querySelector(`[data-navigation-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
   $('nodes-none').hidden = state.nodes.length > 0;
@@ -1145,6 +1164,7 @@ function renderNodes() {
   $('waiting-global-count').textContent = all.open > 0 ? String(all.open) : all.held > 0 ? String(all.held) : '';
   $('waiting-global-count').classList.toggle('quiet', all.open === 0);
   $('waiting-global-label').textContent = label(all);
+  state.phone?.counts(all, label(all));
   document.title = all.open > 0 ? `(${all.open}) Boss Agent` : 'Boss Agent';
   const favicon = all.open > 0 ? '/favicon-lit.svg' : '/favicon.svg';
   if ($('favicon').getAttribute('href') !== favicon) $('favicon').setAttribute('href', favicon);
@@ -1557,6 +1577,8 @@ function buildCard(approval) {
     controls.push(node);
     return node;
   };
+  // On a phone no heading stands over the cards: each says what it is, and that a side chat asks.
+  const side = knownSession(approval.node, approval.session_id)?.side_of ? el('span', { class: 'card-kind card-side' }, `${t('web.side.title')} · `) : null;
   // What answers the request stays together, as one piece a panel keeps in sight while the rest is read:
   // why an answer did not go, the answers, and what the lasting one grants.
   const foot = (answers, scope = null) => el('div', { class: 'card-foot' }, result, el('div', { class: 'actions answer' }, answers), scope);
@@ -1580,7 +1602,8 @@ function buildCard(approval) {
   } else if (approval.kind === 'approval') {
     const summary = summariseTool(approval.tool_name, approval.tool_input);
     card.headline = summary.headline;
-    root.append(el('div', { class: 'card-head' }, el('span', { class: 'headline' }, summary.headline), where, reminder, when));
+    root.append(el('div', { class: 'card-head' }, el('span', { class: 'headline' },
+      side, el('span', { class: 'card-kind' }, t('web.card.kind', { what: t('web.notifications.categories.approval') })), summary.headline), where, reminder, when));
     for (const block of summary.blocks) root.append(block.kind === 'markdown' ? agentBody(block.text, 'card-body', block.full) : el('pre', { class: block.kind === 'code' ? undefined : 'plain', title: block.full }, block.text));
     root.append(el('details', {}, el('summary', {}, t('web.card.fullInput')), el('pre', {}, summary.full)));
     if (race) root.append(race);
@@ -1619,7 +1642,7 @@ function buildCard(approval) {
     const form = approval.kind === 'elicitation';
     const info = form ? formInfo(approval) : null;
     card.headline = form ? t('web.card.formFrom', { server: info.server }) : t('web.card.asking');
-    root.append(el('div', { class: 'card-head' }, el('span', { class: 'headline' }, card.headline), where, reminder, when));
+    root.append(el('div', { class: 'card-head' }, el('span', { class: 'headline' }, side, card.headline), where, reminder, when));
     if (form && info.message) root.append(agentBody(prosePreview(info.message, 2000), 'card-body', info.message));
     const questions = approval.questions ?? [];
     const readers = questions.map((question, index) => questionField(approval, question, index, form, controls, root));
@@ -1804,7 +1827,7 @@ function tick() {
   void pollNodeUpdates();
   // Each Node's list is asked again only once a minute; Shells opened elsewhere appear.
   if (!document.hidden) syncShells();
-  if (!document.hidden && !$('overview').hidden) void loadAgentStates(newProjects.state.node);
+  if (!document.hidden && (!$('overview').hidden || state.phone?.on && !$('new').hidden)) void loadAgentStates(newProjects.state.node);
   // Only the ages move on their own; redrawing the rows on a timer would take a
   // button out from under a click.
   if (!document.hidden) refreshAges();
@@ -1927,7 +1950,7 @@ function pullRequestFacts(node, pullRequests) {
     const [label, tone] = Object.hasOwn(PULL_REQUEST_STATES, pr.state) ? PULL_REQUEST_STATES[pr.state] : [null, ''];
     return el('li', { class: 'pull-request' },
       el('a', { href: `https://github.com/${pr.repository}/pull/${pr.number}`, target: '_blank', rel: 'noopener noreferrer' },
-        el('span', { class: 'pull-request-ref' }, `${pr.repository}#${pr.number}`),
+        el('span', { class: 'pull-request-ref' }, el('span', { class: 'pull-request-owner' }, pr.repository.slice(0, pr.repository.indexOf('/') + 1)), `${pr.repository.slice(pr.repository.indexOf('/') + 1)}#${pr.number}`),
         typeof pr.title === 'string' && pr.title ? el('span', { class: 'pull-request-title' }, pr.title) : null),
       label ? el('span', { class: ['session-badge', 'pull-request-state', tone ? `badge-${tone}` : ''].filter(Boolean).join(' ') }, t(label)) : null);
   });
@@ -2178,7 +2201,9 @@ function renderSessions() {
     .sort(compareSessions(state.states));
   $('sessions-empty').hidden = rows.length > 0 || state.states !== 'unarchived';
   $('sessions-none').hidden = rows.length > 0 || state.states === 'unarchived';
-  table.hidden = rows.length === 0;
+  // A phone has the same Interns as rows of its own (phone.js).
+  const listed = state.phone?.list(rows) === true;
+  table.hidden = rows.length === 0 || listed;
   // A column that says the same on every row earns no room: the scope names it, or there is only one.
   table.classList.toggle('one-node', state.selected !== null
     || (new Set(state.sessions.map((session) => session.node)).size <= 1 && state.nodes.length <= 1));
@@ -2186,7 +2211,7 @@ function renderSessions() {
   if (!rows.some((session) => keyOf(session) === state.confirmKill)) state.confirmKill = null;
   for (const key of state.steering.keys()) if (!state.sessions.some((session) => keyOf(session) === key)) state.steering.delete(key);
   const now = Date.now() + state.skew;
-  for (const session of rows) {
+  for (const session of listed ? [] : rows) {
     const key = keyOf(session);
     const online = nodeOnline(session.node);
     const actions = sessionActions(session, online);
@@ -2289,22 +2314,28 @@ function refreshAges() {
   }
   if (widened) scheduleSessionLayout();
   if (projectsWidened) scheduleProjectLayout();
+  state.phone?.tick();
 }
 
 /** Kill asks once more, in the row itself: what ends, and a way back. */
 function confirmRow(session) {
   const keep = el('button', { type: 'button', class: 'keep', 'data-role': 'keep', on: { click: () => settleKill(null) } }, t('web.sessions.keep'));
   const kill = el('button', { type: 'button', class: 'danger', 'data-role': 'confirm', on: { click: () => settleKill(session) } }, t('web.sessions.kill'));
-  // Cold, nothing is running: what a Kill takes away is the chance to resume.
-  const question = session.origin === 'terminal' && (session.agent === 'codex' || session.controls?.interrupt)
-    ? 'web.sessions.confirmKillCodex'
-    : isCold(session) ? 'web.sessions.confirmKillCold' : 'web.sessions.confirmKill';
   return el(
     'tr',
     { class: 'confirm-row', 'data-key': domKey(session), 'data-part': 'question' },
     el('td', { colSpan: columnCount($('sessions')) }, el('div', { class: 'row-detail' },
-      el('p', {}, t(question, { session: sessionLabel(session), node: session.node })), el('div', { class: 'actions' }, kill, keep))),
+      el('p', {}, killQuestion(session)), el('div', { class: 'actions' }, kill, keep))),
   );
+}
+
+/** What a Kill of this Session ends. */
+function killQuestion(session) {
+  // Cold, nothing is running: what a Kill takes away is the chance to resume.
+  const question = session.origin === 'terminal' && (session.agent === 'codex' || session.controls?.interrupt)
+    ? 'web.sessions.confirmKillCodex'
+    : isCold(session) ? 'web.sessions.confirmKillCold' : 'web.sessions.confirmKill';
+  return t(question, { session: sessionLabel(session), node: session.node });
 }
 
 function askKill(session) {
@@ -2525,6 +2556,7 @@ function renderNewProjects() {
   else setResult(result, '', '');
   renderAgents();
   updateNewTaskStart();
+  state.phone?.places();
 }
 
 function updateNewTaskStart() {
@@ -2913,7 +2945,8 @@ function renderNewOptions() {
 function renderNewModels(supported) {
   const menu = $('new-model');
   clear(menu);
-  for (const choice of modelChoices(agentOptions.state.options, newModelOther ? '' : newOptionsDraft.model)) {
+  const chosen = newModelOther ? '' : newOptionsDraft.model;
+  for (const choice of modelChoices(agentOptions.state.options, chosen, state.phone?.on ? chosen : null)) {
     menu.append(el('option', { value: choice.value }, choice.label));
   }
   menu.value = newModelOther ? OTHER_MODEL : newOptionsDraft.model;
@@ -3007,6 +3040,7 @@ async function startTask(event) {
     setResult(result, '', '');
     clearNewPrompt();
     state.newSkills?.reset(); state.createKey = null; state.createIdentity = null;
+    state.phone?.created(node, selected.name);
     openTask(node, body.session_id);
   } else if (status === 202) {
     // Sent, though the Leader has not said so yet: the prompt is not left to be sent twice.
@@ -3129,6 +3163,7 @@ function renderArchiveOutcome() {
       : state.task?.node === outcome.session.node && state.task.session_id === outcome.session.session_id);
     setResult($(id), relevant ? tone : '', relevant ? archiveOutcomeText(outcome) : '');
   }
+  state.phone?.archived(outcome, outcome && archiveOutcomeText(outcome), tone);
 }
 
 /* ── One task ───────────────────────────────────────────────────────────── */
@@ -3226,7 +3261,8 @@ function showView(name) {
   state.shellViews?.visible(name === 'shell');
   if (name !== 'channels') channelScan.close();
   if (name !== 'agents') agentsView.close();
-  for (const view of VIEWS) $(view).hidden = view !== name;
+  // Activity stands beside the overview, and is a page of its own on a phone.
+  for (const view of VIEWS) $(view).hidden = view !== name && !(view === 'activity' && name === 'overview');
   if (name === 'system') {
     statusReader.open();
     if (state.me?.role === 'user') void refreshHubPermission();
@@ -3241,7 +3277,6 @@ function showView(name) {
   const working = name === 'overview' || name === 'task';
   // A task shows its own requests above its box, and its facts where Activity stands on the overview.
   $('waiting').hidden = name !== 'overview';
-  $('activity').hidden = name !== 'overview';
   $('app').classList.toggle('focused-view', !working);
   setNavigationOpen(false);
   // The open Intern's row in the Workspace stays only while it is open.
@@ -3308,6 +3343,8 @@ function setNavigationOpen(open, restore = true) {
   for (const child of $('app').children) {
     if (child !== sidebar && child !== $('navigation-backdrop')) child.inert = state.navigationOpen;
   }
+  if (state.navigationOpen) state.layers?.opened('menu', () => setNavigationOpen(false));
+  else state.layers?.closed('menu');
   if (state.navigationOpen) $('navigation-close').focus({ preventScroll: true });
   else if (restore && (wasOpen || (narrow || folded) && focusWasInside || !narrow && document.activeElement === $('navigation-open'))) {
     (narrow ? $('navigation-open') : folded ? $('workspace-toggle') : sidebar).focus({ preventScroll: true });
@@ -3359,6 +3396,7 @@ function renderNavigation() {
   for (const button of $('nodes').querySelectorAll('button[data-shell-id]')) {
     markCurrent(button, !!shell && button.dataset.shellNode === shell.node && button.dataset.shellId === shell.shellId);
   }
+  state.phone?.bars();
 }
 
 /**
@@ -3394,7 +3432,7 @@ function renderCrumbs() {
     trail = [{ label: t('web.manage.title'), open: () => openPanel('manage') }, { label: heading('server-title') }];
   } else if (view === 'agents') {
     trail = [{ label: t('web.manage.title'), open: () => openPanel('manage') }, { label: heading('agents-title') }];
-  } else trail = [{ label: view === 'system' ? t('web.status.title') : heading(`${view}-title`) }];
+  } else trail = [{ label: view === 'system' ? t('web.status.title') : heading(view === 'activity' ? 'feed-title' : `${view}-title`) }];
   let crumbs = trail.filter((crumb) => crumb.label);
   if (fileLayerOpen()) {
     crumbs = [...crumbs.map((crumb) => (crumb.open ? crumb : { ...crumb, task: false, open: leaveFiles })), { label: state.fileViewer?.label() || t('files.title') }];
@@ -3432,7 +3470,7 @@ function scopeProjectLabel() {
 function taskCrumbFacts() {
   const session = taskSession();
   if (!session) return null;
-  const chip = renderSessionState(el('span'), session);
+  const chip = state.phone?.brief(session) ?? renderSessionState(el('span'), session);
   chip.classList.replace('session-state', 'crumb-state');
   const where = $('task-project').textContent.trim();
   return {
@@ -3569,8 +3607,13 @@ function followHash() {
     }
   }
   if (location.hash in PANELS) {
-    if ($(PANELS[location.hash]).hidden) openPanel(PANELS[location.hash]);
-    return;
+    const name = PANELS[location.hash];
+    // The list has the form and Activity on it where there is room for them.
+    if (!['new', 'activity'].includes(name) || state.phone?.on) {
+      if ($(name).hidden || name === 'activity' && !$('overview').hidden) openPanel(name);
+      return;
+    }
+    history.replaceState(overviewState(), '', overviewAddress());
   }
   const server = SERVER_HASH.exec(location.hash);
   if (server) {
@@ -3609,6 +3652,7 @@ function followHash() {
 const sessionSettingsEditor = createSettingsEditor({ root: $('task-composer'), api, t,
   context: () => ({ task: state.task, session: taskSession(), online: state.task && nodeOnline(state.task.node) }),
   missing: (key) => t(missingFeatureKey(state.nodes, state.task?.node, key)),
+  brief: () => !!state.phone?.on,
   changed: () => { renderTaskPlanning(); renderSendButton(); },
   saved: (settings) => {
     const task = state.task;
@@ -3628,19 +3672,20 @@ const sessionSettingsEditor = createSettingsEditor({ root: $('task-composer'), a
  * Side chats beside a task (ADR-0027). On a phone the panel is the whole screen, a
  * modal: the page under it is inert until it closes, as the navigation drawer is.
  */
-const sideNarrow = matchMedia('(max-width: 760px)');
 function setSideModal(open) {
   if (open) closePanelSheet(false);
   const panel = $('task-side');
-  const modal = open && sideNarrow.matches;
+  const modal = open && phoneWide.matches;
   $('app').classList.toggle('side-open', open);
   document.body.classList.toggle('side-modal', modal);
   if (modal) { panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'true'); }
   else { panel.removeAttribute('role'); panel.removeAttribute('aria-modal'); }
+  if (modal) state.layers?.opened('side', () => state.sideChats.close());
+  else state.layers?.closed('side');
   // The announcer stays live: what arrives while the panel is open is still read out.
   for (const child of $('app').children) {
     if (child !== panel && child.id !== 'announcer') child.inert = modal ||
-      (child === $('navigation') && !sideNarrow.matches && $('app').classList.contains('workspace-folded'));
+      (child === $('navigation') && !phoneWide.matches && $('app').classList.contains('workspace-folded'));
   }
 }
 // Each side chat's files, and a new one's, go to its task's Leader as they are chosen (ADR-0035).
@@ -3658,8 +3703,9 @@ state.sideChats = createSideChats({
   }),
   newId: newSubmissionId,
   docked: () => renderApprovals(),
-  modal: { set: setSideModal, covers: () => sideNarrow.matches },
+  modal: { set: setSideModal, covers: () => phoneWide.matches },
   timeOf: (at) => timeOf(at),
+  lines: (all) => state.phone?.lines(all) ?? all,
   // An answer goes to the task's box, after what is there, for the Operator to edit and send.
   bringBack: (text) => {
     const box = $('task-text');
@@ -3671,7 +3717,7 @@ state.sideChats = createSideChats({
     box.setSelectionRange?.(box.value.length, box.value.length);
   },
 });
-sideNarrow.addEventListener('change', () => { if (state.sideChats.isOpen()) setSideModal(true); });
+phoneWide.addEventListener('change', () => { if (state.sideChats.isOpen()) setSideModal(true); });
 
 async function loadTask() {
   const task = state.task;
@@ -3857,13 +3903,15 @@ function renderTaskHead() {
   $('task-state').classList.toggle('session-state-link', !!background);
   if (background) { $('task-state').setAttribute('role', 'button'); $('task-state').tabIndex = 0; }
   else { $('task-state').removeAttribute('role'); $('task-state').removeAttribute('tabindex'); }
+  const facts = sessionFacts(task.node, session);
+  const work = [...pullRequestFacts(task.node, task.pullRequests), ...backgroundFacts(task.node, background, task.backgroundOpen ??= new Set())];
   clear($('task-meta'));
-  $('task-meta').append(...sessionFacts(task.node, session), ...pullRequestFacts(task.node, task.pullRequests), ...backgroundFacts(task.node, background, task.backgroundOpen ??= new Set()));
+  $('task-meta').append(...(state.phone?.facts(task, session, facts, work) ?? [...facts, ...work]));
   $('task-stop').hidden = !(session && sessionActions(session, online).stop);
   const archived = session && isArchived(session);
   const archive = $('task-archive');
   archive.hidden = !session;
-  archive.textContent = t(archived ? 'web.archive.restore' : 'web.archive.action');
+  $('task-archive-label').textContent = t(archived ? 'web.archive.restore' : 'web.archive.action');
   archive.disabled = !session || !online || state.archiving.has(keyOf(session)) || (!archived && !canArchive(session, online));
   archive.title = session && !archived && !canArchive(session) ? t('notice.sessionArchiveBusy') : '';
 
@@ -3959,6 +4007,7 @@ function composerChanged() {
     }
   }
   fitToText(text);
+  state.phone?.rest();
 }
 
 function renderTaskPlanning() {
@@ -4051,7 +4100,7 @@ function copyButton(text, labelKey = 'web.task.copyMessage', onResult = null) {
  */
 function messageFacts(line, agent, node, cwd) {
   const leader = line.remedy ? state.nodes.find((entry) => entry.name === node) : null;
-  return [line.role, line.text, line.at, line.tone, !!line.pending, line.attachments?.length ? JSON.stringify(line.attachments) : null, agent, node, cwd, document.documentElement.lang,
+  return [line.role, line.text, line.at, line.time, line.took, line.tone, !!line.pending, line.attachments?.length ? JSON.stringify(line.attachments) : null, agent, node, cwd, document.documentElement.lang,
     line.remedy ? `${line.remedy.action}:${line.remedy.kind}:${!!(leader?.shell_supported && leader.shell_login)}` : null];
 }
 
@@ -4059,6 +4108,9 @@ function messageFacts(line, agent, node, cwd) {
 const AGENT_LOGIN = { claude: 'claude auth login', codex: 'codex login --device-auth' };
 
 function messageRow(line, agent, task) {
+  if (line.role === 'day') return el('li', { class: 'day', 'data-line': line.key }, line.text);
+  // On a phone the hour says it, under the day's name; the whole of it stays on the time itself.
+  const time = () => el('span', { class: 'at', title: line.time ? timeOf(line.at) : null }, line.time ?? timeOf(line.at));
   if (line.role === 'event') {
     const mark = line.tone === 'error' ? 'octagon-x' : line.tone === 'attention' ? 'bell' : 'info';
     // A Leader whose Terminals cannot start a sign-in is told the command to run instead (ADR-0050).
@@ -4068,11 +4120,12 @@ function messageRow(line, agent, task) {
     const remedy = line.remedy && !typed ? el('button', { type: 'button', class: 'event-remedy', on: { click: () => agentRemedy(task.node, line.remedy) } },
       t(line.remedy.action === 'login' ? 'web.agents.signIn' : line.remedy.action === 'update' ? 'web.agents.update' : 'web.agents.install')) : null;
     return el('li', { class: `event tone-${line.tone}`, 'data-line': line.key },
-      icon(mark), el('span', { class: 'event-text' }, text), ...(remedy ? [remedy] : []), el('span', { class: 'at' }, timeOf(line.at)));
+      icon(mark), el('span', { class: 'event-text' }, text), ...(remedy ? [remedy] : []), time());
   }
   const meta = el('div', { class: 'message-meta' },
     line.pending || !line.text ? null : copyButton(line.text),
-    el('span', { class: 'at' }, line.pending ? t('web.task.sending') : timeOf(line.at)));
+    line.pending ? el('span', { class: 'at' }, t('web.task.sending')) : time(),
+    line.took ? el('span', { class: 'took' }, line.took) : null);
   if (line.role === 'you') {
     const files = line.attachments?.length
       ? attachmentCards(line.attachments, { doc: document, t, icon, node: task.node, at: line.at, thumbnails: state.thumbnails, open: (node, path) => state.fileViewer.open(node, path) })
@@ -4102,8 +4155,9 @@ function renderTask() {
     if (another) clear(list);
     list.dataset.task = domKey(task);
     const agent = agentLabel(taskSession()?.agent ?? 'agent');
-    const lines = historyLines(task.entries, state.mine);
+    let lines = historyLines(task.entries, state.mine);
     if (task.pending) lines.push({ role: 'you', at: task.pending.at, text: task.pending.text, attachments: task.pending.attachments, pending: true, key: 'pending' });
+    lines = state.phone?.lines(lines) ?? lines;
     // Only what changed is drawn again: while a reply streams in, that is the reply alone.
     const rows = lines.map((line) => ({ key: line.key, facts: messageFacts(line, agent, task.node, task.session?.cwd), draw: () => messageRow(line, agent, task) }));
     if (task.draft) {
@@ -4395,6 +4449,7 @@ function renderFeed() {
   $('feed-empty').hidden = list.children.length > 0;
   // Words on the way are no news: only a line that stays lights the panel's button.
   notePanelFeed(items);
+  state.phone?.heard();
 }
 
 function tail(text, max) {
@@ -4409,7 +4464,13 @@ function openPanel(name) {
   clearTimeout(state.taskTimer);
   const hash = Object.keys(PANELS).find((key) => PANELS[key] === name);
   if (location.hash !== hash) history.pushState(overviewState(), '', hash);
+  // These two are the whole account's, whichever Leader's or Project's list they were opened from.
+  const everyone = name === 'new' || name === 'activity';
+  const from = { node: state.selected, project: state.project };
+  if (everyone) selectNode(null);
   showView(name);
+  if (everyone) renderAll();
+  if (name === 'new') return state.phone?.openNew(from);
   if (name === 'manage') renderManage();
   else if (name === 'assistant') {
     // The Secretary opens at its newest end, however often it is opened (ADR-0041).
@@ -4440,9 +4501,9 @@ function openPanel(name) {
     renderHelp();
     // What each app says of itself comes with the channels, and so does which are connected.
     void loadChannels();
-  } else renderAccount();
+  } else if (name === 'account') renderAccount();
   // The view's title is the bar's; its own heading is where focus lands, read out but not shown.
-  ($(`${name}-title`) ?? $(name)).focus({ preventScroll: true });
+  ($(name === 'activity' ? 'feed-title' : `${name}-title`) ?? $(name)).focus({ preventScroll: true });
 }
 
 /* ── Settings HQ keeps for the User (ADR-0042) ─────────────────────────── */
@@ -6302,7 +6363,7 @@ function workspaceWidth() {
 
 /** The work's half of the screen beside the sidebar: the most either panel may take. */
 function measurePanelRoom(width = workspaceWidth()) {
-  const sidebar = sideNarrow.matches ? 0 : width || 6; // The folded edge still takes a column.
+  const sidebar = phoneWide.matches ? 0 : width || 6; // The folded edge still takes a column.
   panelState.room = Math.floor((innerWidth - sidebar) / 2);
 }
 
@@ -6330,9 +6391,9 @@ function renderWorkspace(preview = null) {
   const width = preview ?? workspaceWidth();
   const folded = width === 0;
   const sidebar = $('navigation');
-  if (folded && !sideNarrow.matches && sidebar.contains(document.activeElement)) $('workspace-toggle').focus({ preventScroll: true });
+  if (folded && !phoneWide.matches && sidebar.contains(document.activeElement)) $('workspace-toggle').focus({ preventScroll: true });
   $('app').classList.toggle('workspace-folded', folded);
-  if (!sideNarrow.matches) sidebar.inert = folded;
+  if (!phoneWide.matches) sidebar.inert = folded;
   document.documentElement.style.setProperty('--sidebar-w', `${preview || workspacePanel.width}px`);
   const toggle = $('workspace-toggle');
   const label = $('workspace-toggle-label');
@@ -6367,8 +6428,8 @@ function renderPanel() {
   const overview = !$('activity').hidden;
   // A drag shows the panel as it would be left; it is what the Boss can see.
   if (!panelState.dragging) $('app').classList.toggle('panel-folded', panelState.folded);
-  // Below its width the panel is not beside the work: it is away until it is opened over it (ADR-0045).
-  const shown = panelWide.matches ? !$('app').classList.contains('panel-folded') : panelSheet.open;
+  // Below its width the panel is not beside the work: it is away until it is opened over it (ADR-0045), or is a phone's page.
+  const shown = panelWide.matches ? !$('app').classList.contains('panel-folded') : panelSheet.open || overview && $('overview').hidden;
   const away = !shown;
   if (overview && shown && panelState.newest > panelState.seen) {
     panelState.seen = panelState.newest;
@@ -6385,6 +6446,7 @@ function renderPanel() {
   $('panel-toggle').setAttribute('aria-expanded', String(open));
   $('panel-toggle').setAttribute('aria-controls', controls);
   $('panel-unseen').hidden = !(overview && away && panelState.newest > panelState.seen);
+  state.phone?.unseen(panelState.newest > panelState.seen);
   const handle = $('panel-handle');
   handle.dataset.i18nAriaLabel = overview ? 'web.panel.resizeActivity' : 'web.panel.resizeProperties';
   handle.setAttribute('aria-label', t(handle.dataset.i18nAriaLabel));
@@ -6435,6 +6497,7 @@ function openPanelSheet() {
   sheet.setAttribute('role', 'dialog');
   sheet.setAttribute('aria-modal', 'true');
   panelSheet.inert = isolate(sheet, $('panel-backdrop'));
+  state.layers?.opened('panel', () => closePanelSheet());
   renderPanel();
   sheet.querySelector('.panel-close')?.focus({ preventScroll: true });
 }
@@ -6446,6 +6509,7 @@ function closePanelSheet(restore = true) {
   $('panel-backdrop').hidden = true;
   for (const [node, was] of panelSheet.inert) node.inert = was;
   panelSheet.inert = [];
+  state.layers?.closed('panel');
   for (const sheet of [$('activity'), $('task-summary')]) {
     sheet.removeAttribute('role');
     sheet.removeAttribute('aria-modal');
@@ -6572,6 +6636,7 @@ const tabsModule = await import('./workspace-tabs.js').catch(() => null);
 const workspaceTabs = tabsModule?.createWorkspaceTabs({ root: $('workspace-tabs'), icon, t, navigate: navigateWorkspaceTab,
   onClose: (tab) => forgetTaskReading(tab.node, tab.id),
   markOf: (tab) => state.internMarks.get(`${tab.node}\u0000${tab.id}`) ?? null,
+  changed: () => state.phone?.tabs(),
 });
 mountIcons(document, icon);
 await loadLanguage();
@@ -6712,12 +6777,17 @@ crumbsWatch.observe(document.documentElement, { attributes: true, attributeFilte
 renderCrumbs();
 // The account controls are a menu; leaving for another view closes it.
 for (const id of ['account-open', 'sign-out']) $(id).addEventListener('click', () => closePopover($('account-menu')));
-// So are a phone's view buttons: a press closes the menu, and a button that comes or goes redraws it.
-$('view-menu').addEventListener('click', (event) => { if (event.target.closest('button')) closePopover($('view-menu')); });
+// So are a phone's view buttons: a press closes the menu before it does its work, so that a page it opens takes the menu's
+// step in Back's order; and a button that comes or goes redraws it.
+$('view-menu').addEventListener('click', (event) => { if (event.target.closest('button')) closePopover($('view-menu')); }, { capture: true });
+$('view-menu').addEventListener('beforetoggle', (event) => {
+  if (event.newState === 'open') layers.opened('actions', () => closePopover($('view-menu')));
+  else layers.closed('actions');
+});
 new MutationObserver(() => renderBarActions(fileLayerOpen() ? null : VIEWS.find((name) => !$(name).hidden)))
   .observe($('view-menu'), { attributes: true, attributeFilter: ['hidden'], subtree: true });
-sideNarrow.addEventListener('change', () => renderBarActions(fileLayerOpen() ? null : VIEWS.find((name) => !$(name).hidden)));
-sideNarrow.addEventListener('change', () => setNavigationOpen(false));
+phoneWide.addEventListener('change', () => renderBarActions(fileLayerOpen() ? null : VIEWS.find((name) => !$(name).hidden)));
+phoneWide.addEventListener('change', () => setNavigationOpen(false));
 // A task's facts lie open in the panel beside the work, and fold away above the conversation.
 const besideWork = matchMedia('(min-width: 1280px)');
 // On a phone the bar and the box fold away while the Boss reads, and come back at the page's home end (ADR-0045).
@@ -6726,15 +6796,16 @@ state.bars = createBarFolding({
   media: matchMedia('(max-width: 760px), (max-height: 500px) and (any-pointer: coarse)'),
   scroller: () => {
     const view = VIEWS.find((name) => !$(name).hidden);
-    if (!view || view === 'shell') return null;
+    if (!view || view === 'shell' || view === 'new') return null;
     return view === 'task' ? $('task-thread') : view === 'assistant' ? $('assistant-thread') : $('main-content');
   },
   // A conversation's home is its newest end, where it follows what arrives; a list's is its top.
   home: (scroller) => (scroller === $('task-thread') ? taskThread.atEnd()
     : scroller === $('assistant-thread') ? assistant.atEnd() : scroller.scrollTop <= 4),
   foldable: () => !panelSheet.open && !state.navigationOpen && !$('app').classList.contains('side-open') && !fileLayerOpen(),
-  // The box folds only while it is empty and nobody is in it; a plan waiting on the Boss keeps it open.
+  // The box folds only while it is empty and nobody is in it; a plan waiting on the Boss keeps it open. A phone's is one line already.
   dockFoldable: () => {
+    if (phoneWide.matches) return false;
     const view = !$('task').hidden ? $('task') : !$('assistant').hidden ? $('assistant') : null;
     const dock = view?.querySelector('.dock');
     const box = dock?.querySelector('textarea');
@@ -6785,11 +6856,10 @@ document.addEventListener('keydown', (event) => {
 });
 // Wide enough for the panel beside the work again, it is no longer over it.
 panelWide.addEventListener('change', () => { if (panelWide.matches) closePanelSheet(false); });
-// On a phone, side chats open from Properties, and the panel's button counts them (ADR-0045).
+// On a phone, side chats open from the conversation's ⋯ page, which counts them (ADR-0053).
 const sideMirror = () => {
   $('task-side-sheet').hidden = $('task-side-open').hidden;
   $('task-side-sheet-count').textContent = $('task-side-count').textContent;
-  $('panel-side-count').textContent = $('task-side-count').textContent;
 };
 const sideWatch = new MutationObserver(sideMirror);
 sideWatch.observe($('task-side-open'), { attributes: true, attributeFilter: ['hidden'] });
@@ -6840,6 +6910,35 @@ $('side-handle').addEventListener('focus', () => {
   measurePanelRoom();
   setEdgeValue($('side-handle'), $('task-side').getBoundingClientRect().width, SIDE_MIN, panelState.room);
 });
+state.phone = createPhone({
+  $, el, icon, state, media: phoneWide, layers, isolate, keyOf, domKey, timeOf, taskHash, inPlace, openTask, taskSession, confirmation, killQuestion,
+  view: () => VIEWS.find((name) => !$(name).hidden),
+  known: knownSession,
+  online: nodeOnline,
+  waiting: waitingItems,
+  inView: visibleWaiting,
+  redraw: renderSessions,
+  archive: (session, archived) => void changeArchive(session, archived),
+  kill: (session) => void steer(session, 'kill'),
+  tabs: () => workspaceTabs,
+  openList: clearOverviewScope,
+  openPage: openPanel,
+  // The Secretary's page is a conversation: its newest end is where it starts.
+  toTop: (page) => (page === 'assistant' ? assistant.follow() : mainPlace.turn(placeOf(page), { top: true })),
+  pick: ({ node, project }) => {
+    $('new-node').value = node;
+    if (newProjects.state.node === node && !newProjects.state.loading && newProjects.state.projects.some((entry) => entry.name === project)) newProjects.choose(project);
+    else void newProjects.open(node, project);
+  },
+  // Turned on its side, or a window dragged wide: the page is laid out again, and what only a phone has as a page gives way to the list.
+  rearranged: () => {
+    followHash();
+    renderAll();
+    renderTask();
+    renderCrumbs();
+  },
+});
+state.phone.arrange();
 setNavigationOpen(false, false);
 $('account-open').addEventListener('click', () => openPanel('account'));
 $('add-node').addEventListener('submit', (event) => void addNode(event));
@@ -6986,14 +7085,19 @@ document.addEventListener('keydown', restoreSound);
 addEventListener('hashchange', () => {
   state.followed = null;
   // The view first, so a card is followed where it now stands.
-  if (!$('app').hidden) followHash();
-  else if (!$('admin').hidden) followAdminHash();
+  arrive();
   follow();
 });
-addEventListener('popstate', () => {
-  if (!$('app').hidden) followHash();
-  else if (!$('admin').hidden) followAdminHash();
-});
+addEventListener('popstate', arrive);
+/** The browser is at another step: Back may only have closed what lay over the page (ADR-0053). */
+function arrive() {
+  if (!$('app').hidden) {
+    if (!layers.arrived()) followHash();
+  } else if (!$('admin').hidden) {
+    layers.report();
+    followAdminHash();
+  }
+}
 addEventListener('pagehide', () => {
   rememberTaskReading();
   statusReader.close();

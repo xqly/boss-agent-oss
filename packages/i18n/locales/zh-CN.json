@@ -389,6 +389,7 @@
       "expired": "{what}，来自 {node}：实习生可能已不再等待"
     },
     "card": {
+      "kind": "{what}：",
       "inTerminal": "在终端中",
       "fullInput": "完整输入",
       "reasonPlaceholder": "驳回原因（可选）",
@@ -448,6 +449,7 @@
       "title": "新对话",
       "node": "Leader",
       "project": "项目",
+      "otherProject": "其他项目",
       "prompt": "提示词",
       "promptPlaceholder": "要让实习生做什么？",
       "start": "创建对话",
@@ -513,6 +515,7 @@
       "session": "实习生",
       "state": "状态",
       "origin": "来源",
+      "agent": "智能体",
       "directory": "目录",
       "active": "最近活动",
       "lastActivity": "最近活动",
@@ -524,6 +527,7 @@
       "parked": "等你拍板",
       "lastKnown": "离线 · 上次状态：{status}",
       "unreadResult": "有新汇报",
+      "quiet": "三天没动",
       "settledCold": "待命（休眠）",
       "confirmKill": "要辞退 {node} 上的 {session} 吗？它的进程会结束，正在等待的事项都会放弃。",
       "confirmKillCodex": "要辞退 {node} 上的 {session} 吗？Codex 会归档它，正在等待的请求都会放弃。",
@@ -545,6 +549,7 @@
       "originCodexServer": "Codex 服务未运行"
     },
     "ago": {
+      "now": "刚刚",
       "seconds": "{n}秒前",
       "minutes": "{n}分钟前",
       "hours": "{n}小时前",
@@ -680,6 +685,7 @@
         "other": "{count} 项待处理"
       },
       "copyMessage": "复制消息",
+      "took": "用时 {duration}",
       "send": "发送",
       "message": "消息",
       "empty": "这个任务里还没有任何对话。",
@@ -1270,7 +1276,9 @@
     },
     "tabs": {
       "title": "已打开的标签页",
-      "close": "关闭「{name}」标签页"
+      "open": "打开的对话",
+      "close": "关闭「{name}」标签页",
+      "closeAll": "全部关闭"
     },
     "navigation": {
       "title": "导航",
@@ -1368,6 +1376,9 @@
     },
     "background": {
       "active": "后台：{tasks} 个任务 · {scheduled} 个定时任务",
+      "running": {
+        "other": "后台 {count} 个任务"
+      },
       "unknown": "后台状态待确认"
     },
     "shell": {
