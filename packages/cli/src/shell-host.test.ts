@@ -202,8 +202,10 @@ describe('ShellHost', { skip }, () => {
     await until(() => r.printed(viewer(1)).includes('$'), 'no prompt');
     const sent = () => r.events.filter((e) => e.type === 'shell.output' && e.attach_id === viewer(1))
       .reduce((total, e) => total + Buffer.from((e as Extract<ControlEvent, { type: 'shell.output' }>).data, 'base64').length, 0);
-    await r.type(viewer(1), 'yes 0123456789abcdefghijklmnopqrstuvwxyz | head -n 400000; echo DONE\r');
-    await until(() => sent() > 1024 * 1024, 'no output');
+    // It floods until it is told to stop: tmux skips what a slow reader misses, so a flood of a set length can end short of the limit.
+    const caughtUp = join(r.home, 'caught-up');
+    await r.type(viewer(1), 'until [ -e caught-up ]; do yes 0123456789abcdefghijklmnopqrstuvwxyz | head -n 20000; done; echo DONE\r');
+    await until(() => sent() > 1024 * 1024, 'no output', 20_000);
     await delay(500);
     const stalled = sent();
     await delay(500);
@@ -215,6 +217,7 @@ describe('ShellHost', { skip }, () => {
     await delay(300);
     assert.ok(sent() - busy < 64 * 1024, 'kept sending while the Hub link was full');
     buffered = 0;
+    writeFileSync(caughtUp, '');
     // Each acknowledgement lets it run again; tmux redraws and the Shell finishes.
     await until(() => {
       void r.ask(command({ type: 'shell.ack', attach_id: viewer(1), bytes: sent() }) as ShellCommand);
