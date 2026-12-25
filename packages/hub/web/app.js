@@ -31,7 +31,7 @@ import { createNotifications } from './notifications.js';
 import { createBarFolding } from './bars.js';
 import { Marked } from '/marked.js';
 import markedCjkFriendly from '/marked-cjk.js';
-import { createMarkdownRenderer } from './markdown.js';
+import { bareAddresses, createMarkdownRenderer } from './markdown.js';
 import { createIcons, mountIcons } from './icons.js';
 import { canInstallFromHub, installNodeCommand, saveNodeToken } from './enrol.js';
 import {
@@ -356,9 +356,9 @@ const adminPlace = createPlace({ scroller: $('admin').querySelector('.content'),
 const filesPlace = createPlace({ scroller: $('files'), key: 'boss.hub.place:files', except: '.view-head' });
 createPlace({ scroller: $('navigation'), key: 'boss.hub.place:drawer' });
 createPlace({ scroller: $('navigation').querySelector('nav'), key: 'boss.hub.place:sidebar' });
-const markdownParser = new Marked({ gfm: true, breaks: true }, markedCjkFriendly());
+const markdownParser = new Marked({ gfm: true, breaks: true }, markedCjkFriendly(), bareAddresses);
 // A file reads as GitHub shows one: a single newline continues its paragraph (ADR-0043).
-const documentParser = new Marked({ gfm: true, breaks: false }, markedCjkFriendly());
+const documentParser = new Marked({ gfm: true, breaks: false }, markedCjkFriendly(), bareAddresses);
 const icon = createIcons(document);
 const markdown = createMarkdownRenderer((source, options) => (options?.breaks === false ? documentParser : markdownParser).lexer(source), document, {
   reference: fileReference, inlineReference: inlineFileReference,
@@ -1557,6 +1557,9 @@ function buildCard(approval) {
     controls.push(node);
     return node;
   };
+  // What answers the request stays together, as one piece a panel keeps in sight while the rest is read:
+  // why an answer did not go, the answers, and what the lasting one grants.
+  const foot = (answers, scope = null) => el('div', { class: 'card-foot' }, result, el('div', { class: 'actions answer' }, answers), scope);
 
   if (approval.kind === 'unread') {
     card.headline = t('common.unreadResult');
@@ -1564,7 +1567,7 @@ function buildCard(approval) {
     if (approval.last_turn?.text) root.append(agentBody(prosePreview(approval.last_turn.text, 600), 'card-body'));
     const view = button(t('web.card.viewSession'), 'primary', () => openTask(approval.node, approval.session_id));
     card.primary = view;
-    root.append(el('div', { class: 'actions' }, view));
+    root.append(el('div', { class: 'actions' }, view), result);
   } else if (approval.kind === 'plan') {
     card.headline = t('plan.ready');
     root.append(el('div', { class: 'card-head' }, el('span', { class: 'headline' }, card.headline), where, when));
@@ -1573,7 +1576,7 @@ function buildCard(approval) {
     const execute = button(t('web.task.implement'), 'primary', () => void respondToPlan(approval, 'execute'));
     const revise = button(t('web.task.keepPlanning'), '', () => void respondToPlan(approval, 'continue_planning'));
     card.primary = execute;
-    root.append(el('div', { class: 'actions answer' }, execute, revise, view));
+    root.append(foot([execute, revise, view]));
   } else if (approval.kind === 'approval') {
     const summary = summariseTool(approval.tool_name, approval.tool_input);
     card.headline = summary.headline;
@@ -1588,13 +1591,9 @@ function buildCard(approval) {
     // Only where the agent offered it: with no offer "for the session" means nothing, and
     // Boss Agent does not quietly make it mean "once" (ADR-0011). An older Node sends no word.
     const allowSession = approval.session_scope === false ? null : button(t('web.card.allowSession'), '', () => decide({ decision: 'allow_session' }));
-    root.append(el('div', { class: 'actions answer' }, allowOnce, allowSession, deny));
     const scope = sessionScope(approval.suggestions);
-    if (scope) {
-      root.append(
-        el('p', { class: 'scope' }, scope.kind === 'rules' ? withCode('web.card.scopeRules', 'rules', scope.text) : withCode('web.card.scopeMode', 'mode', scope.text)),
-      );
-    }
+    root.append(foot([allowOnce, allowSession, deny],
+      scope && el('p', { class: 'scope' }, scope.kind === 'rules' ? withCode('web.card.scopeRules', 'rules', scope.text) : withCode('web.card.scopeMode', 'mode', scope.text))));
     // The rarer answers wait behind one more step, so the three that matter stand alone.
     const reason = el('input', {
       type: 'text',
@@ -1636,10 +1635,9 @@ function buildCard(approval) {
       form ? decide({ decision: 'deny', message: 'Declined from the Hub.' }) : decide({ decision: 'answer', answers: skipAnswers(questions) }),
     );
     card.primary = submit;
-    root.append(el('div', { class: 'actions answer' }, submit, refuse));
+    root.append(foot([submit, refuse]));
   }
   root.setAttribute('aria-label', t('web.card.label', { what: card.headline, node: approval.node }));
-  root.append(result);
   update(approval);
   return card;
 

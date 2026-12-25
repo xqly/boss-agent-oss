@@ -9,12 +9,12 @@ import { Marked } from 'marked';
 import markedCjkFriendly from 'marked-cjk-friendly';
 import ts from 'typescript';
 
-const { createMarkdownRenderer } = await import(new URL('../web/markdown.js', import.meta.url).href);
+const { bareAddresses, createMarkdownRenderer } = await import(new URL('../web/markdown.js', import.meta.url).href);
 const { createIcons } = await import(new URL('../web/icons.js', import.meta.url).href);
 const { drawRows } = await import(new URL('../web/threads.js', import.meta.url).href);
 const logic: any = await import(new URL('../web/logic.js', import.meta.url).href);
 logic.setTranslator(english);
-const parser = new Marked({ gfm: true, breaks: true }, markedCjkFriendly());
+const parser = new Marked({ gfm: true, breaks: true }, markedCjkFriendly(), bareAddresses);
 const lexer = (source: string) => parser.lexer(source);
 
 function render(source: string) {
@@ -61,6 +61,19 @@ describe('agent Markdown on the web page', () => {
       assert.equal(link.getAttribute('rel'), 'noopener noreferrer');
     }
     assert.ok(root.querySelector('hr'));
+  });
+
+  it('ends a bare address at Chinese punctuation, and still reads the words after it', () => {
+    const source = '已合并（https://example.com/a/pull/1），**重点**见 https://example.com/文档/说明。另见 www.example.com：好；<https://example.com/a，b>';
+    const root = render(source);
+    assert.deepEqual([...root.querySelectorAll('a')].map((a: any) => [a.textContent, a.getAttribute('href')]), [
+      ['https://example.com/a/pull/1', 'https://example.com/a/pull/1'],
+      ['https://example.com/文档/说明', 'https://example.com/%E6%96%87%E6%A1%A3/%E8%AF%B4%E6%98%8E'],
+      ['www.example.com', 'http://www.example.com/'],
+      ['https://example.com/a，b', 'https://example.com/a%EF%BC%8Cb'],
+    ]);
+    assert.equal(root.querySelector('strong')?.textContent, '重点');
+    assert.equal(root.textContent, source.replace(/\*\*|[<>]/g, ''));
   });
 
   it('preserves list nesting, ordered starts and read-only task checkboxes', () => {

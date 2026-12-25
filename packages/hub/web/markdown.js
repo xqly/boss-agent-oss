@@ -1,5 +1,24 @@
 import { reveal } from './threads.js';
 
+/** What ends a bare address in Chinese prose; a path may hold Chinese letters, so those do not. */
+const PROSE_PUNCTUATION = /[\u2014\u2018\u2019\u201c\u201d\u2026\u3001-\u3003\u3008-\u3011\u3014-\u301f\uff01\uff08\uff09\uff0c\uff0e\uff1a\uff1b\uff1f\uff3b\uff3d\uff5b\uff5d-\uff64]/;
+
+/**
+ * An extension for the lexer: a bare address stops at Chinese punctuation. GitHub's own
+ * rule reads on to the next space, so `https://example.com/a），以及` opened a page that
+ * is not there and showed the sentence as the link.
+ */
+export const bareAddresses = {
+  tokenizer: {
+    url(source) {
+      const { url } = Object.getPrototypeOf(this);
+      const whole = url.call(this, source);
+      const end = whole ? whole.raw.search(PROSE_PUNCTUATION) : -1;
+      return end < 0 ? whole : url.call(this, source.slice(0, end));
+    },
+  },
+};
+
 /**
  * Read agent Markdown with the supplied lexer, then build a small set of DOM
  * elements. Raw HTML stays text, links have an explicit protocol allowlist, and
