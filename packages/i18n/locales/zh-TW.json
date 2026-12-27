@@ -278,6 +278,7 @@
   },
   "web": {
     "language": "語言",
+    "loading": "正在讀取…",
     "archive": {
       "action": "封存",
       "restore": "還原",
@@ -305,6 +306,19 @@
       "wrongPassword": "使用者名稱與密碼不相符。",
       "throttled": "登入失敗次數過多，請 15 分鐘後再試。",
       "signedOut": "你的登入已失效，請重新登入。"
+    },
+    "boot": {
+      "connecting": "正在連線總部…",
+      "slow": "連線較慢，仍在嘗試",
+      "offline": "沒有網路",
+      "phoneOffline": "手機沒有網路",
+      "unreachable": "無法連線到總部",
+      "timedOut": "無法連線到總部：連線逾時",
+      "answered": "無法連線到總部：回應 {status}",
+      "down": "總部沒有在執行，可能正在更新",
+      "updating": "正在更新到新版本…",
+      "retry": "立即重試",
+      "changeAddress": "變更總部網址"
     },
     "sound": {
       "enable": "開啟提示音",
@@ -362,9 +376,9 @@
     },
     "topbar": {
       "connecting": "連線中…",
-      "reconnecting": "重新連線中…",
       "live": "已連線",
-      "signOut": "登出"
+      "signOut": "登出",
+      "lost": "正在重新連線… 內容停在 {time}"
     },
     "nodes": {
       "title": "Leader",
@@ -381,7 +395,6 @@
     "waiting": {
       "title": "等你拍板",
       "empty": "目前沒有等你拍板的事。",
-      "reconnecting": "正在重新連線。此清單可能不是最新的。",
       "arrived": "等你拍板：{what}，來自 {node}",
       "countOpen": "{count} 項待處理",
       "countHeld": "{count} 項目前無法處理",
@@ -2093,8 +2106,16 @@
       "unreachable": "無法連線到 {address}。請檢查網址和網路後重試。"
     },
     "page": {
-      "unreachable": "無法連線到總部。請檢查網路後重試。",
-      "retry": "重試",
+      "connecting": "正在連線總部…",
+      "slow": "連線較慢，仍在嘗試",
+      "offline": "手機沒有網路",
+      "unreachable": "無法連線到總部",
+      "timedOut": "無法連線到總部：連線逾時",
+      "notFound": "無法連線到總部：找不到這個網址",
+      "insecure": "無法連線到總部：安全憑證無效",
+      "answered": "無法連線到總部：回應 {status}",
+      "down": "總部沒有在執行，可能正在更新",
+      "retry": "立即重試",
       "downloadUnavailable": "應用程式內無法下載檔案，請在瀏覽器中開啟總部下載。"
     },
     "notifications": {

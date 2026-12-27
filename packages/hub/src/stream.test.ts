@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { event } from '@boss/protocol';
 import { generateToken } from './tokens.js';
-import { CLOSE_UNAUTHORISED } from './wire.js';
+import { AUTH_LATE, CLOSE_UNAUTHORISED } from './wire.js';
 import {
   StreamClient,
   call,
@@ -31,7 +31,7 @@ describe('Client stream: authentication', () => {
   it('closes with 4401 when no auth frame arrives in time', async () => {
     const client = await StreamClient.open(hub, { token: null });
     const closed = await withTimeout(client.closed, 'the auth timeout');
-    assert.equal(closed.code, CLOSE_UNAUTHORISED);
+    assert.deepEqual(closed, { code: CLOSE_UNAUTHORISED, reason: AUTH_LATE });
     assert.equal(client.frames.length, 0);
   });
 
@@ -54,6 +54,10 @@ describe('Client stream: authentication', () => {
       assert.equal(hello.hub_epoch, hub.server.feed.epoch);
       assert.equal(hello.seq, hub.server.feed.seq);
       assert.equal(typeof hello.now, 'number');
+      // A page cannot see the connection's own pings, so it asks, and only an HQ that says it answers.
+      assert.equal(hello.pings, true);
+      for (const said of ['nonsense', '{"t":"ping"}', '{"t":"auth","token":"x"}', '{"t":"ping","id":7}']) client.socket.send(said);
+      assert.deepEqual(await client.find((f) => f.t === 'pong', 'pong'), { t: 'pong', id: 7 });
     } finally {
       await client.close();
     }

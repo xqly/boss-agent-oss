@@ -27,12 +27,17 @@ export const SHELL_PATH = '/api/v1/shell';
  */
 export const MAX_PAYLOAD_BYTES = 4 * 1024 * 1024;
 
+/** On every answer of HQ's own, so that the page can tell one from a proxy's (ADR-0054). */
+export const HQ_HEADER = 'X-Boss-HQ';
+
 /** A newer connection for the same Node replaced this one. Do not race it. */
 export const CLOSE_SUPERSEDED = 4001;
 /** The peer spoke a Node link version this Hub does not. */
 export const CLOSE_BAD_PROTOCOL = 4400;
 /** No token, a wrong token, a token of the wrong scope, or one revoked mid-connection. */
 export const CLOSE_UNAUTHORISED = 4401;
+/** Its reason when no sign-in came in time. The page reads it: nothing is wrong with the sign-in, so it tries again. */
+export const AUTH_LATE = 'auth required';
 /** A good sign-in that may not follow the stream: the Admin's, who owns no Nodes. */
 export const CLOSE_FORBIDDEN = 4403;
 
@@ -146,6 +151,15 @@ export interface ClientAuthFrame {
   token: string;
 }
 
+/**
+ * All a client may send after that: is this connection still there? A page cannot see the
+ * WebSocket's own pings, and nothing else tells it that a connection died in silence (ADR-0054).
+ */
+export interface ClientPingFrame {
+  t: 'ping';
+  id: number;
+}
+
 export interface StreamHelloFrame {
   t: 'hello';
   hub_epoch: string;
@@ -153,6 +167,14 @@ export interface StreamHelloFrame {
   seq: number;
   /** The Hub's clock, so a client can correct deadlines for its own skew. */
   now: number;
+  /** This Hub answers `ping`. One from before says nothing, and leaves a ping without a word. */
+  pings: true;
+}
+
+/** The answer to the `ping` with this `id`, sent at once. */
+export interface StreamPongFrame {
+  t: 'pong';
+  id: number;
 }
 
 /**
@@ -273,7 +295,7 @@ export interface NotificationsChangedFrame {
   received_at: number;
 }
 
-export type StreamFrame = StreamHelloFrame | FeedFrame | ResyncFrame | TodoChangedFrame | AssistantFrame | KnowledgeChangedFrame | NotificationsChangedFrame;
+export type StreamFrame = StreamHelloFrame | StreamPongFrame | FeedFrame | ResyncFrame | TodoChangedFrame | AssistantFrame | KnowledgeChangedFrame | NotificationsChangedFrame;
 
 /* ── Validation ────────────────────────────────────────────────────────── */
 
@@ -343,6 +365,12 @@ export function parseClientAuthFrame(raw: string): ClientAuthFrame | null {
   const value = safeJson(raw);
   if (!isRecord(value) || value.t !== 'auth' || typeof value.token !== 'string') return null;
   return { t: 'auth', token: value.token };
+}
+
+export function parseClientPingFrame(raw: string): ClientPingFrame | null {
+  const value = safeJson(raw);
+  if (!isRecord(value) || value.t !== 'ping' || !Number.isSafeInteger(value.id)) return null;
+  return { t: 'ping', id: value.id as number };
 }
 
 /** Fields each event must carry as strings, beyond `type` and `ts`. */

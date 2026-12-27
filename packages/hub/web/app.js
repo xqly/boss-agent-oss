@@ -8,8 +8,8 @@ import { createSideChats } from './side-chats.js';
 import { createPlace, createThread, drawRows, forgetPlaces, reveal } from './threads.js';
 import { attachmentCards, createAttachmentTray, createThumbnails, wireDrop, wirePaste } from './attachments.js';
 import { createFileViewer } from './files.js';
-import { fileHash, fileReference, inlineFileReference } from '/file-reference.js';
-import { NODE_STATUS_CATEGORY, notificationCategory } from '/categories.js';
+import { fileHash, fileReference, inlineFileReference } from './file-reference.js';
+import { NODE_STATUS_CATEGORY, notificationCategory } from './categories.js';
 /**
  * The Hub's page. A User sees their own Nodes' Approvals, Sessions and activity, in
  * one place, and adds and removes those Nodes; the Admin sees the accounts.
@@ -20,7 +20,7 @@ import { NODE_STATUS_CATEGORY, notificationCategory } from '/categories.js';
  *
  * Every word the page says is a catalog key, translated by `t`; see `logic.js`.
  */
-import { createTranslator, nativeName, negotiate } from '/i18n.js';
+import { createTranslator, nativeName, negotiate } from './i18n.js';
 import { createStatusView } from './status.js';
 import { agentOffered, agentUnusable, agentUsable, createAgentsView, updateTarget } from './agents.js';
 import { createSoundNotifier } from './sound.js';
@@ -31,8 +31,8 @@ import { createNotifications } from './notifications.js';
 import { createBarFolding } from './bars.js';
 import { createLayers } from './layers.js';
 import { createPhone } from './phone.js';
-import { Marked } from '/marked.js';
-import markedCjkFriendly from '/marked-cjk.js';
+import { Marked } from './marked.js';
+import markedCjkFriendly from './marked-cjk.js';
 import { bareAddresses, createMarkdownRenderer } from './markdown.js';
 import { createIcons, mountIcons } from './icons.js';
 import { canInstallFromHub, installNodeCommand, saveNodeToken } from './enrol.js';
@@ -42,7 +42,6 @@ import {
   agentLabel,
   agentModelOption,
   appUpdateView,
-  backoff,
   backgroundView,
   SHELL_HASH,
   shellHash,
@@ -50,6 +49,7 @@ import {
   statusKey,
   buildAnswers,
   canContinue,
+  backoff,
   originParts,
   promptUnavailableKey,
   canArchive,
@@ -64,8 +64,10 @@ import {
   createAgentOptionsReader,
   createDirectoryBrowser,
   createHubUpdateReader,
+  createLink,
   createPageFreshness,
   createProjectReader,
+  createReader,
   createServerReader,
   createStatusReader,
   decideResult,
@@ -137,6 +139,7 @@ import {
   streamUrl,
   summariseTool,
   t,
+  tabStorage,
   terminalPromptHint,
   waitingCounts,
   workModeLabel,
@@ -148,9 +151,10 @@ const TOKEN_KEY = 'boss.hub.token';
 const LANGUAGE_KEY = 'boss.hub.language';
 /** The Sessions state filter, kept across reloads. The Leader is part of browser history. */
 const STATES_KEY = 'boss.hub.states';
-/** A task's unsent words, per account and task, in this tab only (sessionStorage). */
+/** A task's unsent words, per account and task, in this tab only (`tabStorage`). */
 const DRAFT_KEY = 'boss.hub.draft';
 const READING_KEY = 'boss.hub.reading:';
+const READING_KEPT = 86_400_000;
 /** Choices for each signed-in account, Node and agent. */
 const OPTIONS_KEY = 'boss.hub.sessionOptions';
 /** The panel beside the work, folded away or not and its width; side chats' width. On this browser. */
@@ -201,6 +205,14 @@ const NODE_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const USERNAME = /^[a-z0-9][a-z0-9._-]{0,31}$/;
 const MIN_PASSWORD = 8;
 const RESOLVED_CARD_MS = 30_000;
+/** How long entering waits for HQ before it is tried again, and then for the lists, before the page shows without them. */
+const ENTER_LIMIT = 10_000;
+const LISTS_WAIT = 1_000;
+/** A link back sooner than this was not worth a word; the first one, opened with the page, has longer. */
+const LOSS_SEEN = 2_000;
+const FIRST_LOSS_SEEN = 5_000;
+/** What the page says of a lost link stays until it has caught up, but no longer than this while HQ answers. It is also the longest wait before trying that again. */
+const CATCH_UP_LIMIT = 10_000;
 
 const state = {
   token: null,
@@ -347,16 +359,39 @@ const state = {
    */
   activity: new Map(),
   activityFrame: 0,
-  /** The link pill's tone and catalog key, to say it again in another language. */
+  /** The connection to HQ's stream (`createLink`), and the timer that says it is lost. */
   link: null,
+  linkTimer: null,
+  /** Since when what the page shows may be old, `{ at, shown }`, until it has caught up; null while it is current. */
+  behind: null,
+  /** Whether something may have been missed that has not been read again yet: `{ resync }`, else null. */
+  missed: null,
+  /** Moves on with each catching up, so that only the last one ends both. */
+  catchUps: 0,
+  catchUpTimer: null,
+  rereadTimer: null,
+  /** The next catching up after a read HQ gave no answer to, and how many there have been on this link. */
+  againTimer: null,
+  misses: 0,
+  /** How many reads HQ answered, how many it gave no answer to, and the page that was opened to one of those: it is read again with the link. */
+  heard: 0,
+  unheard: 0,
+  unreadPage: null,
+  /** When the page first read the lists. */
+  startedAt: 0,
   /** The Hub's clock minus ours. */
   skew: 0,
   /** Where to resume the stream: the last `hub_epoch` and `seq` seen. */
   resume: null,
-  socket: null,
-  attempt: 0,
+  /** The newest frame there was when HQ last sent its saved ones: those up to it are not news. */
+  backlog: 0,
   refreshTimer: null,
   listsRequest: 0,
+  /** How often the Interns were read, and whether the Leaders have been asked: see `internsKnown`. */
+  listsRead: 0,
+  inventoried: false,
+  /** The conversation a tapped notification opens, by `keyOf`: at its newest, wherever it was left. */
+  toNewest: null,
   feedFrame: 0,
   /** This page's sound preference, playback resources and live-event cursor. */
   sound: null,
@@ -364,6 +399,21 @@ const state = {
 state.layers = layers;
 
 const $ = (id) => document.getElementById(id);
+/**
+ * The screen the page shows until it has HQ's answer (boot.js, ADR-0054). An HQ that has not
+ * restarted since the page changed does not serve it: the screen then only waits.
+ */
+const boot = globalThis.bossBoot ?? {
+  async run(attempt) {
+    for (;;) {
+      const result = await attempt();
+      if (!result.failure) return result;
+      await new Promise((resolve) => setTimeout(resolve, 3_000));
+    }
+  },
+  done: () => { $('boot').hidden = true; },
+  updating: () => {},
+};
 /** The task's conversation, read as every conversation on the page is (threads.js, ADR-0041). */
 const taskThread = createThread({ scroller: $('task-thread'), list: $('task-lines'), jump: $('task-jump') });
 const taskReadings = new Map();
@@ -409,6 +459,15 @@ function agentBody(text, className, title, context) {
   return el('div', { class: `${className} markdown`, title }, markdown(text, context));
 }
 
+/** What an empty page says: `key` once HQ has answered, and until then that it is being read. */
+function sayEmpty(id, key, answered) {
+  const node = $(id);
+  const name = answered ? key : 'web.loading';
+  if (node.dataset.i18n === name) return;
+  node.dataset.i18n = name;
+  node.textContent = t(name);
+}
+
 function setResult(node, tone, text) {
   node.className = `result ${tone ?? ''}`;
   node.textContent = text ?? '';
@@ -442,7 +501,7 @@ const todos = createTodos({
 /** Files sent to the Secretary (ADR-0038): kept on HQ until a proposal hands them to an intern's Leader. */
 async function uploadAssistantFile(file) {
   try {
-    const response = await underway(() => fetch(`/api/v1/assistant/files?name=${enc(file.name || 'file')}`, {
+    const response = await underway(() => hq.send(`/api/v1/assistant/files?name=${enc(file.name || 'file')}`, {
       method: 'POST', cache: 'no-store', body: file,
       headers: { Authorization: `Bearer ${state.token}`, 'Content-Type': 'application/octet-stream' },
     }));
@@ -460,8 +519,8 @@ assistantTray.select('secretary');
 
 /** A Secretary window's unsent words, in this tab, per account. */
 const secretaryDrafts = (name) => ({
-  load: () => readDraft(sessionStorage, `${DRAFT_KEY}:${state.me?.id ?? ''}:${name}`),
-  save: (text) => keepDraft(sessionStorage, `${DRAFT_KEY}:${state.me?.id ?? ''}:${name}`, text),
+  load: () => readDraft(tabStorage(), `${DRAFT_KEY}:${state.me?.id ?? ''}:${name}`),
+  save: (text) => keepDraft(tabStorage(), `${DRAFT_KEY}:${state.me?.id ?? ''}:${name}`, text),
 });
 
 const assistant = createAssistant({
@@ -561,17 +620,23 @@ $('system-refresh').addEventListener('click', () => {
   if (!statusReader.state.loading && !statusReader.state.historyLoading) statusActions.refresh();
 });
 const adminStatus = createStatusView($('admin-system-content'), statusActions);
-const hubUpdates = createHubUpdateReader((method, path, body) => api(method, path, body), () => renderHubUpdate());
+const hubUpdates = createHubUpdateReader((method, path, body) => api(method, path, body), () => renderHubUpdate(), { reload: reloadPage });
 /** The page HQ served this one as; HQ's health says which it serves now (ADR-0047). */
 const pageFreshness = createPageFreshness(
   document.querySelector('meta[name="boss-page"]')?.getAttribute('content') || null,
-  (method, path) => api(method, path).then((answer) => {
+  () => hq.health().then((answer) => {
     if (answer.status === 200) noteHealth(answer.body);
     return answer;
   }),
   () => renderHubReload(),
-  { busy: pageBusy },
+  { busy: pageBusy, reload: reloadPage },
 );
+
+/** HQ has a new page: the old one goes with words on the screen, not with a white one (ADR-0054). */
+function reloadPage() {
+  boot.updating();
+  location.reload();
+}
 
 function renderSystem() {
   (state.me?.role === 'admin' ? adminStatus : userStatus).render(statusReader.state);
@@ -600,6 +665,9 @@ async function refreshHubPermission() {
 
 /* ── the API ────────────────────────────────────────────────────────────── */
 
+/** Reads from HQ over a connection that works, and says which one does, for a request that changes something (ADR-0054). */
+const hq = createReader((path, options) => fetch(path, options), { silent: () => readAgain() });
+
 const uncertainSubmissions = new Map();
 function newSubmissionId() {
   return globalThis.crypto.randomUUID?.() ?? Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -619,36 +687,48 @@ async function underway(work) {
   }
 }
 
-async function api(method, path, body, submissionKey) {
-  return method === 'GET' ? apiRequest(method, path, body, submissionKey) : underway(() => apiRequest(method, path, body, submissionKey));
+async function api(method, path, body, submissionKey, limits) {
+  return method === 'GET' ? apiRequest(method, path, body, submissionKey, limits) : underway(() => apiRequest(method, path, body, submissionKey));
 }
 
-async function apiRequest(method, path, body, submissionKey) {
+/**
+ * `limits` are a read's own: `{ within, slow }` (`createReader` in logic.js). The status is 0 when
+ * HQ gave no answer: `late` says that none came in time, and `down` is what a proxy said instead.
+ */
+async function apiRequest(method, path, body, submissionKey, limits) {
   const identity = JSON.stringify([state.me?.id, method, path, body]);
   const key = submissionKey ?? (method === 'POST' ? uncertainSubmissions.get(identity) ?? newSubmissionId() : null);
   if (key) uncertainSubmissions.set(identity, key);
-  let response;
-  try {
-    response = await fetch(path, {
-      method,
-      cache: 'no-store',
-      headers: { Authorization: `Bearer ${state.token}`, ...(key ? { 'Idempotency-Key': key } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-    });
-  } catch {
-    return { status: 0, body: { error: { message: t('web.login.unreachable') } } };
-  }
-  let data = null;
-  if (response.status !== 204) {
-    try {
-      data = await response.json();
-    } catch {
-      data = null;
+  const options = {
+    method,
+    cache: 'no-store',
+    headers: { Authorization: `Bearer ${state.token}`, ...(key ? { 'Idempotency-Key': key } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  };
+  const answer = method === 'GET' ? await hq.read(path, options, limits) : await change(path, options);
+  // With no HQ behind it a proxy answers in its place, without HQ's words for what is wrong: a read has no answer then either.
+  const down = method === 'GET' && answer.status >= 502 && !answer.body?.error;
+  if (answer.status === 0 || down) {
+    if (method === 'GET') {
+      state.unheard++;
+      readAgain();
     }
+    return { status: 0, ...(down ? { down: answer.status } : {}), late: answer.late === true, body: { error: { message: t('web.login.unreachable') } } };
   }
-  if (response.status < 500) uncertainSubmissions.delete(identity);
-  if (response.status === 401 && state.me) void signOut('web.login.signedOut');
-  return { status: response.status, body: data };
+  if (method === 'GET') state.heard++;
+  if (answer.status < 500) uncertainSubmissions.delete(identity);
+  if (answer.status === 401 && state.me) void signOut('web.login.signedOut');
+  return answer;
+}
+
+/** What changes something goes out once, never again by itself. */
+async function change(path, options) {
+  try {
+    const response = await hq.send(path, options);
+    return { status: response.status, body: response.status === 204 ? null : await response.json().catch(() => null) };
+  } catch {
+    return { status: 0, body: null };
+  }
 }
 
 /* ── signing in ─────────────────────────────────────────────────────────── */
@@ -745,9 +825,11 @@ function updateApp() {
 async function signIn(username, password, remember) {
   let response;
   try {
-    response = await fetch('/api/v1/signin', {
+    response = await hq.send('/api/v1/signin', {
       method: 'POST',
       cache: 'no-store',
+      // The button waits for this answer.
+      signal: AbortSignal.timeout?.(30_000),
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username, password }),
     });
@@ -760,46 +842,71 @@ async function signIn(username, password, remember) {
   if (response.status === 429) return t('web.login.throttled');
   if (response.status !== 200) return body?.error ? errorText(response.status, body) : t('web.login.answered', { status: response.status });
   (remember ? localStorage : sessionStorage).setItem(TOKEN_KEY, body.token);
-  return enter(body.token);
+  const answer = await ask(body.token);
+  if (answer.failure) return answer.failure.text;
+  if (answer.ended) {
+    forgetToken();
+    return t('web.login.signedOut');
+  }
+  await enter(body.token, answer);
+  return null;
 }
 
-/** Opens the page for whoever the token is: the Admin gets the accounts, a User their Nodes. */
-async function enter(token) {
+/**
+ * Asks HQ who the token is for, together with what the page shows first: on a phone each round
+ * trip is seen. It changes nothing, so it can be asked again while an older one still waits.
+ * Only HQ's word ends a sign-in, `ended`; an HQ that gives no answer may be back in a moment.
+ */
+async function ask(token) {
   state.token = token;
-  const me = await api('GET', '/api/v1/me');
-  if (me.status !== 200) {
-    state.token = null;
-    // Only an answer about the token ends it; an unreachable Hub may be back in a moment.
-    if (me.status === 401 || me.status === 403) {
-      forgetToken();
-      return t('web.login.signedOut');
-    }
-    return me.body?.error ? errorText(me.status, me.body) : t('web.login.answered', { status: me.status });
+  // The browser may still hold a connection from before the phone slept.
+  hq.doubt();
+  const read = (path, limits) => apiRequest('GET', path, undefined, undefined, limits);
+  const lists = Promise.all([read('/api/v1/approvals'), read('/api/v1/sessions?include=exited')]);
+  const [me, nodes] = await Promise.all(['/api/v1/me', '/api/v1/nodes'].map((path) => read(path, { within: ENTER_LIMIT })));
+  if (me.status === 401 || me.status === 403) return { ended: true };
+  // Without its Leaders the page would say that the User has none. The Admin has none.
+  const failed = [me, me.body?.user?.role === 'admin' ? null : nodes].find((answer) => answer && answer.status !== 200);
+  if (failed) {
+    const { late, body } = failed;
+    const status = failed.down ?? failed.status;
+    return { failure: { status, late, text: body?.error ? errorText(status, body) : t('web.login.answered', { status }) } };
   }
-  state.me = me.body.user;
-  state.mine = me.body.decided_by;
-  $('login').hidden = true;
+  return { me: me.body, nodes: nodes.body, lists };
+}
+
+/** Opens the page for whoever HQ said the token is for: the Admin gets the accounts, a User their Nodes. */
+async function enter(token, { me, nodes, lists }) {
+  state.me = me.user;
+  state.mine = me.decided_by;
   if (state.me.role === 'admin') {
+    $('login').hidden = true;
+    boot.done();
     $('admin').hidden = false;
     // Words left unsent in this tab wait in their boxes.
     adminAssistant.restoreDraft();
     startAdmin();
-    return null;
+    return;
   }
   // A User's pushes reach the app too; the Admin has none.
   tellApp({ t: 'signin', token });
-  const nodes = await api('GET', '/api/v1/nodes');
-  if (nodes.status === 200) { state.nodes = nodes.body.nodes; state.hubBuild = nodes.body.hub_build; }
+  state.nodes = nodes.nodes;
+  state.hubBuild = nodes.hub_build;
+  // Most often they are here by now, and the page shows with them; else it says that it is reading them.
+  const known = await Promise.race([lists, new Promise((resolve) => setTimeout(resolve, LISTS_WAIT, null))]);
+  if (known) takeLists(known);
   $('account-open').textContent = state.me.username;
   $('account-open').title = state.me.username;
+  $('login').hidden = true;
+  boot.done();
   $('app').hidden = false;
   workspaceTabs?.setUser(state.me.id);
+  forgetOldReadings();
   assistant.restoreDraft();
   restoreNewPrompt();
-  start();
+  start(known ? null : lists);
   // Read once: it decides whether newer agent releases are offered on the Leaders view.
-  if (state.me.role === 'user') void loadSettings();
-  return null;
+  void loadSettings();
 }
 
 /**
@@ -831,33 +938,47 @@ async function signOut(reason) {
   forgetToken();
   tellApp({ t: 'signout' });
   try {
-    for (const key of Object.keys(sessionStorage)) {
-      if (key.startsWith(`${DRAFT_KEY}:`) || key.startsWith(READING_KEY)) sessionStorage.removeItem(key);
+    for (const key of Object.keys(tabStorage())) {
+      if (key.startsWith(`${DRAFT_KEY}:`) || key.startsWith(READING_KEY)) tabStorage().removeItem(key);
     }
   } catch {
     // Nothing kept, or nothing reachable.
   }
-  const socket = state.socket;
-  state.socket = null;
-  socket?.close();
+  state.link?.stop();
   if (reason) sessionStorage.setItem('boss.hub.reason', reason);
-  else if (token) await fetch('/api/v1/signout', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
+  else if (token) {
+    // The page forgets the sign-in whether or not HQ hears of it.
+    await hq.send('/api/v1/signout', {
+      method: 'POST', signal: AbortSignal.timeout?.(5_000), headers: { Authorization: `Bearer ${token}` },
+    }).catch(() => {});
+  }
   location.reload();
 }
 
 /* ── start-up and refresh ───────────────────────────────────────────────── */
 
-function start() {
+/** `lists` are HQ's own, when they had not come by the time the page showed. */
+function start(lists) {
+  state.startedAt = Date.now();
+  // Whatever got no answer while the page was opening is all read now.
+  state.missed = null;
   startSound();
   state.layers?.start();
   restoreOverviewScope();
   history.replaceState(overviewState(), '');
-  void api('GET', '/api/v1/health').then(({ body }) => {
+  void hq.health().then(({ body }) => {
     if (body?.version) $('hub-version').textContent = `v${body.version}`;
     noteHealth(body);
   });
   renderNodes();
   void refreshAll();
+  const asked = state.listsRequest;
+  // Unless the Leaders, or the stream, were quicker.
+  void lists?.then((answers) => {
+    if (asked !== state.listsRequest || state.listsRead > 0) return;
+    takeLists(answers);
+    renderAll();
+  });
   void loadChannels();
   // What Activity leaves out, before the first frames are drawn.
   void notifications.load({ quiet: true });
@@ -871,21 +992,56 @@ function start() {
   if (state.nodes.length === 0 && !location.hash) openPanel('manage');
 }
 
-/** Asks every online Node afresh. Used on sign-in and whenever the stream says it lost track. */
+/** HQ's own picture of what waits on the Boss and of the Interns. */
+function takeLists([approvals, sessions]) {
+  if (approvals.status === 200) setApprovals(approvals.body.approvals);
+  if (sessions.status === 200) takeSessions(sessions.body.sessions);
+}
+
+function takeSessions(sessions) {
+  state.sessions = sessions;
+  state.listsRead++;
+}
+
+/**
+ * Whether a list without Interns is one that has none. Just after HQ started its own picture is
+ * empty, until the Leaders have been asked.
+ */
+function internsKnown() {
+  return state.sessions.length > 0 || state.inventoried && state.listsRead > 0;
+}
+
+/** Asks every online Node afresh. Used on sign-in and whenever the stream says it lost track. False when HQ gave no answer. */
 async function refreshAll() {
   const request = ++state.listsRequest;
-  const [inventory, nodes] = await Promise.all([api('GET', '/api/v1/inventory?include=exited'), api('GET', '/api/v1/nodes')]);
-  if (request !== state.listsRequest) return;
-  if (nodes.status === 200) { state.nodes = nodes.body.nodes; state.hubBuild = nodes.body.hub_build; syncShells(true); }
-  if (inventory.status === 200) {
-    setApprovals(inventory.body.nodes.flatMap((entry) => entry.approvals));
-    state.sessions = inventory.body.nodes.flatMap((entry) => entry.sessions);
-  }
-  renderAll();
-  state.announcing = true;
+  const inventory = api('GET', '/api/v1/inventory?include=exited');
+  const nodes = await api('GET', '/api/v1/nodes');
+  if (request === state.listsRequest) takeNodes(nodes, true);
+  // Each of these asks the Leaders itself: one that is slow to answer the inventory holds up only that.
   void loadHistory();
   void loadOverview(true);
   void todos.load();
+  const answer = await inventory;
+  const heard = nodes.status !== 0 && answer.status !== 0;
+  if (answer.status !== 0) state.inventoried = true;
+  if (request !== state.listsRequest) {
+    renderSessions();
+    return heard;
+  }
+  if (answer.status === 200) {
+    setApprovals(answer.body.nodes.flatMap((entry) => entry.approvals));
+    takeSessions(answer.body.nodes.flatMap((entry) => entry.sessions));
+  }
+  renderAll();
+  state.announcing = true;
+  return heard;
+}
+
+function takeNodes(nodes, force = false) {
+  if (nodes.status !== 200) return;
+  state.nodes = nodes.body.nodes;
+  state.hubBuild = nodes.body.hub_build;
+  syncShells(force);
 }
 
 /** The Hub's own view, which the stream has just changed. No Node is asked. */
@@ -894,19 +1050,25 @@ function scheduleRefresh() {
   if (state.refreshTimer) return;
   state.refreshTimer = setTimeout(async () => {
     state.refreshTimer = null;
-    const request = state.listsRequest;
-    const [approvals, sessions, nodes] = await Promise.all([
-      api('GET', '/api/v1/approvals'),
-      api('GET', '/api/v1/sessions?include=exited'),
-      api('GET', '/api/v1/nodes'),
-    ]);
-    if (request !== state.listsRequest) return;
-    if (approvals.status === 200) setApprovals(approvals.body.approvals);
-    if (sessions.status === 200) state.sessions = sessions.body.sessions;
-    if (nodes.status === 200) { state.nodes = nodes.body.nodes; state.hubBuild = nodes.body.hub_build; syncShells(); }
-    renderAll();
-    state.announcing = true;
+    await refreshLists();
   }, 150);
+}
+
+/** False when HQ gave no answer. */
+async function refreshLists() {
+  const request = state.listsRequest;
+  const [approvals, sessions, nodes] = await Promise.all([
+    api('GET', '/api/v1/approvals'),
+    api('GET', '/api/v1/sessions?include=exited'),
+    api('GET', '/api/v1/nodes'),
+  ]);
+  const heard = [approvals, sessions, nodes].every((answer) => answer.status !== 0);
+  if (request !== state.listsRequest) return heard;
+  takeLists([approvals, sessions]);
+  takeNodes(nodes);
+  renderAll();
+  state.announcing = true;
+  return heard;
 }
 
 function renderAll() {
@@ -965,55 +1127,184 @@ function visibleActivity(item) {
 /* ── the stream ─────────────────────────────────────────────────────────── */
 
 function connect() {
-  const socket = new WebSocket(streamUrl(location, state.resume));
-  state.socket = socket;
-  socket.addEventListener('open', () => socket.send(JSON.stringify({ t: 'auth', token: state.token })));
-  socket.addEventListener('message', (message) => {
-    if (state.socket !== socket) return;
-    let frame;
-    try {
-      frame = JSON.parse(message.data);
-    } catch {
-      return;
-    }
-    onFrame(frame);
+  state.link = createLink({
+    open: () => new WebSocket(streamUrl(location, state.resume)),
+    auth: () => ({ t: 'auth', token: state.token }),
+    frame: onFrame,
+    changed: (unbroken) => {
+      if (unbroken) {
+        // It only seemed lost. What was to be read again already still is.
+        if (state.missed) scheduleCatchUp();
+        else state.behind = null;
+      }
+      // The browser's connection for everything else went the same way, most likely.
+      if (!state.link.state.live && state.resume) hq.doubt();
+      renderLink();
+    },
+    ended: () => void signOut('web.login.signedOut'),
+    hidden: () => document.hidden,
   });
-  socket.addEventListener('close', (event) => {
-    if (state.socket !== socket) return;
-    // 4401: the sign-in has ended. 4403: it is the Admin's, which has no stream.
-    if (event.code === 4401 || event.code === 4403) return void signOut('web.login.signedOut');
-    setLink('warn', 'web.topbar.reconnecting');
-    setTimeout(connect, backoff(state.attempt++));
-  });
+  state.link.start();
+}
+
+/** The Boss is back, or the phone's network is. Either way the connections may have died, with neither end told. */
+function returned() {
+  hq.doubt();
+  state.link?.check();
+}
+
+/**
+ * Says that the link is lost, and how old what the page shows is, until the page has caught up:
+ * on a phone in a line under the bar, which folds there, and elsewhere on the bar itself.
+ */
+function renderLink() {
+  const { live, lostAt, heardAt } = state.link.state;
+  clearTimeout(state.linkTimer);
+  if (!live) {
+    // Lost again before it caught up, the page is as old as it was.
+    state.behind ??= { at: heardAt, shown: false };
+    const wait = lostAt + (state.resume ? LOSS_SEEN : FIRST_LOSS_SEEN) - Date.now();
+    if (wait > 0) state.linkTimer = setTimeout(renderLink, wait);
+    else state.behind.shown = true;
+  }
+  const shown = state.behind?.shown === true;
+  const text = shown ? t('web.topbar.lost', { time: momentOf(state.behind.at) }) : '';
+  const line = $('link-line');
+  line.textContent = text;
+  if (line.hidden === shown) {
+    // It takes room on a phone: what is being read in a conversation stays still all the same (ADR-0041).
+    const turn = () => { line.hidden = !shown; };
+    [taskThread, state.sideChats, assistant].reduce((change, thread) => () => thread.keep(change), turn)();
+  }
+  const pill = $('link-status');
+  // Before the first connection it goes on saying that it connects.
+  if (shown) pill.className = 'pill warn';
+  else if (live) pill.className = 'pill ok';
+  else return;
+  pill.textContent = shown ? text : t('web.topbar.live');
+}
+
+/** The hour, and the day too unless that is today. */
+function momentOf(at) {
+  const today = new Date(at).toDateString() === new Date().toDateString();
+  return new Date(at).toLocaleString(document.documentElement.lang, today ? { timeStyle: 'short' } : { dateStyle: 'short', timeStyle: 'short' });
+}
+
+/**
+ * Reads again, in place, what may have changed without the page being told: the link was lost, or
+ * HQ says that it lost track (`resync`), when only the Leaders have the whole picture. The Boss
+ * stays where they are reading (ADR-0041, ADR-0051).
+ */
+async function catchUp() {
+  const mine = ++state.catchUps;
+  const resync = state.missed?.resync === true;
+  clearTimeout(state.againTimer);
+  state.againTimer = null;
+  const read = Promise.allSettled([resync ? refreshAll() : refreshLists(), reread()]);
+  if (!resync) {
+    scheduleHistory(0);
+    scheduleOverview(true);
+    todos.schedule();
+  }
+  if (assistant.state.loaded) assistant.schedule();
+  void notifications.load({ quiet: true });
+  readUnread();
+  syncShells(true);
+  const caughtUp = () => {
+    if (state.link.state.live) state.behind = null;
+    else if (state.behind) state.behind.at = Date.now();
+    renderLink();
+  };
+  const { heard: before } = state;
+  const patience = setTimeout(() => {
+    if (mine !== state.catchUps) return;
+    // A Leader that is slow to answer does not keep the line up for longer. An HQ that has answered nothing does.
+    if (state.heard > before) caughtUp();
+    else sayBehind();
+  }, CATCH_UP_LIMIT);
+  const heard = (await read).every(({ value }) => value !== false);
+  clearTimeout(patience);
+  // Without an answer from HQ this has been put on for again (`readAgain`).
+  if (mine !== state.catchUps || !heard) return;
+  state.missed = null;
+  state.misses = 0;
+  caughtUp();
+}
+
+/** The connection is a new one. A `resync` comes right after the `hello`: one catching up is for both. */
+function scheduleCatchUp(resync = false) {
+  state.catchUps++;
+  state.missed = { resync: resync || state.missed?.resync === true };
+  clearTimeout(state.catchUpTimer);
+  state.catchUpTimer = setTimeout(() => void catchUp(), 20);
+}
+
+/** The link is up, and still what the page shows is old. */
+function sayBehind() {
+  state.behind = { at: state.behind?.at ?? state.link.state.heardAt, shown: true };
+  renderLink();
+}
+
+/**
+ * HQ gave no answer to a read, or gives none to one that waits. With the link up what the page
+ * shows would stay old: it is read again soon, and the page says so once that has failed too.
+ * With the link down its return sees to that.
+ */
+function readAgain() {
+  state.missed ??= { resync: false };
+  if (state.againTimer || !state.link?.state.live) return;
+  if (state.misses > 0) sayBehind();
+  state.againTimer = setTimeout(() => void catchUp(), backoff(state.misses++, document.hidden ? undefined : CATCH_UP_LIMIT));
+}
+
+/**
+ * The open conversation and its side chats, as their Leader has them now. A reply half written
+ * when the link went has a hole in it: what was written of it by now goes when the answer comes.
+ * False when HQ gave none.
+ */
+async function reread() {
+  clearTimeout(state.rereadTimer);
+  if (state.task) state.task.torn = state.task.draft.length;
+  return (await Promise.all([loadTask(), state.sideChats?.reread()])).every((heard) => heard !== false);
+}
+
+/** A Leader came back, or sent what it had kept while it was away: the frames say that something changed, not all of it. */
+function scheduleReread() {
+  clearTimeout(state.rereadTimer);
+  state.rereadTimer = setTimeout(() => void reread(), 200);
 }
 
 function onFrame(frame) {
   if (!frame.historical) state.sound?.handleFrame(frame);
   switch (frame.t) {
-    case 'hello': {
+    case 'hello':
       state.skew = frame.now - Date.now();
-      const reconnect = state.resume !== null;
-      if (!state.resume) state.resume = { epoch: frame.hub_epoch, seq: frame.seq };
-      state.attempt = 0;
-      setLink('ok', 'web.topbar.live');
-      // Replayed frames will follow and refresh what they touch; the Nodes may have
-      // come and gone while the page was not listening, though.
-      if (reconnect) {
+      state.misses = 0;
+      if (state.resume) {
         // HQ may have restarted on another page.
         void pageFreshness.check();
-        scheduleRefresh();
-        todos.schedule();
-        if (assistant.state.loaded) assistant.schedule();
-        void notifications.load({ quiet: true });
+        // Replayed frames follow and refresh what they touch; not everything has a frame, though.
+        scheduleCatchUp();
+        // A Terminal's own connection went with the others.
+        state.shellViews?.suspend();
+        state.shellViews?.resume();
+      } else {
+        state.resume = { epoch: frame.hub_epoch, seq: frame.seq };
+        state.backlog = frame.seq;
+        // What the page read as it opened got no answer, or is from well before this.
+        if (state.missed || Date.now() - state.startedAt > LOSS_SEEN) scheduleCatchUp();
+        else state.behind = null;
+        renderLink();
+        scheduleFeed();
       }
       return;
-    }
     case 'resync':
       // Recent saved frames follow this reset; the current lists still come from
       // the Nodes, which may have changed while the page was away.
       state.resume = { epoch: frame.hub_epoch, seq: frame.seq };
+      state.backlog = frame.seq;
       addToFeed(frame);
-      void refreshAll();
+      scheduleCatchUp(true);
       return;
     case 'node.status':
       state.resume = { epoch: frame.hub_epoch, seq: frame.seq };
@@ -1023,6 +1314,7 @@ function onFrame(frame) {
       // Which Nodes can list their finished tasks has changed.
       scheduleHistory();
       state.shellViews?.nodeStatus(frame.node, frame.online);
+      if (frame.online && frame.node === state.task?.node) scheduleReread();
       return;
     case 'todo.changed':
       todos.schedule();
@@ -1053,7 +1345,13 @@ function onFrame(frame) {
       const { event } = frame;
       if (event.type === 'session.created') rememberSessionProjects([{ ...event, node: frame.node }]);
       addToFeed(frame);
-      if (frame.historical) { scheduleRefresh(); return; }
+      // What a Leader kept while it was away. The feed has it; the conversation is read again rather than told piece by piece.
+      if (frame.historical) {
+        scheduleRefresh();
+        if (frame.node === state.task?.node && frame.seq > state.backlog && changesHistory(event)) scheduleReread();
+        return;
+      }
+      if (state.task && event.session_id === state.task.session_id && frame.node === state.task.node) state.task.heard = (state.task.heard ?? 0) + 1;
       reduceActivity(state.activity, frame.node, event, typeof event.ts === 'number' ? event.ts : Date.now());
       noteActivity(state.sessions, frame.node, event);
       if (event.type === 'session.archived' || event.type === 'session.unarchived') {
@@ -1109,16 +1407,6 @@ function renderSound() {
 /** Saved preferences can be activated by an ordinary click or keystroke too. */
 function restoreSound(event) {
   if (event.isTrusted && !event.target.closest?.('#sound-toggle, #sound-resume')) state.sound?.restore();
-}
-
-/** `key` is a catalog key. While the stream is down, Waiting on you says it may be behind. */
-function setLink(tone, key) {
-  state.link = { tone, key };
-  const pill = $('link-status');
-  pill.className = `pill ${tone}`;
-  pill.textContent = t(key);
-  // The cards stay answerable: a decision goes over HTTP and can land while the stream is down.
-  $('waiting-link').hidden = tone !== 'warn';
 }
 
 /* ── Nodes ──────────────────────────────────────────────────────────────── */
@@ -1523,6 +1811,7 @@ function renderApprovals() {
     if (home.children[index] !== card.root) home.insertBefore(card.root, home.children[index] ?? null);
     at.set(home, index + 1);
   }
+  sayEmpty('waiting-empty', 'web.waiting.empty', internsKnown());
   $('waiting-empty').hidden = open > 0;
   const docked = dock ? [...dock.children].filter((node) => !node.classList.contains('done')).length : 0;
   $('task-requests-panel').hidden = !dock || dock.children.length === 0;
@@ -2199,6 +2488,7 @@ function renderSessions() {
     .filter(visibleSession)
     .filter((session) => showsSession(session, state.states, state.repository))
     .sort(compareSessions(state.states));
+  sayEmpty('sessions-empty', 'web.sessions.empty', internsKnown());
   $('sessions-empty').hidden = rows.length > 0 || state.states !== 'unarchived';
   $('sessions-none').hidden = rows.length > 0 || state.states === 'unarchived';
   // A phone has the same Interns as rows of its own (phone.js).
@@ -2424,7 +2714,7 @@ state.taskSkills = createSkillPicker($('task-text'), {
 /** Each file goes to the task's Leader as it is chosen; the message then names it (ADR-0035). */
 async function uploadAttachment(file, node) {
   try {
-    const response = await underway(() => fetch(`/api/v1/nodes/${enc(node)}/attachments?name=${enc(file.name || 'file')}`, {
+    const response = await underway(() => hq.send(`/api/v1/nodes/${enc(node)}/attachments?name=${enc(file.name || 'file')}`, {
       method: 'POST', cache: 'no-store', body: file,
       headers: { Authorization: `Bearer ${state.token}`, 'Content-Type': 'application/octet-stream' },
     }));
@@ -2443,7 +2733,7 @@ state.attachments = createAttachmentTray({ list: $('task-attachments'), t, icon,
 state.newAttachments = createAttachmentTray({ list: $('new-attachments'), t, icon, upload: uploadAttachment, changed: () => updateNewTaskStart() });
 state.thumbnails = createThumbnails({
   load: async (node, path) => {
-    const response = await fetch(`/api/v1/nodes/${enc(node)}/files/content?path=${enc(path)}`, { cache: 'no-store', headers: { Authorization: `Bearer ${state.token}` } });
+    const response = await hq.send(`/api/v1/nodes/${enc(node)}/files/content?path=${enc(path)}`, { cache: 'no-store', headers: { Authorization: `Bearer ${state.token}` } });
     return response.ok ? response.blob() : null;
   },
 });
@@ -2883,11 +3173,11 @@ function newDraftKey() {
 function newPromptChanged() {
   const text = $('new-prompt').value;
   const skill = text ? state.newSkills?.snapshot() ?? state.newSkillDraft : null;
-  keepDraft(sessionStorage, newDraftKey(), skill ? JSON.stringify({ bossSkillDraft: 1, text, skill }) : text);
+  keepDraft(tabStorage(), newDraftKey(), skill ? JSON.stringify({ bossSkillDraft: 1, text, skill }) : text);
 }
 
 function restoreNewPrompt() {
-  let text = readDraft(sessionStorage, newDraftKey());
+  let text = readDraft(tabStorage(), newDraftKey());
   try {
     const draft = JSON.parse(text);
     if (draft?.bossSkillDraft === 1 && typeof draft.text === 'string') {
@@ -3065,7 +3355,8 @@ async function loadHistory() {
   const archive = state.historyArchive = historyArchiveFor(state.states);
   const names = state.nodes.filter((node) => node.online && visible({ node: node.name })).map((node) => node.name);
   const answers = await Promise.all(names.map(async (node) => ({ node, ...(await api('GET', `/api/v1/nodes/${enc(node)}/history?limit=100&archive=${enc(archive)}`)) })));
-  if (request !== state.historyRequest) return;
+  // HQ out of reach takes nothing from the list, and the link's own line says so; it is read again with the link.
+  if (request !== state.historyRequest || answers.some((answer) => answer.status === 0)) return;
   const failed = answers.filter((answer) => answer.status !== 200);
   state.history = answers
     .filter((answer) => answer.status === 200)
@@ -3175,7 +3466,9 @@ function readingKey(node, sessionId) {
 function readTaskReading(key) {
   if (taskReadings.has(key)) return taskReadings.get(key);
   try {
-    const at = JSON.parse(sessionStorage.getItem(key));
+    const at = JSON.parse(tabStorage().getItem(key));
+    // The app keeps them after the page is gone: a day later the Boss comes for what is new.
+    if (at?.on < Date.now() - READING_KEPT) return null;
     if (Number.isFinite(at?.y) && Number.isFinite(at.offset) && (at.key === undefined || typeof at.key === 'string')) {
       return { key: at.key, y: at.y, offset: at.offset };
     }
@@ -3187,8 +3480,8 @@ function writeTaskReading(key, at) {
   if (at) taskReadings.set(key, at);
   else taskReadings.delete(key);
   try {
-    if (at) sessionStorage.setItem(key, JSON.stringify(at));
-    else sessionStorage.removeItem(key);
+    if (at) tabStorage().setItem(key, JSON.stringify({ ...at, on: Date.now() }));
+    else tabStorage().removeItem(key);
   } catch { /* In-memory positions still work when storage is refused. */ }
 }
 
@@ -3198,6 +3491,16 @@ function rememberTaskReading() {
   if (state.me && task?.historyLoaded && !task.resumeAt && !$('task').hidden) {
     writeTaskReading(readingKey(task.node, task.session_id), taskThread.bookmark());
   }
+}
+
+/** Those too old to be used, of conversations not opened since. */
+function forgetOldReadings() {
+  try {
+    const storage = tabStorage();
+    for (const key of Object.keys(storage)) {
+      if (key.startsWith(READING_KEY) && JSON.parse(storage.getItem(key))?.on < Date.now() - READING_KEPT) storage.removeItem(key);
+    }
+  } catch { /* Nothing kept, or nothing reachable. */ }
 }
 
 function forgetTaskReading(node, sessionId) {
@@ -3221,7 +3524,8 @@ function openTask(node, sessionId) {
   state.taskSkills?.reset();
   state.sideChats?.close(false);
   state.task = { node, session_id: sessionId, session: null, entries: [], truncated: false, draft: '', error: null, pending: null };
-  state.task.resumeAt = readTaskReading(readingKey(node, sessionId));
+  state.task.resumeAt = state.toNewest === keyOf(state.task) ? null : readTaskReading(readingKey(node, sessionId));
+  state.toNewest = null;
   state.readingTask = state.task;
   taskThread.follow();
   // A Leader keeps its fold: an Intern at work or waiting is listed under it either way.
@@ -3230,7 +3534,7 @@ function openTask(node, sessionId) {
   renderNodes();
   // Words left unsent in this task, in this tab, are waiting where they were left.
   let unsent = '';
-  try { unsent = sessionStorage.getItem(draftKey(state.task)) ?? ''; } catch { /* storage refused: start empty */ }
+  try { unsent = tabStorage().getItem(draftKey(state.task)) ?? ''; } catch { /* storage refused: start empty */ }
   try {
     const draft = JSON.parse(unsent);
     if (draft?.bossSkillDraft === 1 && typeof draft.text === 'string' && draft.skill) { unsent = draft.text; state.task.skillDraft = draft.skill; }
@@ -3719,19 +4023,44 @@ state.sideChats = createSideChats({
 });
 phoneWide.addEventListener('change', () => { if (state.sideChats.isOpen()) setSideModal(true); });
 
+/** False when HQ gave no answer. */
 async function loadTask() {
   const task = state.task;
   if (!task) return;
   const request = task.historyRequest = (task.historyRequest ?? 0) + 1;
   const revision = task.archiveRevision ?? 0;
+  const [heard, read] = [task.heard, state.listsRead];
   const asked = Date.now();
   const { status, body } = await api('GET', `/api/v1/nodes/${enc(task.node)}/sessions/${enc(task.session_id)}/history`);
-  if (state.task !== task || request !== task.historyRequest || revision !== (task.archiveRevision ?? 0)) return;
+  const last = request === task.historyRequest;
+  if (state.task !== task || request < (task.historyShown ?? 0) || !last && status !== 200 || revision !== (task.archiveRevision ?? 0)) return;
   if (status === 200) {
-    task.session = { ...body.session, node: task.node };
+    task.historyShown = request;
     task.entries = body.entries;
-    task.historyLoaded = true;
     task.truncated = body.truncated;
+    task.error = null;
+    // What a lost link left of a reply is in the history by now, or comes whole when it ends.
+    if (task.torn) task.draft = task.draft.slice(task.torn);
+    task.torn = 0;
+    // The history has it now, in the Node's own record.
+    if (task.pending && body.entries.some((entry) => entry.kind === 'prompt' && entry.at >= task.pending.at - 60_000 && entry.text === task.pending.text)) {
+      task.pending = null;
+    }
+    // While work goes on, the next question is out before a slow answer is here. Its lines show all the same, or none ever would; what it says of the Intern may be old by now.
+    if (!last && task.historyLoaded) return renderTask();
+    task.historyLoaded = true;
+    task.session = { ...body.session, node: task.node };
+    // The Leader's own word on this Intern: the list has it too, unless it has heard or read something since.
+    const row = state.sessions.find((session) => session.node === task.node && session.session_id === task.session_id);
+    const newer = !!row && heard === task.heard && read === state.listsRead;
+    if (newer) {
+      const before = row.state;
+      Object.assign(row, mergeSessionSnapshot(row, task.session));
+      if (row.state !== before) {
+        renderNodes();
+        renderSessions();
+      }
+    }
     task.promptOptions = body.prompt_options === true;
     task.promptSettings = body.prompt_settings === true;
     task.settingsSupported = body.session_settings === true;
@@ -3745,19 +4074,16 @@ async function loadTask() {
     if (!task.pullRequestsSupported) task.pullRequests = null;
     // An older Node sends counts alone; its Properties say it needs updating (ADR-0031).
     task.backgroundDetails = body.background_details === true;
-    task.error = null;
     // A Node that keeps no activity says nothing, and what the stream showed stands.
     if ('activity' in body) seedActivity(state.activity, task.node, task.session_id, body.activity, asked);
-    // The history has it now, in the Node's own record.
-    if (task.pending && body.entries.some((entry) => entry.kind === 'prompt' && entry.at >= task.pending.at - 60_000 && entry.text === task.pending.text)) {
-      task.pending = null;
-    }
-  } else {
+  } else if (status !== 0 || !task.historyLoaded) {
+    // A lost link takes nothing from a conversation already here, and the page says that it is lost.
     task.error = status === 404 ? t('web.task.notFound', { node: task.node }) : errorText(status, body);
   }
   renderTask();
-  if (status === 200) void markTaskRead();
+  if (status === 200 && last) void markTaskRead();
   if (status === 200 && task.pullRequestsSupported) void loadPullRequests(task);
+  return status !== 0;
 }
 
 /**
@@ -3842,7 +4168,10 @@ function onTaskEvent(node, event) {
     }
     return;
   }
-  if (event.type === 'turn.output' || event.type === 'turn.completed' || event.type === 'session.exited') task.draft = '';
+  if (event.type === 'turn.output' || event.type === 'turn.completed' || event.type === 'session.exited') {
+    task.draft = '';
+    task.torn = 0;
+  }
   if (!changesHistory(event)) return;
   clearTimeout(state.taskTimer);
   state.taskTimer = setTimeout(() => void loadTask(), 200);
@@ -3997,10 +4326,10 @@ function composerChanged() {
   const text = $('task-text');
   if (state.task) {
     try {
-      if (text.value === '') sessionStorage.removeItem(draftKey(state.task));
+      if (text.value === '') tabStorage().removeItem(draftKey(state.task));
       else {
         const skill = state.taskSkills?.snapshot() ?? state.task.skillDraft;
-        sessionStorage.setItem(draftKey(state.task), skill ? JSON.stringify({ bossSkillDraft: 1, text: text.value, skill }) : text.value);
+        tabStorage().setItem(draftKey(state.task), skill ? JSON.stringify({ bossSkillDraft: 1, text: text.value, skill }) : text.value);
       }
     } catch {
       // A full or refused store keeps the words on screen only.
@@ -4168,7 +4497,9 @@ function renderTask() {
     }
     drawRows(list, rows);
     renderActivity();
-    $('task-empty').hidden = lines.length > 0 || task.draft !== '' || !!list.querySelector('li.doing') || task.session === null;
+    sayEmpty('task-empty', 'web.task.empty', task.historyLoaded === true);
+    // A conversation that cannot be read says why, above its box.
+    $('task-empty').hidden = lines.length > 0 || task.draft !== '' || !!list.querySelector('li.doing') || (!task.historyLoaded && task.error !== null);
     if (focusedLine !== undefined && !list.contains(document.activeElement)) list.querySelector(`li[data-line="${CSS.escape(focusedLine)}"] button`)?.focus({ preventScroll: true });
   }, at);
 }
@@ -4348,14 +4679,14 @@ function keepUnsent(task, text, skillDraft, taken, error) {
   let written = '';
   let skill = null;
   try {
-    written = sessionStorage.getItem(key) ?? '';
+    written = tabStorage().getItem(key) ?? '';
     const draft = JSON.parse(written);
     if (draft?.bossSkillDraft === 1 && typeof draft.text === 'string') ({ text: written, skill } = draft);
   } catch { /* Plain words, or nothing kept. */ }
   const words = putBack(text, written);
   skill = written.trim() ? skill : skillDraft;
   try {
-    sessionStorage.setItem(key, skill ? JSON.stringify({ bossSkillDraft: 1, text: words, skill }) : words);
+    tabStorage().setItem(key, skill ? JSON.stringify({ bossSkillDraft: 1, text: words, skill }) : words);
   } catch {
     // A refused store loses the words, as it would have lost the draft.
   }
@@ -4446,6 +4777,7 @@ function renderFeed() {
       !item.body ? null : item.spoken ? agentBody(text, 'body', long ? item.body : undefined, item.writing ? undefined : { node: item.node, cwd }) : el('p', { class: 'body', title: long ? item.body : undefined }, text),
     ) };
   }));
+  sayEmpty('feed-empty', 'web.feed.empty', state.resume !== null);
   $('feed-empty').hidden = list.children.length > 0;
   // Words on the way are no news: only a line that stays lights the panel's button.
   notePanelFeed(items);
@@ -4476,34 +4808,46 @@ function openPanel(name) {
     // The Secretary opens at its newest end, however often it is opened (ADR-0041).
     assistant.follow();
     assistant.render();
-    void assistant.load();
-    void todos.load();
-  } else if (name === 'todos') {
-    todos.render();
-    void todos.load();
-  } else if (name === 'projects') {
-    renderProjects();
-    void loadOverview();
-  } else if (name === 'channels') {
-    renderChannels();
-    void loadChannels();
-  } else if (name === 'notifications') {
+  } else if (name === 'todos') todos.render();
+  else if (name === 'projects') renderProjects();
+  else if (name === 'channels') renderChannels();
+  else if (name === 'notifications') {
     notifications.state.focus = null;
     notifications.render();
-    void notifications.load();
-  } else if (name === 'system') {
-    renderSystem();
-  } else if (name === 'settings') {
-    renderSendKeys();
-    void loadSettings();
-    void secretarySettings.load();
-  } else if (name === 'help') {
-    renderHelp();
-    // What each app says of itself comes with the channels, and so does which are connected.
-    void loadChannels();
-  } else if (name === 'account') renderAccount();
+  } else if (name === 'system') renderSystem();
+  else if (name === 'settings') renderSendKeys();
+  else if (name === 'help') renderHelp();
+  else if (name === 'account') renderAccount();
+  void readPage(name);
   // The view's title is the bar's; its own heading is where focus lands, read out but not shown.
   ($(name === 'activity' ? 'feed-title' : `${name}-title`) ?? $(name)).focus({ preventScroll: true });
+}
+
+/** What a page reads for itself: as it opens, and again with the link when HQ could not be asked for it then. */
+const PAGE_READS = {
+  assistant: () => [assistant.load(), todos.load()],
+  todos: () => [todos.load()],
+  projects: () => [loadOverview()],
+  channels: () => [loadChannels()],
+  notifications: () => [notifications.load()],
+  settings: () => [loadSettings(), secretarySettings.load()],
+  // What each app says of itself comes with the channels, and so does which are connected.
+  help: () => [loadChannels()],
+};
+
+async function readPage(name) {
+  const unheard = state.unheard;
+  await Promise.all(PAGE_READS[name]?.() ?? []);
+  state.unreadPage = unheard === state.unheard ? null : name;
+}
+
+/** The pages that read for themselves, and could not while HQ was out of reach. */
+function readUnread() {
+  if (state.unreadPage && !$(state.unreadPage).hidden) void readPage(state.unreadPage);
+  if (!$('agents').hidden) void agentsView.load();
+  if (!$('server').hidden && serverReader.state.error) void serverReader.refresh();
+  if (statusReader.state.error) void statusReader.refresh();
+  state.fileViewer?.again();
 }
 
 /* ── Settings HQ keeps for the User (ADR-0042) ─────────────────────────── */
@@ -5034,7 +5378,7 @@ async function loadAgentStates(node) {
   const none = !!known?.state && !known.state.agents.some(agentUsable);
   if (!nodeOnline(node) || known && Date.now() - known.at < (none ? 5_000 : 60_000)) return;
   agentStates.set(node, { state: known?.state ?? null, at: Date.now() });
-  const { status, body } = await api('GET', `/api/v1/nodes/${enc(node)}/agents`);
+  const { status, body } = await api('GET', `/api/v1/nodes/${enc(node)}/agents`, undefined, undefined, { slow: true });
   // A read that failed leaves what is known.
   const next = status === 200 ? body.state : known?.state ?? null;
   agentStates.set(node, { state: next, at: Date.now() });
@@ -5076,9 +5420,11 @@ async function loadOverview(force = false) {
   const { status, body } = await api('GET', '/api/v1/projects');
   if (request !== state.overviewRequest || !state.me) return;
   state.overviewLoading = false;
-  state.overviewError = status === 200 ? null : { status, body };
+  // HQ out of reach takes nothing from what is shown.
+  const failed = status !== 200 && (status !== 0 || !state.overview);
+  state.overviewError = failed ? { status, body } : null;
   if (status === 200) state.overview = body;
-  setResult($('projects-result'), status === 200 ? 'info' : 'error', status === 200 ? '' : errorText(status, body));
+  setResult($('projects-result'), failed ? 'error' : 'info', failed ? errorText(status, body) : '');
   renderProjects();
   renderNodes();
   renderApprovals();
@@ -6220,41 +6566,58 @@ function showPassword(username, password, key) {
 
 async function json(path) {
   try {
-    const response = await fetch(path, { cache: 'no-cache' });
+    const response = await fetch(path);
     return response.ok ? await response.json() : null;
   } catch {
     return null;
   }
 }
 
-/**
- * The page's language: the one picked here before, else the browser's best match
- * among the Hub's catalogs, else the Hub's own `language`. English fills any gap a
- * translation leaves, and if even that cannot be fetched the page shows its keys.
- */
-async function loadLanguage() {
-  const index = (await json('/locales/index.json')) ?? { languages: ['en'], default: 'en' };
-  const picked = localStorage.getItem(LANGUAGE_KEY);
-  const language = picked && index.languages.includes(picked) ? picked : negotiate([...navigator.languages, index.default], index.languages);
-  for (const select of [$('language'), $('login-language'), $('admin-language')]) {
-    for (const tag of index.languages) select.append(el('option', { value: tag }, nativeName(tag, index.languages)));
-    select.hidden = index.languages.length < 2;
-    select.addEventListener('change', () => void switchLanguage(select.value));
-  }
-  // With one language there is nothing to pick: its row goes too, on the sign-in page and in Settings.
-  for (const id of ['login-language', 'language', 'admin-language']) $(id).parentElement.hidden = index.languages.length < 2;
-  await setLanguage(language);
+/** Beside this file, so of the same version, which the browser keeps (ADR-0054). */
+const PAGE_URL = import.meta.url;
+const catalogOf = (language) => json(new URL(`./locales/${language}.json`, PAGE_URL).href);
+
+/** Which languages HQ has and its own, as it wrote them into the page; one that has not restarted since the page changed is asked. */
+async function languagesOffered() {
+  const written = document.querySelector('meta[name="boss-languages"]')?.getAttribute('content');
+  return written ? JSON.parse(written) : json('/locales/index.json');
 }
 
+/**
+ * The page's language: the one picked here before, else the browser's best match
+ * among the Hub's catalogs, else the Hub's own `language`. Without its words the page
+ * is not shown: it is tried again.
+ */
+async function loadLanguage() {
+  const index = await languagesOffered();
+  if (!index) return { failure: {} };
+  const picked = localStorage.getItem(LANGUAGE_KEY);
+  const language = picked && index.languages.includes(picked) ? picked : negotiate([...navigator.languages, index.default], index.languages);
+  return await setLanguage(language) ? { language, languages: index.languages } : { failure: {} };
+}
+
+function offerLanguages({ language, languages }) {
+  for (const select of [$('language'), $('login-language'), $('admin-language')]) {
+    for (const tag of languages) select.append(el('option', { value: tag }, nativeName(tag, languages)));
+    select.value = language;
+    select.addEventListener('change', () => void switchLanguage(select.value));
+    // With one language there is nothing to pick: its row goes too, on the sign-in page and in Settings.
+    select.parentElement.hidden = languages.length < 2;
+  }
+}
+
+/** English fills any gap a translation leaves. False, with nothing changed, when the words did not come. */
 async function setLanguage(language) {
-  const [english, catalog] = await Promise.all([json('/locales/en.json'), language === 'en' ? null : json(`/locales/${language}.json`)]);
-  setTranslator(createTranslator(language, catalog ?? english ?? {}, english));
+  const [english, catalog] = await Promise.all([catalogOf('en'), language === 'en' ? null : catalogOf(language)]);
+  if (!(catalog ?? (language === 'en' && english))) return false;
+  setTranslator(createTranslator(language, catalog ?? english, english));
   document.documentElement.lang = language;
   workspaceTabs?.refresh();
   for (const node of document.querySelectorAll('[data-i18n]')) node.textContent = t(node.dataset.i18n);
   for (const node of document.querySelectorAll('[data-i18n-placeholder]')) node.placeholder = t(node.dataset.i18nPlaceholder);
   for (const node of document.querySelectorAll('[data-i18n-aria-label]')) node.setAttribute('aria-label', t(node.dataset.i18nAriaLabel));
   for (const select of [$('language'), $('login-language'), $('admin-language')]) select.value = language;
+  return true;
 }
 
 /**
@@ -6262,10 +6625,13 @@ async function setLanguage(language) {
  * stream, the Activity so far, and any answer being written.
  */
 async function switchLanguage(language) {
+  if (!await setLanguage(language)) {
+    for (const select of [$('language'), $('login-language'), $('admin-language')]) select.value = document.documentElement.lang;
+    return;
+  }
   localStorage.setItem(LANGUAGE_KEY, language);
-  await setLanguage(language);
   renderSendKeys();
-  if (state.link) setLink(state.link.tone, state.link.key);
+  if (state.link) renderLink();
   renderAppUpdate();
   if (!$('admin').hidden) {
     renderUsers();
@@ -6637,9 +7003,10 @@ const workspaceTabs = tabsModule?.createWorkspaceTabs({ root: $('workspace-tabs'
   onClose: (tab) => forgetTaskReading(tab.node, tab.id),
   markOf: (tab) => state.internMarks.get(`${tab.node}\u0000${tab.id}`) ?? null,
   changed: () => state.phone?.tabs(),
+  storage: tabStorage,
 });
 mountIcons(document, icon);
-await loadLanguage();
+offerLanguages(await boot.run(loadLanguage));
 renderSendKeys();
 wireSendBoxes(document, { sendKey: () => readSendKey(localStorage), touch: () => touchKeyboard(window) });
 for (const select of [$('send-key'), $('admin-send-key')]) {
@@ -6670,7 +7037,7 @@ $('sound-toggle').addEventListener('click', () => {
   else state.sound?.enable();
 });
 $('sound-resume').addEventListener('click', () => state.sound?.enable());
-$('hub-reload').addEventListener('click', () => location.reload());
+$('hub-reload').addEventListener('click', reloadPage);
 // The bar's button opens Settings, where the update says how far it got and what failed.
 for (const button of document.querySelectorAll('.app-update-open')) {
   button.addEventListener('click', () => {
@@ -6720,7 +7087,7 @@ $('admin-settings-open').addEventListener('click', () => showAdminSettings(true)
 $('admin-settings-back').addEventListener('click', () => showAdminSettings(false));
 $('server-refresh').addEventListener('click', () => void serverReader.refresh());
 state.fileViewer = createFileViewer({ root: $('files'), t, getToken: () => state.token, nodes: () => state.nodes,
-  show: openFiles, turn: filesPlace.turn, unauthorized: () => void signOut('web.login.signedOut'), hash: fileHash,
+  show: openFiles, turn: filesPlace.turn, send: hq.send, unauthorized: () => void signOut('web.login.signedOut'), hash: fileHash,
   push: (address) => history.pushState(fileEntryState(), '', address),
   markdown: (source, options) => markdown.document(source, options),
   changed: renderCrumbs,
@@ -7116,23 +7483,60 @@ addEventListener('pageshow', (event) => {
 
 // A page kept open (a phone's app above all, which has no reload of its own) becomes
 // HQ's current one as it opens or comes back into view, and says so while in use (ADR-0047).
-addEventListener('pageshow', (event) => { if (event.persisted) void pageFreshness.check(true); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) void pageFreshness.check(true); });
+// Its connections may have died meanwhile, with neither end told (ADR-0054).
+addEventListener('pageshow', (event) => {
+  if (!event.persisted) return;
+  returned();
+  void pageFreshness.check(true);
+});
+document.addEventListener('visibilitychange', () => {
+  // The system may take a page away while nobody sees it, without a word to the page.
+  if (document.hidden) return rememberTaskReading();
+  returned();
+  void pageFreshness.check(true);
+});
+addEventListener('online', returned);
 setInterval(() => { if (!document.hidden) void pageFreshness.check(); }, 60_000);
 void pageFreshness.check(true);
 listenToApp();
 
+/**
+ * The Android app opens a tapped notification's conversation with this: at its newest, even when
+ * it is the one already open, wherever the Boss was reading in it.
+ */
+globalThis.bossOpen = (hash) => {
+  const task = TASK_HASH.exec(hash);
+  if (task) state.toNewest = keyOf({ node: decodeURIComponent(task[1]), session_id: decodeURIComponent(task[2]) });
+  // Its own handler opens another conversation, and takes away a file or a page over this one.
+  if (location.hash !== hash) location.hash = hash;
+  if (!task || $('task').hidden || !state.task || keyOf(state.task) !== state.toNewest) return;
+  state.toNewest = null;
+  forgetTaskReading(state.task.node, state.task.session_id);
+  state.task.resumeAt = null;
+  state.sideChats?.close(false);
+  layers.close();
+  showView('task');
+  taskThread.follow();
+  renderTask();
+  void reread();
+};
+// One tapped before this page was there (boot.js).
+if (boot.opened) globalThis.bossOpen(boot.opened);
+
 const reason = sessionStorage.getItem('boss.hub.reason');
 sessionStorage.removeItem('boss.hub.reason');
-const saved = storedToken();
-if (saved) {
-  void enter(saved).then((error) => {
-    if (error) {
-      $('login').hidden = false;
-      $('login-error').textContent = error;
-    }
-  });
-} else {
+void begin(storedToken());
+
+/** Goes in with the sign-in kept here, trying until HQ answers; only without one, or when HQ says it has ended, is one asked for. */
+async function begin(token) {
+  let key = reason;
+  if (token) {
+    const answer = await boot.run(() => ask(token));
+    if (!answer.ended) return enter(token, answer);
+    forgetToken();
+    key = 'web.login.signedOut';
+  }
+  boot.done();
   $('login').hidden = false;
-  if (reason) $('login-error').textContent = localise({ text: reason, key: reason });
+  if (key) $('login-error').textContent = localise({ text: key, key });
 }

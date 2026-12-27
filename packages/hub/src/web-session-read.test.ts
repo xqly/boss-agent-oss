@@ -14,7 +14,7 @@ assert.equal(functions.length, names.length);
 function page() {
   const summary = (id: string) => ({ node: 'alpha', session_id: 's_one', state: 'parked', runtime_state: 'settled', unread_result: id, parked_on: [] });
   const task: any = { node: 'alpha', session_id: 's_one', session: null, entries: [] };
-  const state: any = { task, sessions: [summary('1')], history: [], activity: new Map() };
+  const state: any = { task, sessions: [summary('1')], listsRead: 0, history: [], activity: new Map() };
   const document = { hidden: false };
   const view = { hidden: false };
   const calls: any[] = [];
@@ -62,8 +62,11 @@ it('leaves background tabs and other views unread until the loaded conversation 
 
 it('never acknowledges a newer live result that was not in the rendered history', async () => {
   const p = page();
+  const loading = p.loadTask();
+  // The list is read again while the conversation is still on its way.
   p.state.sessions = [p.summary('2')];
-  await p.loadTask();
+  p.state.listsRead++;
+  await loading;
   await nextTurn();
   assert.equal(p.calls[1].body.result_id, '1');
   assert.equal(p.state.sessions[0].unread_result, '2');
@@ -102,12 +105,33 @@ it('does not mark failed, abandoned or superseded history requests read', async 
   const reply = { status: 200, body: { session: p.summary('1'), entries: [], truncated: false } };
   replies[0]!(reply);
   await first;
-  assert.equal(p.task.session, null, 'an older response cannot replace newer history');
   p.state.task = null;
   replies[1]!(reply);
   await second;
-  assert.equal(p.task.session, null, 'navigating away does not acknowledge the result');
-  assert.equal(replies.length, 2);
+  assert.equal(replies.length, 2, 'navigating away does not acknowledge the result');
+});
+
+// With answers slower than the work goes on, the conversation would stand still until the work does.
+it('shows the lines of every answer in turn, and what is said of the Intern only from the last', async () => {
+  const p = page();
+  const replies: Array<(value: unknown) => void> = [];
+  p.fixture.api = (method: string) => (method === 'GET' ? new Promise((resolve) => replies.push(resolve)) : { status: 200, body: { read: true } });
+  const answer = (reading: number, line: string, more: object = {}) =>
+    replies[reading]!({ status: 200, body: { session: { ...p.summary('1'), plan_confirmation: null, ...more }, entries: [{ kind: 'output', text: line }], truncated: false } });
+  const readings = [p.loadTask(), p.loadTask()];
+  answer(1, 'second');
+  await readings[1];
+  answer(0, 'first', { plan_confirmation: { plan_id: 'p_1' } });
+  await readings[0];
+  assert.equal(p.task.entries[0].text, 'second', 'an older response cannot replace newer history');
+  readings.push(p.loadTask(), p.loadTask());
+  answer(2, 'third', { plan_confirmation: { plan_id: 'p_1' } });
+  await readings[2];
+  assert.equal(p.task.entries[0].text, 'third');
+  assert.equal(p.task.session.plan_confirmation, null, 'answered since');
+  answer(3, 'fourth');
+  await readings[3];
+  assert.equal(p.task.entries[0].text, 'fourth');
 });
 
 it('retries a failed read without clearing attention or sending simultaneous requests', async () => {

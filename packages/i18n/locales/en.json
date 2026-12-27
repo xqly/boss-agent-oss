@@ -283,6 +283,7 @@
   },
   "web": {
     "language": "Language",
+    "loading": "Loading…",
     "archive": {
       "action": "Archive",
       "restore": "Restore",
@@ -310,6 +311,19 @@
       "wrongPassword": "That username and password do not match.",
       "throttled": "Too many failed sign-ins. Try again in 15 minutes.",
       "signedOut": "Your sign-in has ended. Sign in again."
+    },
+    "boot": {
+      "connecting": "Connecting to HQ…",
+      "slow": "The connection is slow. Still trying",
+      "offline": "No network",
+      "phoneOffline": "This phone has no network",
+      "unreachable": "Cannot reach HQ",
+      "timedOut": "Cannot reach HQ: it did not answer in time",
+      "answered": "Cannot reach HQ: it answered {status}",
+      "down": "HQ is not running. It may be updating",
+      "updating": "Updating to the new version…",
+      "retry": "Retry now",
+      "changeAddress": "Change HQ address"
     },
     "sound": {
       "enable": "Enable sound",
@@ -367,9 +381,9 @@
     },
     "topbar": {
       "connecting": "connecting…",
-      "reconnecting": "reconnecting…",
       "live": "live",
-      "signOut": "Sign out"
+      "signOut": "Sign out",
+      "lost": "Reconnecting… Content as of {time}"
     },
     "nodes": {
       "title": "Leaders",
@@ -386,7 +400,6 @@
     "waiting": {
       "title": "Awaiting your call",
       "empty": "Nothing is awaiting your call.",
-      "reconnecting": "Reconnecting. This list may be out of date.",
       "arrived": "Awaiting your call: {what}, on {node}",
       "countOpen": "{count} pending",
       "countHeld": "{count} unavailable",
@@ -2107,8 +2120,16 @@
       "unreachable": "Could not reach {address}. Check the address and your connection, then retry."
     },
     "page": {
-      "unreachable": "HQ is unreachable. Check your connection, then retry.",
-      "retry": "Retry",
+      "connecting": "Connecting to HQ…",
+      "slow": "The connection is slow. Still trying",
+      "offline": "This phone has no network",
+      "unreachable": "Cannot reach HQ",
+      "timedOut": "Cannot reach HQ: it did not answer in time",
+      "notFound": "Cannot reach HQ: its address was not found",
+      "insecure": "Cannot reach HQ: its certificate is not valid",
+      "answered": "Cannot reach HQ: it answered {status}",
+      "down": "HQ is not running. It may be updating",
+      "retry": "Retry now",
       "downloadUnavailable": "Files cannot be downloaded in the app. Download them from HQ in a browser."
     },
     "notifications": {

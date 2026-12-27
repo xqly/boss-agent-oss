@@ -215,6 +215,28 @@ input[type=checkbox], input[type=radio] { accent-color: var(--primary); margin: 
 .brand-lg { font-size: 22px; }
 .brand-lg .brand-mark { width: 26px; height: 26px; }
 
+/* ── Until HQ has answered (boot.js, ADR-0054) ──────────────────────────── */
+
+/*
+ * The Android app shows the same screen before the page can (activity_main.xml): sizes, places and
+ * colours are one, so that nothing moves as one takes over from the other. What the Boss reads is in
+ * the middle of the screen; the buttons hang below it, and move nothing as they come.
+ */
+.boot { position: fixed; z-index: 60; inset: 0; background: var(--bg); }
+.boot-box {
+  position: absolute; top: calc(50% - 62px); right: 24px; left: 24px; display: grid; justify-items: center;
+  max-width: 400px; margin: 0 auto; text-align: center;
+}
+/* A phone on its side has the room for both buttons only from here. */
+@media (max-height: 500px) { .boot-box { top: calc(50% - 122px); } }
+.boot-mark { width: 56px; height: 56px; }
+.boot-state { min-height: 24px; margin-top: 20px; font-size: 16px; line-height: 24px; }
+.boot-address { margin-top: 4px; font-size: 13px; line-height: 20px; color: var(--muted); }
+.boot-actions { display: grid; justify-items: center; gap: 8px; margin-top: 24px; }
+/* It may start with other words than the page came with; should boot.js not come, these show. */
+.boot:not(.ready) .boot-state { animation: boot-unsaid 0s .6s backwards; }
+@keyframes boot-unsaid { from { visibility: hidden; } }
+
 /* ── Sign-in ────────────────────────────────────────────────────────────── */
 
 .login { display: grid; place-items: center; min-height: 100dvh; padding: 16px; background: var(--sidebar); }
@@ -233,7 +255,8 @@ input[type=checkbox], input[type=radio] { accent-color: var(--primary); margin: 
 
 .app {
   --tabs-h: 0px;
-  --work-top: calc(var(--bar-h) + var(--tabs-h));
+  --line-h: 0px;
+  --work-top: calc(var(--bar-h) + var(--tabs-h) + var(--line-h));
   /* Keep room for a 320px side chat and 240px of conversation before widening the workspace. */
   --workspace-open-width: clamp(240px, var(--sidebar-w), min(400px, calc(100vw - 560px)));
   --workspace-track: var(--workspace-open-width);
@@ -1558,8 +1581,6 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
   .crumbs li:not(:last-child), .crumbs li:last-child .crumb-separator { display: none; }
   .crumbs ol { font-size: 14px; }
   .crumbs li:last-child > span { font-weight: 600; }
-  /* The link's word is still read out; on a phone the dot says it. */
-  #link-status { width: 28px; height: 28px; justify-content: center; gap: 0; padding: 0; font-size: 0; }
   .sound-resume, .hub-reload, .app-update-open { padding: 0 8px; }
   .sidebar { position: fixed; z-index: 30; inset: 0 auto 0 0; width: min(85vw, 280px); height: 100dvh; box-shadow: var(--shadow-md); }
   .navigation-backdrop { display: block; position: fixed; z-index: 20; inset: 0; background: rgb(0 0 0 / .5); }
@@ -1593,6 +1614,35 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
   details.more .actions input { flex-basis: 100%; }
 }
 
+/* ── A phone: a lost link has a line of its own (ADR-0054) ───────────────── */
+
+/*
+ * The bar that would say it folds away while the Boss reads, and other pages lie over it. The line
+ * stands under the bar, or under the head of what lies over the page, and what begins there makes
+ * room for it; what the Boss has scrolled to stays where it is (threads.js).
+ */
+.link-line { display: none; }
+@media (max-width: 760px), (max-height: 500px) and (any-pointer: coarse) {
+  .app:has(> .link-line:not([hidden])) { --line-h: 29px; }
+  .app:not(.admin) #link-status { display: none; }
+  .link-line:not([hidden]) {
+    display: block; grid-area: main; align-self: start; z-index: 8; height: var(--line-h); margin: 0; padding: 4px 16px;
+    background: color-mix(in srgb, var(--hue-amber) 16%, var(--bg)); border-bottom: 1px solid color-mix(in srgb, var(--hue-amber) 40%, var(--bg));
+    color: color-mix(in srgb, var(--warn) 85%, var(--text)); font-size: 12.5px; line-height: 20px; text-align: center;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .app.bars-folded > .link-line { margin-top: calc(var(--strip-h) + var(--line-h) - var(--work-top)); }
+  .app > .file-layer { padding-top: var(--line-h); }
+}
+@media (max-width: 760px) {
+  .link-line:not([hidden]) { z-index: 45; }
+  .app.panel-sheet #activity > .rail-head { margin-bottom: calc(4px + var(--line-h)); }
+  .side-top { margin-bottom: var(--line-h); }
+  /* A file has the whole screen, its own head with it. */
+  .app.file-open > .link-line { grid-area: 1 / 1 / -1 / -1; margin-top: 0; }
+  body.navigation-open .link-line { z-index: 12; }
+}
+
 /* ── A phone: the bars lie over the work and fold away while the Boss reads (ADR-0045) ── */
 
 /*
@@ -1604,7 +1654,7 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
   .app:not(.admin) > .content { grid-row: 1 / -1; }
   .app:not(.admin) > .content:not(:has(> :is(#task, #shell, .assistant.view):not([hidden]))) { padding-top: var(--work-top); scroll-padding-top: var(--work-top); }
   /* What sticks starts below that room; folded, the bar leaves more of it. */
-  .app.bars-folded .result[data-in-sight] { top: calc(var(--strip-h) - var(--work-top) + 6px); }
+  .app.bars-folded .result[data-in-sight] { top: calc(var(--strip-h) + var(--line-h) - var(--work-top) + 6px); }
   .app:not(.admin) :is(#task-thread, #assistant-thread) { padding-top: calc(var(--work-top) + 12px); scroll-padding-top: var(--work-top); }
   .app:not(.admin) #shell:not([hidden]) { padding-top: var(--work-top); }
   .app:not(.admin) #assistant-unavailable { margin-top: var(--work-top); }
@@ -1627,6 +1677,7 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
     .app:not(.admin) > .topbar { transition: height .2s var(--ease); }
     .app:not(.admin) > .topbar > * { transition: opacity .15s, visibility .15s; }
     .app:not(.admin) > .workspace-tabs { transition: transform .2s var(--ease), opacity .2s, visibility .2s; }
+    .link-line { transition: margin-top .2s var(--ease); }
   }
 }
 
@@ -1845,7 +1896,7 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
 @media (max-width: 760px) {
   .file-layer { grid-area: 1 / 1 / -1 / -1; z-index: 40; padding: 0 16px calc(32px + env(safe-area-inset-bottom, 0px)); }
   .file-layer > .view-head { margin-inline: -16px; padding-inline: 16px; }
-  .app.file-open > :not(#files):not(#announcer) { visibility: hidden; }
+  .app.file-open > :not(#files, #announcer, .link-line) { visibility: hidden; }
 }
 .file-views { display: inline-flex; border: 1px solid var(--line); border-radius: var(--radius-md); overflow: hidden; }
 .file-views button { border: 0; border-radius: 0; box-shadow: none; color: var(--muted); }
@@ -1982,8 +2033,6 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
   .when-more { display: block; }
   .panel-toggle .when-panel { display: none; }
   .topbar .icon-button > .icon { width: 20px; height: 20px; }
-  /* Connected, it says nothing; only a lost link shows. */
-  #link-status:not(.warn) { display: none; }
   .phone-back { position: relative; }
   .phone-back .count, .phone-nav .count {
     position: absolute; min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; box-shadow: 0 0 0 2px var(--bg);
@@ -2081,7 +2130,7 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
 
   /* The open conversations, over the page. */
   .open-tabs:not([hidden]) { position: fixed; z-index: 30; inset: 0; display: block; overflow-y: auto; overscroll-behavior: contain; padding-bottom: env(safe-area-inset-bottom, 0px); background: var(--bg); }
-  .open-tabs .rail-head { height: var(--bar-h); margin: 0; padding: 0 4px 0 16px; background: var(--bg); }
+  .open-tabs .rail-head { height: var(--bar-h); margin: 0 0 var(--line-h); padding: 0 4px 0 16px; background: var(--bg); }
   .open-tabs .rail-title { font-size: 16px; font-weight: 600; }
   .open-tabs .rail-head button { padding-inline: 10px; font-size: 13px; }
   .open-tabs .rail-head .icon { width: 20px; height: 20px; }
@@ -2226,7 +2275,7 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
   .rail-title-task { display: inline; }
   .app.panel-sheet:not(.side-open) #task-summary { display: flex; flex-direction: column; }
   .app.panel-sheet:not(.side-open) #task-summary > * { flex: none; }
-  .app.panel-sheet:not(.side-open) .task-summary > .rail-head { flex: none; margin: 0; padding: 0 4px 0 16px; }
+  .app.panel-sheet:not(.side-open) .task-summary > .rail-head { flex: none; margin: 0 0 var(--line-h); padding: 0 4px 0 16px; }
   .rail-head > .rail-title:has(.rail-title-task) { font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .rail-head .panel-close .icon { width: 20px; height: 20px; }
   .app.panel-sheet:not(.side-open) .task-summary > .session-actions {

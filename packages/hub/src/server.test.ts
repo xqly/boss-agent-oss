@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { WebSocket } from 'ws';
 import { HubStore } from './store.js';
 import { generateToken } from './tokens.js';
-import { CLOSE_SUPERSEDED, CLOSE_UNAUTHORISED } from './wire.js';
+import { CLOSE_SUPERSEDED, CLOSE_UNAUTHORISED, HQ_HEADER } from './wire.js';
 import {
   approvalSummary,
   call,
@@ -81,7 +81,8 @@ describe('Hub server: authentication and scope', () => {
     assert.equal(await refusedUpgrade(`${hub.wsBase}/elsewhere`, { token: nodeToken }), 404);
   });
 
-  it('marks every API response no-store, errors included', async () => {
+  // Without its mark the page takes HQ's answer for a proxy's, and has one connection less to read over.
+  it('marks every API response as HQ\'s own and no-store, errors included', async () => {
     for (const [path, token] of [
       ['/api/v1/health', null],
       ['/api/v1/nodes', undefined],
@@ -90,6 +91,7 @@ describe('Hub server: authentication and scope', () => {
     ] as const) {
       const res = await call(hub, 'GET', path, { token });
       assert.equal(res.headers.get('cache-control'), 'no-store', `${path} with ${String(token)}`);
+      assert.ok(res.headers.has(HQ_HEADER));
       assert.match(res.headers.get('content-type') ?? '', /^application\/json/);
     }
   });
@@ -127,6 +129,32 @@ describe('Hub server: the web page', () => {
     for (const path of ['/', '/app.js', '/i18n.js', '/locales/index.json', '/locales/en.json']) {
       const res = await call(hub, 'GET', path, { token: null });
       assert.equal(res.headers.get('cache-control'), 'no-store', path);
+    }
+  });
+
+  // Kept for good under the wrong version, a file would stay wrong on a phone until its storage is cleared.
+  it('lets a browser keep a file for good only under the version it is of', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'boss-web-'));
+    cpSync(WEB_ROOT, root, { recursive: true });
+    const own = await startHub({ webRoot: root });
+    try {
+      const page = async () => (await call(own, 'GET', '/', { token: null })).text;
+      const named = [...(await page()).matchAll(/"(\/v\/[0-9a-f]{16}\/[^"]+)"/g)].map((match) => match[1]!);
+      assert.ok(named.some((path) => path.endsWith('/app.js')) && named.some((path) => path.endsWith('/app.css')));
+      for (const path of named) {
+        const res = await call(own, 'GET', path, { token: null });
+        assert.equal(res.status, 200, path);
+        assert.match(res.headers.get('cache-control') ?? '', /immutable/, path);
+      }
+      const old = named.find((path) => path.endsWith('/app.css'))!;
+      appendFileSync(join(root, 'app.css'), '/* changed */');
+      const res = await call(own, 'GET', old, { token: null });
+      assert.match(res.text, /\/\* changed \*\/$/);
+      assert.equal(res.headers.get('cache-control'), 'no-store', 'the file as it is now, under a version it is not of');
+      assert.ok(!(await page()).includes(old));
+    } finally {
+      await own.stop();
+      rmSync(root, { recursive: true, force: true });
     }
   });
 

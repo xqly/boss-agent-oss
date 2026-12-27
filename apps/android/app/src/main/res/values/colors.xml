@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The page's own background, the bg variable in packages/hub/web/app.css. -->
+    <!-- The page's own colours, by their names in packages/hub/web/app.css: bg, text, muted, primary and primary-ink. -->
     <color name="page">#FFFFFF</color>
+    <color name="text">#0A0A0A</color>
+    <color name="muted">#737373</color>
+    <color name="primary">#171717</color>
+    <color name="primary_ink">#FAFAFA</color>
     <!-- The tile of packages/hub/web/favicon.svg. -->
     <color name="launcher_background">#0A0A0A</color>
 </resources>

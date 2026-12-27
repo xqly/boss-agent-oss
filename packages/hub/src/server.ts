@@ -46,13 +46,16 @@ import { HubState } from './state.js';
 import type { HubStore } from './store.js';
 import { bearerToken, tokenScope } from './tokens.js';
 import {
+  AUTH_LATE,
   CLOSE_FORBIDDEN,
   CLOSE_UNAUTHORISED,
+  HQ_HEADER,
   MAX_PAYLOAD_BYTES,
   NODE_PATH,
   SHELL_PATH,
   STREAM_PATH,
   parseClientAuthFrame,
+  parseClientPingFrame,
 } from './wire.js';
 import type { FeedFrame, StreamFrame } from './wire.js';
 
@@ -440,6 +443,7 @@ export class HubServer {
 
   private async onRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
+    res.setHeader(HQ_HEADER, '1');
     try {
       const handled = await handleApi(req, res, this.api());
       if (!handled) await serveStatic(req, res, this.webRoot, this.options.config.language);
@@ -520,11 +524,16 @@ export class HubServer {
       socket.send(JSON.stringify(frame));
     };
 
-    const authTimer = setTimeout(() => socket.close(CLOSE_UNAUTHORISED, 'auth required'), this.options.authTimeoutMs ?? 5_000);
+    const authTimer = setTimeout(() => socket.close(CLOSE_UNAUTHORISED, AUTH_LATE), this.options.authTimeoutMs ?? 5_000);
     authTimer.unref();
 
     socket.on('message', (data) => {
-      if (unsubscribe) return; // Authenticated already; the stream is one-way from here.
+      if (unsubscribe) {
+        // Authenticated already; from here on a client only asks whether the stream is still up.
+        const ping = parseClientPingFrame(rawText(data));
+        if (ping) send({ t: 'pong', id: ping.id });
+        return;
+      }
       clearTimeout(authTimer);
       const frame = parseClientAuthFrame(rawText(data));
       const signedIn = frame ? this.accounts.authenticate(frame.token) : null;
@@ -538,7 +547,7 @@ export class HubServer {
       }
       const owner = signedIn.user.id;
       client = { socket, alive: true, userId: owner, tokenHash: signedIn.tokenHash, send };
-      send({ t: 'hello', hub_epoch: this.feed.epoch, seq: this.feed.seq, now: Date.now() });
+      send({ t: 'hello', hub_epoch: this.feed.epoch, seq: this.feed.seq, now: Date.now(), pings: true });
       // Replay and subscribe in the same tick, so nothing published between them is
       // lost or doubled.
       let replay = since !== null

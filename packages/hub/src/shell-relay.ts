@@ -7,6 +7,7 @@ import { NodeOfflineError, rawText } from './registry.js';
 import type { NodeRegistry, ShellViewerEvent } from './registry.js';
 import type { HubStore } from './store.js';
 import {
+  AUTH_LATE,
   CLOSE_FORBIDDEN,
   CLOSE_SHELL_BUSY,
   CLOSE_SHELL_ENDED,
@@ -77,7 +78,7 @@ export class ShellRelay {
   accept(socket: WebSocket): void {
     let viewer: Viewer | null = null;
     let authenticated = false;
-    const authTimer = setTimeout(() => socket.close(CLOSE_UNAUTHORISED, 'auth required'), this.options.authTimeoutMs ?? 5_000);
+    const authTimer = setTimeout(() => socket.close(CLOSE_UNAUTHORISED, AUTH_LATE), this.options.authTimeoutMs ?? 5_000);
     authTimer.unref();
 
     socket.on('message', (data: RawData, isBinary: boolean) => {

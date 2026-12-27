@@ -31,7 +31,8 @@ function page(language = 'en') {
   const names = [
     'newSubmissionId', 'el', 'clear', 'agentBody', 'setResult', 'setApprovals', 'finishApproval', 'renderApprovals', 'buildCard',
     'dismissCard', 'tickCard', 'tick', 'markTaskRead', 'applyReadReceipt', 'pollNodeUpdates', 'questionField', 'withCode', 'onFrame', 'knownSession',
-    'waitingItems', 'visibleWaiting', 'rememberSessionProjects', 'applyPlanEvent', 'respondToPlan', 'renderNodes', 'nodeButton', 'listInterns', 'internEntries', 'refreshAll', 'scheduleRefresh', 'start', 'onKey',
+    'waitingItems', 'visibleWaiting', 'rememberSessionProjects', 'applyPlanEvent', 'respondToPlan', 'renderNodes', 'nodeButton', 'listInterns', 'internEntries', 'refreshAll', 'refreshLists', 'takeLists', 'takeSessions', 'takeNodes',
+    'internsKnown', 'sayEmpty', 'scheduleRefresh', 'start', 'onKey',
   ];
   const functions = source.statements.filter((statement) => ts.isFunctionDeclaration(statement) && names.includes(statement.name!.text));
   assert.equal(functions.length, names.length);
@@ -62,7 +63,7 @@ function page(language = 'en') {
     loadHistory: async () => {},
     loadOverview: async () => {},
     loadChannels: async () => {},
-    noteHealth: () => {},
+    noteHealth: () => {}, hq: { health: async () => ({ body: null }) },
     todos: { load: async () => {}, schedule: () => {} },
     notifications: { load: async () => {} },
     connect: () => {},

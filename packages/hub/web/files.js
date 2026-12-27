@@ -17,10 +17,12 @@ const FRAME_BUDGET = 8;
  * Files are fetched with the existing sign-in, then displayed as text or private blobs.
  * `markdown(text, { node, folder, breaks })` draws a file as a document, or returns null when it is too large.
  * `turn(name, { top })` says that another folder or file is about to show; true when it goes back to where one was being read.
+ * `send` is `fetch`, over a connection to HQ that works (`createReader` in logic.js).
  */
 export function createFileViewer({ root, t, getToken, nodes, show, unauthorized, hash: fileHash, markdown = null, changed = () => {}, turn = () => false,
+  send = (path, options) => fetch(path, options),
   push = (address) => globalThis.history?.pushState(null, '', address),
-  workerFactory = () => new Worker('/file-highlight-worker.js', { type: 'module' }), url = globalThis.URL,
+  workerFactory = () => new Worker(new URL('./file-highlight-worker.js', import.meta.url), { type: 'module' }), url = globalThis.URL,
   frame = (callback) => (globalThis.requestAnimationFrame ?? setTimeout)(callback), Observer = globalThis.IntersectionObserver }) {
   const doc = root.ownerDocument;
   const $ = (name) => root.querySelector(`[data-file="${name}"]`);
@@ -57,7 +59,11 @@ export function createFileViewer({ root, t, getToken, nodes, show, unauthorized,
     $('views').hidden = true;
   }
   async function request(path, signal) {
-    const response = await fetch(path, { cache: 'no-store', headers: { Authorization: `Bearer ${getToken()}` }, signal });
+    const asked = current;
+    const response = await send(path, { cache: 'no-store', headers: { Authorization: `Bearer ${getToken()}` }, signal }).catch(() => {
+      if (asked) asked.unheard = true;
+      throw new Error(t('web.login.unreachable'));
+    });
     if (response.status === 401) unauthorized();
     return response;
   }
@@ -301,9 +307,11 @@ export function createFileViewer({ root, t, getToken, nodes, show, unauthorized,
   $('node').addEventListener('change', () => void open($('node').value));
   $('home').addEventListener('click', () => void open(current?.node));
   $('refresh').addEventListener('click', () => void open(current?.node, current?.path, current?.line, false, 'auto', { anchor: current?.anchor, view: current?.view, again: true }));
+  const refresh = () => current && open(current.node, current.path, current.line, false, 'auto', { view: current.view, again: true });
   return {
-    open, close,
-    refresh: () => current && open(current.node, current.path, current.line, false, 'auto', { view: current.view, again: true }),
+    open, close, refresh,
+    /** What HQ could not be asked for is asked for now. */
+    again: () => { if (current?.unheard) void refresh(); },
     matches: (selected, path, line, anchor = null) => current?.node === selected && current?.path === path && current?.line === line && current?.anchor === anchor,
     /** The open file's or folder's own name. */
     label: () => (current?.path ? current.path.replace(/(.)\/+$/, '$1').split('/').at(-1) || current.path : ''),

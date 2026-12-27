@@ -519,6 +519,19 @@ describe('a page following the files HQ serves', () => {
     assert.equal(unstamped.asked(), 0, 'a page with no version of its own does not ask');
   });
 
+  // HQ is away for a moment because it is being updated, which is when it has a new page.
+  it('reloads for a return that HQ gave no answer to, once it does', async () => {
+    const f = freshness('v1');
+    f.serve('v2', 503);
+    await f.reader.check(true);
+    f.serve('v2');
+    await f.reader.check(false);
+    assert.equal(f.reloads(), 1);
+    f.serve('v3');
+    await f.reader.check(false);
+    assert.equal(f.reloads(), 1, 'the return is over');
+  });
+
   it('asks once for checks that come together, and reloads if any of them was a return', async () => {
     const f = freshness('v1');
     f.serve('v2');

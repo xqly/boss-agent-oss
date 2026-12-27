@@ -18,7 +18,7 @@ function highlightWorker(fail = false) {
   const context = vm.createContext({ postMessage: (data: unknown) => queueMicrotask(() => { if (!worker.ended) worker.onmessage?.({ data: fail ? { runs: null } : structuredClone(data) }); }) });
   context.self = vm.runInContext('globalThis', context);
   context.load = async (path: string) => {
-    vm.runInContext(readFileSync(require.resolve(`prismjs/components/prism-${/^\/prism\/([a-z]+)\.js$/.exec(path)![1]}.js`), 'utf8'), context);
+    vm.runInContext(readFileSync(require.resolve(`prismjs/components/prism-${/^\.\/prism\/([a-z]+)\.js$/.exec(path)![1]}.js`), 'utf8'), context);
   };
   vm.runInContext(`(async () => {\n${workerSource}\n})()`, context);
   worker.postMessage = (data: unknown) => context.onmessage({ data: structuredClone(data) });
@@ -131,7 +131,7 @@ describe('highlight worker', () => {
     const context = vm.createContext({ postMessage: (data: unknown) => answers.push(data) });
     context.self = vm.runInContext('globalThis', context);
     context.load = async (path: string) => {
-      const name = /^\/prism\/([a-z]+)\.js$/.exec(path)![1];
+      const name = /^\.\/prism\/([a-z]+)\.js$/.exec(path)![1];
       vm.runInContext(readFileSync(require.resolve(`prismjs/components/prism-${name}.js`), 'utf8'), context);
     };
     const source = readFileSync(new URL('../web/file-highlight-worker.js', import.meta.url), 'utf8').replaceAll('import(', 'load(');

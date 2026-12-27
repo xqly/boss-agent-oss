@@ -294,11 +294,11 @@ describe('web sound: page integration', () => {
     `, {
       ...logic, state, $, addEventListener: window.addEventListener.bind(window),
       createSoundNotifier: (options: object) => createSoundNotifier({ ...options, AudioContext: audio.FakeContext, storage }),
-      setLink() {}, addToFeed() {}, scheduleRefresh() {}, refreshAll() {}, onTaskEvent() {},
+      renderLink() {}, scheduleCatchUp() {}, scheduleFeed() {}, returned() {}, addToFeed() {}, scheduleRefresh() {}, refreshAll() {}, onTaskEvent() {},
       statusReader: { close() {}, open() {} },
       rememberTaskReading() {},
       hubUpdates: { close() {}, open() {} }, renderHubUpdate() {}, refreshHubPermission() {},
-      pageFreshness: { check: async () => {} },
+      pageFreshness: { check: async () => {} }, LOSS_SEEN: 2_000,
     });
     page.startSound();
     page.onFrame(hello());

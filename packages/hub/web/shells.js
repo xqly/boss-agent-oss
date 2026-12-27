@@ -49,7 +49,7 @@ export function createShellViews(options) {
   const location = options.location ?? win.location;
   const createFrame = options.createFrame ?? (() => {
     const frame = doc.createElement('iframe');
-    frame.src = '/shell.html';
+    frame.src = new URL('./shell.html', import.meta.url).href;
     return frame;
   });
   const part = (name) => root.querySelector(`[data-shell="${name}"]`);

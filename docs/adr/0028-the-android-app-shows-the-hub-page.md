@@ -65,3 +65,6 @@ browser's. An open page now moves to the one HQ serves by itself
 *2026-12-20:* the app's own parts change only with a new package. Releases are now signed
 with one key, published by CI and offered by HQ, and the app installs them itself
 ([ADR-0048](./0048-the-android-app-updates-itself-from-hq.md)).
+
+*2026-12-27:* the app has a second screen of its own. It says what the connection is doing
+until the page is there to say it ([ADR-0054](./0054-the-boss-sees-what-the-connection-is-doing.md)).

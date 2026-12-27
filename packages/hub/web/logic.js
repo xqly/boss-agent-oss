@@ -1814,6 +1814,13 @@ export function describeEvent(event, running = 0) {
   }
 }
 
+/**
+ * Where a page keeps what belongs to its own tab: unsent words, the open conversations, where the
+ * Boss was reading. The Android app has one page, which the system may take away while nobody sees
+ * it, and with it all a tab keeps: there it stays until the sign-out (ADR-0054).
+ */
+export const tabStorage = () => (globalThis.bossApp ? globalThis.localStorage : globalThis.sessionStorage);
+
 /* ── the stream ─────────────────────────────────────────────────────────── */
 
 /** Where to reopen the stream, resuming after the last frame seen when there was one. */
@@ -1824,9 +1831,436 @@ export function streamUrl(location, resume) {
   return `${scheme}//${location.host}/api/v1/stream${query}`;
 }
 
-/** Reconnect delays: quick at first, then no more than every 30s. */
-export function backoff(attempt) {
-  return Math.min(30_000, 1_000 * 2 ** Math.min(attempt, 5));
+/** Reconnect delays: quick at first, then no more than every `most`. */
+export function backoff(attempt, most = 30_000) {
+  return Math.min(most, 1_000 * 2 ** Math.min(attempt, 5));
+}
+
+/**
+ * Whether HQ closed a connection because the sign-in is over, or is the Admin's, who has no stream.
+ * It uses the same code when no sign-in reached it in time, as when the phone slept just then
+ * (`AUTH_LATE` in wire.ts): that one is as good as it was.
+ */
+const signInEnded = (code, reason) => code === 4403 || code === 4401 && reason !== 'auth required';
+/** While the page shows: how often HQ is asked whether the stream still works, and how long it may take to say so. */
+const PING_EVERY = 25_000;
+const PING_WAIT = 10_000;
+/** With no answer for this long another connection is opened beside the one in question. */
+const PING_DOUBT = 3_000;
+/** How long a new connection may take before another is tried. */
+const HELLO_WAIT = 10_000;
+/** The longest wait between tries while the page shows, and while it does not. */
+const RETRY_SHOWN = 5_000;
+const RETRY_HIDDEN = 30_000;
+
+/**
+ * The page's connection to HQ's stream, which finds out for itself that it has died (ADR-0054).
+ *
+ * A phone's sleep or a change of network can take the connection away with neither end told: no
+ * `close` ever comes, and the page would say it is live, and show old work, for as long as it is
+ * open. HQ's own pings do not help, as a browser answers them without telling the page. So the
+ * page asks, `{t:'ping'}`, and HQ answers `{t:'pong'}`; an HQ from before that says in its `hello`
+ * that it cannot, by saying nothing, and is not asked.
+ *
+ * `check()` is for when the connection may well be gone: the page is back in view, the phone has
+ * a network again. It asks, and opens the next connection without waiting for the answer. The one
+ * that speaks first is kept, so a connection that was fine loses nothing, not even a reply half
+ * written, and one that was not is replaced as fast as a new one can be made. What a phone kept for
+ * the page while it slept arrives late and proves nothing: only the answer to this ping does.
+ *
+ * `frame` gets every frame HQ sends, once, from one connection at a time; `changed`, that `state`
+ * did: `lostAt` is when the connection went, or came into doubt, and null while it is live;
+ * `heardAt`, the last time HQ said anything. `changed(true)` says that a connection in doubt was
+ * fine after all, and nothing was missed. `ended` is called once, when HQ says the sign-in is over.
+ */
+export function createLink({
+  open, auth, frame, changed = () => {}, ended = () => {}, hidden = () => false, now = Date.now,
+  setTimeout: set = setTimeout.bind(globalThis), clearTimeout: clear = clearTimeout.bind(globalThis),
+}) {
+  const state = { live: false, lostAt: null, heardAt: now() };
+  let current = null;
+  let next = null;
+  let retry = null;
+  let attempt = 0;
+  let over = false;
+  /** Whether this HQ answers pings, the ping it has not answered yet, and when the next one goes. */
+  let answers = false;
+  let ping = null;
+  let pings = 0;
+  let turn = null;
+  /** The newest frame `frame` was given, of those HQ numbers. */
+  let given = null;
+
+  const settle = (live, unbroken = false) => {
+    const lostAt = live ? null : state.lostAt ?? now();
+    if (state.live === live && state.lostAt === lostAt) return;
+    Object.assign(state, { live, lostAt });
+    changed(unbroken);
+  };
+  const quiet = () => {
+    clear(turn);
+    clear(ping?.doubt);
+    clear(ping?.limit);
+    ping = null;
+  };
+  /** Lets a connection go without waiting for it to close: a dead one takes its time. */
+  const abandon = (link) => {
+    clear(link.limit);
+    link.socket.close();
+  };
+
+  function dial() {
+    clear(retry);
+    retry = null;
+    if (over || next) return;
+    const socket = open();
+    const link = next = { socket, at: now(), limit: null, given: null };
+    link.limit = set(() => gone(link), HELLO_WAIT);
+    socket.addEventListener('open', () => socket.send(JSON.stringify(auth())));
+    socket.addEventListener('message', (message) => {
+      if (link !== current && link !== next) return;
+      let said;
+      try {
+        said = JSON.parse(message.data);
+      } catch {
+        return;
+      }
+      if (link === next) {
+        if (said.t !== 'hello') return;
+        take(link, said);
+      }
+      hear(said);
+    });
+    socket.addEventListener('close', (event) => gone(link, signInEnded(event.code, event.reason)));
+  }
+
+  /** The new connection is up: whatever was there before is not needed. */
+  function take(link, hello) {
+    const before = current;
+    clear(link.limit);
+    quiet();
+    current = link;
+    next = null;
+    attempt = 0;
+    answers = hello.pings === true;
+    // What came over the old one while this one was being opened comes over this one again.
+    link.given = given;
+    if (before) abandon(before);
+    state.heardAt = now();
+    settle(true);
+    askLater();
+  }
+
+  function hear(said) {
+    state.heardAt = now();
+    if (said.t !== 'pong') {
+      // HQ starts over, from frames it may have sent before.
+      if (said.t === 'resync') given = current.given = null;
+      else if (said.t !== 'hello' && Number.isSafeInteger(said.seq)) {
+        if (current.given !== null && said.seq <= current.given) return;
+        given = Math.max(given ?? 0, said.seq);
+      }
+      return frame(said);
+    }
+    if (!ping || said.id !== ping.id) return;
+    // The connection in question works, and the one being opened beside it is not needed.
+    quiet();
+    clear(retry);
+    retry = null;
+    attempt = 0;
+    if (next) {
+      const spare = next;
+      next = null;
+      abandon(spare);
+    }
+    settle(true, true);
+    askLater();
+  }
+
+  /** `link` has closed, or has not answered in time. */
+  function gone(link, signedOut = false) {
+    if (link === next) next = null;
+    else if (link === current) {
+      current = null;
+      quiet();
+      // HQ never said how lately the page was up to date: it was until now.
+      if (!answers) state.heardAt = now();
+      settle(false);
+    } else return;
+    abandon(link);
+    if (signedOut) {
+      stop();
+      ended();
+      return;
+    }
+    // A connection that is not in question needs no other.
+    if (next || current && !ping) return;
+    clear(retry);
+    retry = set(dial, backoff(attempt++, hidden() ? RETRY_HIDDEN : RETRY_SHOWN));
+  }
+
+  function askLater() {
+    clear(turn);
+    if (answers) turn = set(() => (hidden() ? askLater() : ask(PING_DOUBT)), PING_EVERY);
+  }
+
+  /** Asks HQ over the current connection; `doubt` is how long until another is opened beside it. */
+  function ask(doubt) {
+    const link = current;
+    quiet();
+    ping = {
+      id: ++pings,
+      doubt: set(() => {
+        settle(false);
+        dial();
+      }, doubt),
+      limit: set(() => gone(link), PING_WAIT),
+    };
+    link.socket.send(JSON.stringify({ t: 'ping', id: ping.id }));
+  }
+
+  function stop() {
+    over = true;
+    quiet();
+    clear(retry);
+    for (const link of [next, current]) if (link) abandon(link);
+    next = current = null;
+  }
+
+  return {
+    state,
+    start() {
+      state.heardAt = now();
+      settle(false);
+      dial();
+    },
+    stop,
+    check() {
+      if (over) return;
+      attempt = 0;
+      // A try from before is as likely to hang as what it was to replace.
+      if (next && now() - next.at > 1_000) {
+        const stuck = next;
+        next = null;
+        abandon(stuck);
+      }
+      if (current && answers) return ask(0);
+      // An HQ that cannot be asked: only a new connection is known to work.
+      if (current) gone(current);
+      dial();
+    },
+  };
+}
+
+/**
+ * The two ways to ask HQ for the same thing. A browser keeps what it asks without credentials
+ * off the connections it uses for the rest, so each way has a connection of its own; the
+ * sign-in is in a header, which goes with either. The first is the usual one.
+ */
+const WAYS = ['same-origin', 'omit'];
+/**
+ * HQ marks every answer of its own (`HQ_HEADER` in wire.ts). A proxy that knows the Boss by a
+ * cookie turns away what comes without one, perhaps with a page of its own: that is not HQ's word.
+ */
+const HQ_HEADER = 'x-boss-hq';
+/** The longest a read may take, and how long HQ may take over one: it gives a Leader 8 seconds, and 90 for the few that are `slow`. */
+const READ_LIMIT = 100_000;
+const HQ_LIMIT = 12_000;
+const LOOK_LIMIT = 10_000;
+/** How much later than the other the usual way may answer and still be the one to keep: less once it is in doubt. */
+const GRACE = 1_000;
+const DOUBTFUL_GRACE = 300;
+const NO_ANSWER = { status: 0, body: null };
+
+/**
+ * Reads from HQ over a connection that works (ADR-0054). When the stream dies unannounced, so
+ * does the connection the browser keeps for everything else, and over HTTP/2 all of it waits
+ * there, new questions too, until the browser finds out.
+ *
+ * How long a read takes says nothing: a Leader may be slow, and must not be asked twice for it.
+ * So a read kept waiting has `health` asked both ways at once. The usual way is kept if it answers
+ * nearly as soon as the other; else everything takes the other from then on, and what waits on the
+ * usual one is asked again there. A read waits `patience` before that, and only `doubtful` after
+ * `doubt()`, until something answers. One that is still out when HQ answers what it was asked long
+ * after it has lost its answer, as when each request has a connection of its own: it goes again.
+ *
+ * `silent` is called when HQ answers neither way, while something waits for it.
+ */
+export function createReader(request, {
+  health = '/api/v1/health', patience = 9_000, doubtful = 3_000, silent = () => {}, now = Date.now,
+  setTimeout: set = setTimeout.bind(globalThis), clearTimeout: clear = clearTimeout.bind(globalThis),
+} = {}) {
+  // The page itself has just come this way.
+  let way = 0;
+  let trusted = true;
+  let looking = null;
+  /** Whether a proxy turned away what came without its cookie: then there is only the usual way. */
+  let shut = false;
+  /** When each way last had an answer. */
+  const answeredAt = [-Infinity, -Infinity];
+  /** Every read without an answer yet, as the function that asks it one way or the other. */
+  const unanswered = new Set();
+
+  const turnedAway = (response) => {
+    if (response.headers.has(HQ_HEADER) || !response.redirected && ![401, 403].includes(response.status)) return false;
+    shut = true;
+    way = 0;
+    return true;
+  };
+
+  const ask = async (path, options, which, stop) => {
+    if (which !== 0 && shut) return null;
+    try {
+      const response = await request(path, { ...options, credentials: WAYS[which], signal: stop.signal });
+      if (which === 0 || response.headers.has(HQ_HEADER)) return response;
+      turnedAway(response);
+      return null;
+    } catch {
+      return null;
+    }
+  };
+
+  /** All of an answer: one that was cut short, or is not HQ's at all, is none. */
+  const whole = async (response) => {
+    const { status } = response;
+    if (status === 204) return { status, body: null };
+    const body = await response.json().catch(() => null);
+    return body === null && response.ok ? NO_ANSWER : { status, body };
+  };
+
+  /** `since` is when HQ was asked what it has now answered this way. */
+  function answeredBy(which, since = -Infinity) {
+    way = which;
+    trusted = true;
+    answeredAt[which] = now();
+    for (const again of [...unanswered]) void again(which, since);
+  }
+
+  /** `{ status, body }` as HQ answered; status 0 for no answer, and `late` when that was for want of time. */
+  function read(path, options = {}, { within = READ_LIMIT, slow = false } = {}) {
+    const first = way;
+    return new Promise((resolve) => {
+      /** The requests out, each `{ by, at, stop }`, and the ways it has gone. */
+      const out = new Set();
+      const tried = new Set();
+      let answered = false;
+      let done = false;
+      let wait = null;
+      const finish = (result) => {
+        if (done) return;
+        done = true;
+        clear(limit);
+        clear(wait);
+        unanswered.delete(over);
+        for (const { stop } of out) stop.abort();
+        resolve(result);
+      };
+      const over = async (which, since = -Infinity) => {
+        if (done || answered) return;
+        // What is out that way may still be answered, unless HQ has answered what it was asked long after.
+        if ([...out].some((other) => other.by === which && (slow || since - other.at < HQ_LIMIT))) return;
+        const mine = { by: which, at: now(), stop: new AbortController() };
+        out.add(mine);
+        tried.add(which);
+        const response = await ask(path, options, which, mine.stop);
+        if (done || answered) return;
+        if (!response) {
+          out.delete(mine);
+          if (out.size > 0) return;
+          if (tried.size === WAYS.length) finish(NO_ANSWER);
+          else void over(1 - which);
+          return;
+        }
+        answered = true;
+        clear(wait);
+        unanswered.delete(over);
+        for (const other of out) if (other !== mine) other.stop.abort();
+        answeredBy(which, mine.at);
+        finish(await whole(response));
+      };
+      const doubt = () => {
+        wait = set(() => {
+          void look();
+          doubt();
+        }, trusted ? patience : doubtful);
+      };
+      const limit = set(() => finish({ ...NO_ANSWER, late: true }), within);
+      unanswered.add(over);
+      doubt();
+      void over(first);
+    });
+  }
+
+  /** Asks both ways, once at a time however many want to know; resolves with HQ's health. */
+  function look() {
+    if (looking) return looking.answer;
+    const stops = WAYS.map(() => new AbortController());
+    const usual = way;
+    let end;
+    let grace = null;
+    const mine = looking = {
+      at: now(),
+      answer: new Promise((resolve) => {
+        const limit = set(() => {
+          end({ ...NO_ANSWER, late: true });
+          silent();
+        }, LOOK_LIMIT);
+        end = (result) => {
+          clear(limit);
+          clear(grace);
+          if (looking === mine) looking = null;
+          for (const stop of stops) stop.abort();
+          resolve(result);
+        };
+      }),
+      stop: () => end(NO_ANSWER),
+    };
+    let failed = 0;
+    let taken = false;
+    let other = null;
+    const take = async (which, response, since) => {
+      if (taken || looking !== mine) return;
+      taken = true;
+      answeredBy(which, since);
+      end(await whole(response));
+    };
+    WAYS.forEach(async (_, which) => {
+      const response = await ask(health, { cache: 'no-store' }, which, stops[which]);
+      if (taken || looking !== mine) return;
+      if (!response) {
+        if (++failed === WAYS.length) {
+          end(NO_ANSWER);
+          silent();
+        } else if (other) other();
+      } else if (which === usual || failed) void take(which, response, mine.at);
+      else {
+        // Another read may have had its answer the usual way meanwhile.
+        other = () => (answeredAt[usual] > mine.at ? take(usual, response) : take(which, response, mine.at));
+        grace = set(other, trusted ? GRACE : DOUBTFUL_GRACE);
+      }
+    });
+    return mine.answer;
+  }
+
+  return {
+    read,
+    /**
+     * Sends what changes something: once, in doubt over the connection found to work. Turned away
+     * by a proxy for want of its cookie, it has not been to HQ, and goes the usual way.
+     */
+    async send(path, options) {
+      if (!trusted) await Promise.race([look(), new Promise((resolve) => { set(resolve, doubtful); })]);
+      const which = way;
+      const response = await request(path, { ...options, credentials: WAYS[which] });
+      return which !== 0 && turnedAway(response) ? request(path, { ...options, credentials: WAYS[0] }) : response;
+    },
+    health: () => (trusted ? read(health, { cache: 'no-store' }) : look()),
+    doubt() {
+      trusted = false;
+      // A look from before is as likely to wait for nothing as what it was to find out about; one just begun is not.
+      if (looking && now() - looking.at > 1_000) looking.stop();
+    },
+  };
 }
 
 /** Events after which the Hub's lists of Approvals and Sessions have changed. */
@@ -1940,11 +2374,11 @@ export function createPageFreshness(own, request, onChange = () => {}, {
     const result = await Promise.resolve().then(() => request('GET', '/api/v1/health')).catch(() => null);
     // Whatever asks from here on is answered afresh.
     asking = null;
+    const page = result?.status === 200 ? result.body?.page : null;
+    // No answer, as while HQ restarts, or an HQ that does not say: nothing to go by yet.
+    if (typeof page !== 'string' || page === '') return;
     const arrived = arriving;
     arriving = false;
-    const page = result?.status === 200 ? result.body?.page : null;
-    // No answer, or an HQ that does not say: nothing to go by.
-    if (typeof page !== 'string' || page === '') return;
     const stale = page !== own;
     if (stale !== state.stale) {
       state.stale = stale;
@@ -2547,7 +2981,7 @@ export function statusKey(status) {
 /** What a closed connection means for its view, by its code and reason. */
 export function closeOutcome(code, reason) {
   switch (code) {
-    case 4401: return { state: 'signedOut' };
+    case 4401: return signInEnded(code, reason) ? { state: 'signedOut' } : { state: 'reconnecting', reconnect: true };
     case 4410: return {
       state: 'ended',
       note: reason === 'closed' ? 'web.shell.closed' : reason === 'missing' ? 'web.shell.missing'

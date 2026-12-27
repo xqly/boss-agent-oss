@@ -894,7 +894,7 @@ describe('web files', () => {
   });
 
   it('never parses a string as markup or code in the page’s script', () => {
-    for (const name of ['app.js', 'logic.js', 'status.js', 'markdown.js', 'sound.js', 'icons.js', 'shells.js', 'shell-bridge.js', 'shell-frame.js']) {
+    for (const name of ['app.js', 'boot.js', 'logic.js', 'status.js', 'markdown.js', 'sound.js', 'icons.js', 'shells.js', 'shell-bridge.js', 'shell-frame.js']) {
       const source = webFile(name);
       for (const forbidden of [/\binnerHTML\b/, /\bouterHTML\b/, /insertAdjacentHTML/, /document\.write/, /\beval\s*\(/, /new Function\s*\(/]) {
         assert.doesNotMatch(source, forbidden, `${name} uses ${forbidden}`);

@@ -47,7 +47,7 @@ function page(language = 'en') {
     'el', 'clear', 'copyButton', 'debugIdValue', 'sessionFacts', 'pullRequestFacts', 'backgroundFacts', 'renderSessionState', 'statusCell', 'renderSessions', 'refreshAges',
     'confirmRow', 'killQuestion', 'askKill', 'settleKill', 'showQuestion', 'inQuestion', 'steer', 'taskLink', 'archiveButton', 'archiveHeld', 'archiveOutcomeText',
     'taskSession', 'renderTaskHead', 'taskSendable', 'attachmentsAvailable', 'renderSendButton', 'watchTableFit',
-    'columnCount', 'moreButton', 'actionsRow', 'actionsOpen', 'rowControl', 'inPlace',
+    'columnCount', 'moreButton', 'actionsRow', 'actionsOpen', 'rowControl', 'inPlace', 'internsKnown', 'sayEmpty',
   ];
   const bindings = ['state', 'keyOf', 'domKey', 'enc', 'taskHash', 'visibleSession', 'timeOf', 'scheduleSessionLayout',
     'PULL_REQUEST_REPOSITORY', 'PULL_REQUEST_STATES', 'PULL_REQUEST_ERRORS'];

@@ -57,3 +57,8 @@ browser after a day of page changes. Two things kept it old:
   few hundred bytes, and HQ reads only the files' sizes and times unless one changed.
 - The app's own parts (its frame, notifications and icon) still change only with a
   new APK.
+
+*2026-12-27:* the document names its files by the page's version, and the browser keeps
+those. The document itself is still never kept. The reload on return says *Updating to the
+new version…* instead of nothing
+([ADR-0054](./0054-the-boss-sees-what-the-connection-is-doing.md)).

@@ -8,7 +8,7 @@
 import { wireDrop, wirePaste } from './attachments.js';
 import { escapePressed, fitToText, keepDraft, putBack, readDraft } from './boxes.js';
 import { createThread, drawRows } from './threads.js';
-import { activityOf, activityStep, canArchive, changesHistory, historyLines, isArchived, sessionActions, sessionAtWork, sessionRuntimeState } from './logic.js';
+import { activityOf, activityStep, canArchive, changesHistory, historyLines, isArchived, sessionActions, sessionAtWork, sessionRuntimeState, tabStorage } from './logic.js';
 
 const keyOf = (node, id) => `${node}\u0000${id}`;
 const enc = encodeURIComponent;
@@ -23,7 +23,7 @@ export function sideChatsOf(sessions, node, taskId) {
 export function createSideChats({
   root, toggle, count, api, t, errorText, announce = () => {}, icon, messageRow, messageFacts = () => null, renderState, agentName,
   context, newId, modal, bringBack, timeOf, docked = () => {}, tray = null, lines = (all) => all,
-  storage = globalThis.sessionStorage, draftPrefix = () => 'boss.hub.draft:side:',
+  storage = tabStorage(), draftPrefix = () => 'boss.hub.draft:side:',
 }) {
   const doc = root.ownerDocument;
   const find = (part) => doc.getElementById(`task-side-${part}`);
@@ -136,21 +136,39 @@ export function createSideChats({
     return selected ? { node: task.node, session_id: selected, container: find('requests') } : null;
   }
 
+  /** False when HQ gave no answer. */
   async function load(chat) {
     const request = ++chat.request;
     const { status, body } = await api('GET', `/api/v1/nodes/${enc(chat.node)}/sessions/${enc(chat.id)}/history`);
-    if (request !== chat.request) return;
+    const last = request === chat.request;
+    if (request < (chat.answered ?? 0) || !last && status !== 200) return;
     if (status === 200) {
+      chat.answered = request;
       chat.entries = body.entries;
-      chat.session = { ...body.session, node: chat.node };
+      // One asked before the last shows its lines (as in app.js), and what it says of the Intern may be old.
+      if (last || !chat.loaded) chat.session = { ...body.session, node: chat.node };
       chat.error = null;
       chat.loaded = true;
+      if (chat.torn) chat.draft = chat.draft.slice(chat.torn);
+      chat.torn = 0;
       if (chat.pending && body.entries.some((entry) => entry.kind === 'prompt' && entry.at >= chat.pending.at - 60_000 && entry.text === chat.pending.text)) chat.pending = null;
-      void markRead(chat);
-    } else {
+      if (last) void markRead(chat);
+    } else if (status !== 0 || !chat.loaded) {
       chat.error = status === 404 ? null : errorText(status, body);
     }
     render();
+    return status !== 0;
+  }
+
+  /**
+   * The page was not told of everything (ADR-0054): the side chat shown is read again now, the
+   * others as they are shown. What was written of a reply by now has a hole in it, and goes then.
+   * False when HQ gave no answer.
+   */
+  async function reread() {
+    for (const chat of chats.values()) chat.torn = chat.draft.length;
+    const chat = [...chats.values()].find(shown);
+    return chat ? load(chat) : true;
   }
 
   function scheduleLoad(chat, ms = 200) {
@@ -452,7 +470,10 @@ export function createSideChats({
       if (shown(chat)) schedule();
       return;
     }
-    if (event.type === 'turn.output' || event.type === 'turn.completed' || event.type === 'session.exited') chat.draft = '';
+    if (event.type === 'turn.output' || event.type === 'turn.completed' || event.type === 'session.exited') {
+      chat.draft = '';
+      chat.torn = 0;
+    }
     if (!changesHistory(event)) return;
     if (shown(chat)) scheduleLoad(chat);
     else chat.loaded = false;
@@ -534,5 +555,5 @@ export function createSideChats({
     if (target !== null || available()) open(target);
   });
 
-  return { available, startsWithFiles, render, open, close, isOpen, dock, onEvent, start, forget, schedule };
+  return { available, startsWithFiles, render, open, close, isOpen, dock, onEvent, reread, start, forget, schedule, keep: thread.keep };
 }

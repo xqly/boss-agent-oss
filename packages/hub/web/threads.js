@@ -73,12 +73,13 @@ export function createThread({ scroller, list = scroller, jump = null }) {
     return [...list.children].find((child) => child.dataset?.line === at.key) ?? null;
   }
 
-  function restore(at) {
+  /** `from` is where the scroller began on the screen when `at` was taken: what stands above it may have grown since. */
+  function restore(at, from = scroller.getBoundingClientRect().top) {
     if (at.end) {
       scroller.scrollTop = scroller.scrollHeight;
     } else {
       const row = rowAgain(at);
-      if (row) scroller.scrollTop = scroller.scrollTop + row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - at.offset;
+      if (row) scroller.scrollTop = scroller.scrollTop + row.getBoundingClientRect().top - from - at.offset;
       else scroller.scrollTop = at.y;
     }
     lastTop = scroller.scrollTop;
@@ -96,9 +97,10 @@ export function createThread({ scroller, list = scroller, jump = null }) {
   function keep(redraw, bookmark = null) {
     if (!shown()) return redraw();
     const at = bookmark ?? position();
+    const from = bookmark ? undefined : scroller.getBoundingClientRect().top;
     pending = false;
     const result = redraw();
-    restore(at);
+    restore(at, from);
     pinned = at.end || atEnd();
     renderJump();
     return result;

@@ -57,7 +57,7 @@ function runsOf(tokens) {
 self.onmessage = async ({ data }) => {
   try {
     if (typeof data.text !== 'string' || data.text.length > 1024 * 1024 || !Object.hasOwn(dependencies, data.language)) throw new Error();
-    for (const language of ['core', ...dependencies[data.language]]) await import(`/prism/${language}.js`);
+    for (const language of ['core', ...dependencies[data.language]]) await import(`./prism/${language}.js`);
     const colours = runsOf(globalThis.Prism.tokenize(data.text, globalThis.Prism.languages[data.language]));
     self.postMessage(colours, [colours.runs.buffer]);
   } catch { self.postMessage({ runs: null }); }
