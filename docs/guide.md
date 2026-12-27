@@ -259,6 +259,8 @@ Feishu, Telegram and DingTalk.
 - **Back** closes what lies over the page, then goes to the page before.
 - **While you scroll**, the top bar folds into a strip that names the page; a tap on it brings the bar back, and so does reaching the newest message or the list's top.
 
+**The connection** says what it is doing ([ADR-0054](./adr/0054-the-boss-sees-what-the-connection-is-doing.md)). Opening the page or the app shows that it is connecting, that this is slow, or what is wrong: no network, HQ out of reach, or HQ not running, as during an update. It tries again by itself, and **Retry now** does so at once. When the connection drops while you read, what you are reading stays, and a line at the top says that it is reconnecting and how old what you see is.
+
 Added to the home screen (in the browser's menu, *Add to Home screen* or *Install app*), the page opens on its own, with none of the browser's bars ([ADR-0045](./adr/0045-the-work-takes-the-room.md)).
 
 **From the terminal**, `boss logs [intern-or-project] [-f]` shows what tasks did — prompts, output, tools, and every Approval with how it was decided — straight from the EventLog, with the Leader running or not.

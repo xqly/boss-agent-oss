@@ -10,7 +10,7 @@ function keyOf(tab) {
  * while it stands by: a dot in its hue before the ×, the word in the tooltip and for
  * screen readers. A phone lists the tabs instead (phone.js), and hears of each change.
  */
-export function createWorkspaceTabs({ root, icon, t, navigate, onClose, changed = () => {}, markOf = () => null, storage = () => sessionStorage }) {
+export function createWorkspaceTabs({ root, icon, t, navigate, onClose, changed = () => {}, markOf = () => null, storage }) {
   const tabs = new Map();
   const rows = new Map();
   let user = null;

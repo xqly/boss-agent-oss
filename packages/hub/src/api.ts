@@ -16,6 +16,7 @@ import { ChannelSetupError, type ChannelSetup } from './channels.js';
 import { HubUpdateError, type HubSelfUpdate } from './self-update.js';
 import { english, type MessageKey } from '@boss/i18n';
 import type { EventFeed } from './feed.js';
+import { sendText } from './packing.js';
 import { MAX_PASSWORD_LENGTH } from './passwords.js';
 import { NodeOfflineError, QueryTimeoutError } from './registry.js';
 import type { NodeRegistry } from './registry.js';
@@ -2344,9 +2345,7 @@ async function sendPackage(req: IncomingMessage, res: ServerResponse, android: A
 }
 
 export function sendJson(res: ServerResponse, status: number, body: unknown): void {
-  const text = JSON.stringify(body);
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(text) });
-  res.end(text);
+  sendText(res.req, res, status, JSON.stringify(body), { 'Content-Type': 'application/json; charset=utf-8' });
 }
 
 export function sendError(res: ServerResponse, status: number, code: string, message: string, extra: Record<string, unknown> = {}): void {

@@ -84,7 +84,8 @@ export function createTodos({ elements, api, t, errorText, confirmation, ago, wh
       state.todos = sortTodos(res.body.todos);
       state.loaded = true;
       if (state.notice?.read) state.notice = null;
-    } else {
+    } else if (res.status !== 0 || !state.loaded) {
+      // HQ out of reach takes nothing from a list already here, and the page says that it is.
       state.notice = { tone: 'error', text: errorText(res.status, res.body), read: true };
     }
     if (state.editing && !state.todos.some((todo) => todo.id === state.editing.id)) state.editing = null;

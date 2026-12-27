@@ -278,6 +278,7 @@
   },
   "web": {
     "language": "언어",
+    "loading": "불러오는 중…",
     "archive": {
       "action": "보관",
       "restore": "복원",
@@ -305,6 +306,19 @@
       "wrongPassword": "사용자 이름과 비밀번호가 일치하지 않습니다.",
       "throttled": "로그인 실패가 너무 많습니다. 15분 후에 다시 시도하세요.",
       "signedOut": "로그인이 만료되었습니다. 다시 로그인하세요."
+    },
+    "boot": {
+      "connecting": "본부에 연결 중…",
+      "slow": "연결이 느립니다. 계속 시도하는 중",
+      "offline": "네트워크에 연결되어 있지 않습니다",
+      "phoneOffline": "휴대폰이 네트워크에 연결되어 있지 않습니다",
+      "unreachable": "본부에 연결할 수 없습니다",
+      "timedOut": "본부에 연결할 수 없습니다: 시간 초과",
+      "answered": "본부에 연결할 수 없습니다: 응답 {status}",
+      "down": "본부가 실행 중이 아닙니다. 업데이트 중일 수 있습니다",
+      "updating": "새 버전으로 업데이트 중…",
+      "retry": "지금 다시 시도",
+      "changeAddress": "본부 주소 변경"
     },
     "sound": {
       "enable": "알림음 켜기",
@@ -362,9 +376,9 @@
     },
     "topbar": {
       "connecting": "연결 중…",
-      "reconnecting": "다시 연결 중…",
       "live": "실시간",
-      "signOut": "로그아웃"
+      "signOut": "로그아웃",
+      "lost": "다시 연결 중… {time} 기준 내용"
     },
     "nodes": {
       "title": "리더",
@@ -381,7 +395,6 @@
     "waiting": {
       "title": "결재 대기",
       "empty": "결재 대기 중인 항목이 없습니다.",
-      "reconnecting": "다시 연결하는 중입니다. 이 목록은 최신이 아닐 수 있습니다.",
       "arrived": "결재 대기: {node}의 {what}",
       "countOpen": "처리 대기 {count}건",
       "countHeld": "지금은 처리할 수 없음 {count}건",
@@ -2093,8 +2106,16 @@
       "unreachable": "{address}에 연결할 수 없습니다. 주소와 네트워크를 확인한 후 다시 시도하세요."
     },
     "page": {
-      "unreachable": "본부에 연결할 수 없습니다. 네트워크를 확인한 후 다시 시도하세요.",
-      "retry": "다시 시도",
+      "connecting": "본부에 연결 중…",
+      "slow": "연결이 느립니다. 계속 시도하는 중",
+      "offline": "휴대폰이 네트워크에 연결되어 있지 않습니다",
+      "unreachable": "본부에 연결할 수 없습니다",
+      "timedOut": "본부에 연결할 수 없습니다: 시간 초과",
+      "notFound": "본부에 연결할 수 없습니다: 주소를 찾을 수 없음",
+      "insecure": "본부에 연결할 수 없습니다: 인증서가 올바르지 않음",
+      "answered": "본부에 연결할 수 없습니다: 응답 {status}",
+      "down": "본부가 실행 중이 아닙니다. 업데이트 중일 수 있습니다",
+      "retry": "지금 다시 시도",
       "downloadUnavailable": "앱에서는 파일을 다운로드할 수 없습니다. 브라우저에서 본부를 열어 다운로드하세요."
     },
     "notifications": {

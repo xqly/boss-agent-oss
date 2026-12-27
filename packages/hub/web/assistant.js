@@ -152,9 +152,14 @@ export function createAssistant({ elements, api, t, errorText, markdown, nodes, 
     const res = await api('GET', '/api/v1/assistant');
     if (request !== state.request) return;
     if (res.status !== 200) {
+      // HQ out of reach takes nothing from a conversation already here, and the page says that it is.
+      if (res.status === 0 && state.loaded) return;
+      state.unread = true;
       setResult(result, 'error', errorText(res.status, res.body));
       return;
     }
+    if (state.unread) setResult(result, '', '');
+    state.unread = false;
     // A gap between what was read before and the newest page would hide entries: start again from the newest.
     const known = [...state.entries.keys()];
     const first = res.body.entries[0]?.seq;
@@ -799,5 +804,5 @@ export function createAssistant({ elements, api, t, errorText, markdown, nodes, 
   stop.addEventListener('click', () => void halt());
   more.addEventListener('click', () => void earlier());
   unavailable.querySelector('.assistant-open-settings')?.addEventListener('click', () => openSettings?.());
-  return { state, load, schedule, delta, activity, render, renderSend, restoreDraft, plan, follow: thread.follow, atEnd: thread.atEnd };
+  return { state, load, schedule, delta, activity, render, renderSend, restoreDraft, plan, follow: thread.follow, atEnd: thread.atEnd, keep: thread.keep };
 }

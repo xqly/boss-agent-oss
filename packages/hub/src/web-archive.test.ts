@@ -169,7 +169,7 @@ describe('web archive interactions', () => {
   });
 
   it('ignores an older current-list response after completed work has been removed', async () => {
-    const { view, context, timers } = page(['scheduleRefresh', 'setApprovals']);
+    const { view, context, timers } = page(['scheduleRefresh', 'refreshLists', 'takeLists', 'takeSessions', 'takeNodes', 'setApprovals']);
     open(view);
     const answers: Array<(result: any) => void> = [];
     context.api = () => new Promise((done) => answers.push(done));

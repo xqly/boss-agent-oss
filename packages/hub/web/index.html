@@ -15,11 +15,28 @@
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#171717" />
     <!-- HQ writes in the version of the page as it serves it, so a copy kept by a phone knows it is old (ADR-0047). -->
     <meta name="boss-page" content="" />
+    <!-- Which languages HQ has, and its own, written in as it serves the page. -->
+    <meta name="boss-languages" content="" />
     <link rel="stylesheet" href="/app.css" />
     <!-- No inline script or style anywhere: the CSP forbids both, and agent text is rendered here. -->
+    <script type="module" src="/boot.js"></script>
     <script type="module" src="/app.js"></script>
   </head>
   <body>
+    <!-- What the page says until it has HQ's answer (boot.js, ADR-0054). HQ writes its words in, in every language it has. -->
+    <section id="boot" class="boot" data-words="">
+      <div class="boot-box">
+        <img class="boot-mark" src="/favicon.svg" alt="" decoding="sync" />
+        <p id="boot-state" class="boot-state" role="status" data-i18n="web.boot.connecting">Connecting to HQ…</p>
+        <p id="boot-address" class="boot-address"></p>
+        <div id="boot-actions" class="boot-actions" hidden>
+          <button id="boot-retry" type="button" class="primary" data-i18n="web.boot.retry">Retry now</button>
+          <!-- Inside the Android app only, which knows HQ by an address. -->
+          <button id="boot-change" type="button" class="ghost" hidden data-i18n="web.boot.changeAddress">Change HQ address</button>
+        </div>
+      </div>
+    </section>
+
     <section id="login" class="login" hidden>
       <form id="login-form" class="login-box">
         <h1 class="brand brand-lg"><img class="brand-mark" src="/favicon.svg" alt="" />Boss <span>Agent</span></h1>
@@ -106,6 +123,9 @@
         </div>
       </header>
 
+      <!-- On a phone, whose bar folds: the link is lost, and since when. A wide screen's bar says it itself. -->
+      <p id="link-line" class="link-line" role="status" hidden></p>
+
       <nav id="workspace-tabs" class="workspace-tabs" aria-label="Open tabs" data-i18n-aria-label="web.tabs.title" hidden></nav>
 
       <aside id="navigation" class="sidebar" aria-labelledby="navigation-title" tabindex="-1">
@@ -151,8 +171,7 @@
               <span id="waiting-count-label" class="visually-hidden"></span>
             </h2>
           </div>
-          <p id="waiting-link" class="note warn" hidden data-i18n="web.waiting.reconnecting">Reconnecting. This list may be out of date.</p>
-          <p id="waiting-empty" class="empty" data-i18n="web.waiting.empty">Nothing is awaiting your call.</p>
+          <p id="waiting-empty" class="empty" data-i18n="web.loading">Loading…</p>
           <div id="approvals" class="cards"></div>
         </section>
 
@@ -191,7 +210,7 @@
                   <div id="task-dismiss" class="task-dismiss" hidden></div>
                 </div>
                 <ol id="task-lines" class="transcript"></ol>
-                <p id="task-empty" class="empty" data-i18n="web.task.empty" hidden>Nothing has been said in this task yet.</p>
+                <p id="task-empty" class="empty" data-i18n="web.loading" hidden>Loading…</p>
               </div>
             </div>
             <button id="task-jump" type="button" class="jump" hidden><span class="icon" data-icon="arrow-down"></span><span class="visually-hidden" data-i18n="web.task.jumpLatest">Jump to latest</span></button>
@@ -535,7 +554,7 @@
             <label id="sessions-filter-field" class="filter"><span data-i18n="web.sessions.show">Show</span> <select id="sessions-filter"></select></label>
           </div>
           <p id="sessions-result" class="result" role="status"></p>
-          <p id="sessions-empty" class="empty" data-i18n="web.sessions.empty">No interns.</p>
+          <p id="sessions-empty" class="empty" data-i18n="web.loading">Loading…</p>
           <p id="sessions-none" class="empty" data-i18n="web.sessions.noMatch" hidden>No tasks match this filter.</p>
           <p id="archive-result" class="result" role="status"></p>
           <!-- A phone's list, in groups by what each Intern needs of the Boss; a wide screen has the table (ADR-0053). -->

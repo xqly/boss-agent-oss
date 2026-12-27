@@ -13,6 +13,8 @@ A Leader (`node`) is always named in the URL path or in the envelope around an e
 - **Encoding:** except file content downloads, request and response bodies are JSON (`application/json; charset=utf-8`). A request body is limited to 64 KiB. Times are milliseconds since the epoch, in HQ's clock.
 - **CORS:** there is none. The page is same-origin and native apps are not browsers.
 - **Caching:** every API response carries `Cache-Control: no-store`.
+- **HQ's own answers:** every one carries `X-Boss-HQ: 1`. One without it is a proxy's, whatever its status says.
+- **Compression:** an answer of 1400 bytes or more comes with `Content-Encoding: br` or `gzip` to a client whose `Accept-Encoding` names one.
 
 ## Authentication
 
@@ -1183,15 +1185,20 @@ wss://<hub>/api/v1/stream[?recent=<n>&since=<seq>&epoch=<hub_epoch>]
    ```json
    { "t": "auth", "token": "bau_…" }
    ```
-   The token never appears in the URL, so it stays out of proxy logs and history. A missing, wrong or slow token, or a badge, closes the socket with **4401**, and the Admin's with **4403**. The stream carries only your own Leaders' frames.
+   The token never appears in the URL, so it stays out of proxy logs and history. A missing or wrong token, or a badge, closes the socket with **4401**, and the Admin's with **4403**. A token that did not come in time closes it with 4401 too, with the reason `auth required`: nothing is wrong with that one. The stream carries only your own Leaders' frames.
 2. **Origin.** A browser's `Origin` must be HQ's own, or one listed in HQ's `allowedOrigins`, otherwise the upgrade is refused with 403. Native apps send no `Origin` and are not affected.
 3. **HQ answers `hello`:**
    ```json
-   { "t": "hello", "hub_epoch": "k3j…", "seq": 1234, "now": 1790000000000 }
+   { "t": "hello", "hub_epoch": "k3j…", "seq": 1234, "now": 1790000000000, "pings": true }
    ```
-   `seq` is the newest sequence number at this moment. `now - Date.now()` is the client's clock skew.
+   `seq` is the newest sequence number at this moment. `now - Date.now()` is the client's clock skew. `pings` says that this HQ answers `ping` (step 6); an older one leaves it out.
 4. **Backlog.** If `since` was given, HQ then sends every buffered frame after it, or a `resync` frame. With `recent`, an initial connection without `since`, or a connection that needs `resync`, then receives your newest retained frames, oldest first. `recent` is a positive integer capped at 1000; absent or invalid values request no initial history. A valid resume cursor takes precedence and does not repeat the recent backlog. Replay and live subscription happen in the same tick.
-5. **Live frames** follow until either side closes. The client sends nothing more after `auth`.
+5. **Live frames** follow until either side closes.
+6. **Ask whether the connection still works** at any time after `hello`, if it said `pings`:
+   ```json
+   { "t": "ping", "id": 7 }
+   ```
+   HQ answers `{ "t": "pong", "id": 7 }`. It answers nothing else a client sends after `auth`. A phone's sleep or a change of network can take a connection away with neither end told, and a browser does not tell its page of HQ's WebSocket pings ([ADR-0054](./adr/0054-the-boss-sees-what-the-connection-is-doing.md)). The page asks when it comes back into view, when the network changes and every 25 s while it is in view.
 
 ### Frames
 
@@ -1314,7 +1321,7 @@ for 300 recent frames on opening and resync.
 
 A stream client that falls more than 8 MiB behind is disconnected, and resumes the same way.
 
-Reconnect with backoff: the page starts at 1 s and doubles up to 30 s.
+Reconnect with backoff: the page starts at 1 s and doubles up to 5 s while it is in view, and up to 30 s while it is not.
 
 ### Close codes
 
@@ -1322,6 +1329,7 @@ Reconnect with backoff: the page starts at 1 s and doubles up to 30 s.
 |---|---|---|
 | 1001 | HQ is shutting down | Reconnect with backoff |
 | 4401 | Unauthorised, or the sign-in has ended: expired, signed out, the password changed or reset, or the User disabled | Stop, and sign in again |
+| 4401 with the reason `auth required` | No sign-in came within 5 s | Reconnect with backoff |
 | 4403 | The Admin has no Leaders to follow | Stop |
 
 ## Push notifications

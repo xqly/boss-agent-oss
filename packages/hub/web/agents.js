@@ -77,7 +77,7 @@ export function createAgentsView({ root, result, api, el, icon, confirmation, sh
     view.loading = !view.state;
     view.refreshing = refresh;
     render();
-    const { status, body } = await api('GET', `/api/v1/nodes/${enc(node)}/agents${refresh ? '?refresh=1' : ''}`);
+    const { status, body } = await api('GET', `/api/v1/nodes/${enc(node)}/agents${refresh ? '?refresh=1' : ''}`, undefined, undefined, { slow: true });
     if (mine !== request || view.node !== node) return;
     view.loading = false;
     view.refreshing = false;

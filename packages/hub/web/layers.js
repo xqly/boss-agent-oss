@@ -152,6 +152,11 @@ export function createLayers({ history: browser, location, active, list, isList,
       report();
     },
 
+    /** Closes whatever lies over the page, as Back would. */
+    close() {
+      open?.close();
+    },
+
     /** Says where Back stands after a step that `arrived` did not follow: the Admin's page has no layers and no list. */
     report,
 

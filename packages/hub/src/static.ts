@@ -3,8 +3,9 @@ import { readFile, stat } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { availableLanguages, localesDir, resolveLanguage } from '@boss/i18n';
+import { availableLanguages, localesDir, negotiate, resolveLanguage } from '@boss/i18n';
 import { SHELL_DOCUMENT_HEADERS } from './csp.js';
+import { pack, packingFor, type Packing } from './packing.js';
 
 /**
  * The web page's files, by name.
@@ -14,9 +15,10 @@ import { SHELL_DOCUMENT_HEADERS } from './csp.js';
  * saved next to the page — to leak.
  */
 const FILES: Record<string, { file: string; type: string; headers?: Readonly<Record<string, string>> }> = {
-  '/': { file: 'index.html', type: 'text/html; charset=utf-8' },
   '/index.html': { file: 'index.html', type: 'text/html; charset=utf-8' },
   '/app.js': { file: 'app.js', type: 'text/javascript; charset=utf-8' },
+  // What the page says until it has HQ's answer (ADR-0054).
+  '/boot.js': { file: 'boot.js', type: 'text/javascript; charset=utf-8' },
   '/logic.js': { file: 'logic.js', type: 'text/javascript; charset=utf-8' },
   '/workspace-tabs.js': { file: 'workspace-tabs.js', type: 'text/javascript; charset=utf-8' },
   '/skills.js': { file: 'skills.js', type: 'text/javascript; charset=utf-8' },
@@ -85,91 +87,208 @@ export function defaultWebRoot(): string {
   return resolve(dirname(fileURLToPath(import.meta.url)), '..', 'web');
 }
 
-/** Where index.html takes the version of the page it was served with. */
-const VERSION_MARK = '<meta name="boss-page" content="" />';
-
-/** Every file of the page, by the name it is served under, catalogs included. */
-function pageFiles(webRoot: string): Array<[name: string, path: string]> {
-  const own = new Map(Object.values(FILES).map(({ file }) => [`/${file}`, join(webRoot, file)] as [string, string]));
-  const catalogs = availableLanguages().map((tag) => [`/locales/${tag}.json`, join(localesDir(), `${tag}.json`)] as [string, string]);
-  return [...own, ...Object.entries(SCRIPTS), ...Object.entries(STYLES), ...catalogs];
+/** How a file is answered: its type, and the headers it has of its own. */
+interface Kind {
+  type: string;
+  headers?: Readonly<Record<string, string>>;
 }
 
-const versions = new Map<string, { seen: string; version: string }>();
+/** One file of the page, as it was when its version was read. */
+interface Served extends Kind {
+  body: Buffer;
+  packed?: Map<Packing, Promise<Buffer>>;
+}
+
+/** One version of the page: every file of it, by the name it is served under, and its document in each language asked for. */
+interface Page {
+  version: string;
+  files: ReadonlyMap<string, Served>;
+  documents: Map<string, Served>;
+}
+
+/** Where every file of the page is, catalogs included, by the name it is served under. */
+function pageFiles(webRoot: string): Array<Kind & { name: string; path: string }> {
+  return [
+    ...Object.entries(FILES).map(([name, { file, ...kind }]) => ({ name, path: join(webRoot, file), ...kind })),
+    ...Object.entries(SCRIPTS).map(([name, path]) => ({ name, path, type: 'text/javascript; charset=utf-8' })),
+    ...Object.entries(STYLES).map(([name, path]) => ({ name, path, type: 'text/css; charset=utf-8' })),
+    ...availableLanguages().map((tag) => ({ name: `/locales/${tag}.json`, path: join(localesDir(), `${tag}.json`), type: 'application/json; charset=utf-8' })),
+  ];
+}
+
+const pages = new Map<string, { seen: string; page: Page }>();
+const looks = new Map<string, Promise<Page>>();
 
 /**
- * Which page HQ serves now: a digest of all its files. They are read from the checkout on
- * every request, so a fast-forward changes the page, and this, with no restart. A page
- * compares it with the one it was served with, and reloads when they differ (ADR-0047).
- * The files are read again only when one's size or time has changed.
+ * The page as its files are now. They are looked at on every request, so a fast-forward of
+ * the checkout changes the page, and its version, with no restart; they are read again only
+ * when one's size or time has changed. A page asks for its files all at once, so requests
+ * that come during a look share it.
  */
-export async function pageVersion(webRoot: string): Promise<string> {
-  const files = pageFiles(webRoot);
-  const seen = (await Promise.all(files.map(async ([name, path]) => {
+function currentPage(webRoot: string): Promise<Page> {
+  let look = looks.get(webRoot);
+  if (!look) {
+    look = lookAt(webRoot).finally(() => looks.delete(webRoot));
+    looks.set(webRoot, look);
+  }
+  return look;
+}
+
+/** All of them at once: what a version names is exactly what was hashed into it, so it can be kept under that name. */
+async function lookAt(webRoot: string): Promise<Page> {
+  const listed = pageFiles(webRoot);
+  const seen = (await Promise.all(listed.map(async ({ name, path }) => {
     const found = await stat(path).catch(() => null);
     return `${name}:${found ? `${found.size}:${found.mtimeMs}` : '-'}`;
   }))).join('\n');
-  const known = versions.get(webRoot);
-  if (known?.seen === seen) return known.version;
+  const known = pages.get(webRoot);
+  if (known?.seen === seen) return known.page;
+  const bodies = await Promise.all(listed.map(({ path }) => readFile(path).catch(() => null)));
   const hash = createHash('sha256');
-  for (const [name, path] of files) {
-    const body = await readFile(path).catch(() => null);
+  const files = new Map<string, Served>();
+  for (const [index, { name, type, headers }] of listed.entries()) {
+    const body = bodies[index] ?? null;
     hash.update(`${name}\0${body ? body.length : -1}\0`);
-    if (body) hash.update(body);
+    if (!body) continue;
+    hash.update(body);
+    files.set(name, { body, type, ...(headers ? { headers } : {}) });
   }
-  const version = hash.digest('hex').slice(0, 16);
-  versions.set(webRoot, { seen, version });
-  return version;
+  const page: Page = { version: hash.digest('hex').slice(0, 16), files, documents: new Map() };
+  pages.set(webRoot, { seen, page });
+  return page;
 }
+
+/**
+ * Which page HQ serves now: a digest of all its files. A page compares it with the one it
+ * was served with, and reloads when they differ (ADR-0047).
+ */
+export async function pageVersion(webRoot: string): Promise<string> {
+  return (await currentPage(webRoot)).version;
+}
+
+/** Where index.html takes the version of the page it was served with, and which languages there are. */
+const VERSION_MARK = '<meta name="boss-page" content="" />';
+const LANGUAGES_MARK = '<meta name="boss-languages" content="" />';
+/** What index.html loads, by the name it has in `web/`. */
+const LOADED = /(<(?:link rel="stylesheet" href|script type="module" src|img class="[\w-]+" src)=")(\/[\w-]+\.\w+)"/g;
+const ENTRY = '<script type="module" src="/app.js"></script>';
+
+const escapeHtml = (text: string): string => text.replace(/[&<>"]/g, (char) => `&#${char.charCodeAt(0)};`);
+
+/**
+ * The modules `entry` needs before it runs, itself first. The browser is told of them all
+ * at once; else it learns of each only once the one that imports it has arrived.
+ */
+function modulesOf(files: Page['files'], entry: string): string[] {
+  const found = new Set([entry]);
+  for (const name of found) {
+    const text = files.get(name)?.body.toString('utf8') ?? '';
+    for (const match of text.matchAll(/^(?:import\s[^'";]*?\sfrom\s+|import\s+|const \w+ = await import\()'\.(\/[\w-]+\.js)'/gm)) {
+      if (files.has(match[1]!)) found.add(match[1]!);
+    }
+  }
+  return [...found];
+}
+
+/**
+ * index.html as `language` reads it. It names its files by version, so that a phone keeps
+ * them, and says which version it is, which languages there are, and what to say while HQ
+ * has not answered: those words are needed when a catalog may not come (ADR-0054).
+ */
+function documentIn(page: Page, language: string, fallback: string): Served | null {
+  const key = `${language} ${fallback}`;
+  const known = page.documents.get(key);
+  if (known) return known;
+  const source = page.files.get('/index.html');
+  if (!source) return null;
+  const languages = availableLanguages();
+  const words = Object.fromEntries(languages.map((tag) => [tag, bootWords(page, tag)]));
+  const own = { ...words.en, ...words[language] };
+  const at = (name: string) => `/v/${page.version}${name}`;
+  const body = source.body.toString('utf8')
+    .replace(ENTRY, () => `${modulesOf(page.files, '/app.js').map((name) => `<link rel="modulepreload" href="${at(name)}" />`).join('\n    ')}\n    ${ENTRY}`)
+    .replace(LOADED, (match, start: string, name: string) => (page.files.has(name) ? `${start}${at(name)}"` : match))
+    .replace('<html lang="en">', () => `<html lang="${escapeHtml(language)}">`)
+    .replace(VERSION_MARK, () => `<meta name="boss-page" content="${page.version}" />`)
+    .replace(LANGUAGES_MARK, () => `<meta name="boss-languages" content="${escapeHtml(JSON.stringify({ languages, default: fallback }))}" />`)
+    .replace(' data-words=""', () => ` data-words="${escapeHtml(JSON.stringify(words))}"`)
+    .replace(/(data-i18n="web\.boot\.(\w+)"[^>]*>)[^<]*</g, (match, start: string, name: string) => (own[name] ? `${start}${escapeHtml(own[name])}<` : match));
+  const served = { body: Buffer.from(body), type: source.type };
+  page.documents.set(key, served);
+  return served;
+}
+
+function bootWords(page: Page, tag: string): Record<string, string> {
+  try {
+    const catalog = JSON.parse(page.files.get(`/locales/${tag}.json`)?.body.toString('utf8') ?? '') as { web?: { boot?: Record<string, string> } };
+    return catalog.web?.boot ?? {};
+  } catch {
+    return {};
+  }
+}
+
+/** The catalog a browser's own languages get, else HQ's `language`. */
+function languageFor(req: IncomingMessage, language: string | null): string {
+  const wanted = String(req.headers['accept-language'] ?? '').split(',', 20).map((entry) => entry.split(';')[0]!.trim());
+  return negotiate([...wanted, language], availableLanguages());
+}
+
+/**
+ * A browser restoring a page (a phone's app or tab brought back, Back) uses a kept copy
+ * without asking, even one marked no-cache, and then reads the catalogs afresh: an old
+ * page with new words shows the keys the new one dropped.
+ */
+const NEVER_KEPT = 'no-store';
+/** One version's file never changes, so a phone that has it does not ask again (ADR-0054). */
+const KEPT = 'public, max-age=31536000, immutable';
 
 /**
  * Serves the page, and the words it needs: `/i18n.js`, `/locales/index.json` (which
  * languages there are, and the Hub's own), and `/locales/<tag>.json` for each of them.
- * A catalog is named only if it is one of the languages found, so the path is never
- * built from what the request said.
+ * A file is found only by a name on the list, so no path is built from what the request
+ * said.
+ *
+ * `/v/<version>/<name>` is the same file, for the browser to keep. A page older than the
+ * files are now gets the file as it is now, which is not kept: that page learns that it is
+ * old, and reloads (ADR-0047).
  */
 export async function serveStatic(req: IncomingMessage, res: ServerResponse, webRoot: string, language: string | null = null): Promise<void> {
   const path = new URL(req.url ?? '/', 'http://hub.invalid').pathname;
   if (req.method !== 'GET' && req.method !== 'HEAD') return notFound(res);
   if (path === '/locales/index.json') {
-    const available = availableLanguages();
-    const body = Buffer.from(JSON.stringify({ languages: available, default: resolveLanguage(language) }));
-    return send(req, res, body, 'application/json; charset=utf-8');
+    const body = Buffer.from(JSON.stringify({ languages: availableLanguages(), default: resolveLanguage(language) }));
+    return send(req, res, { body, type: 'application/json; charset=utf-8' }, NEVER_KEPT);
   }
-  const locale = /^\/locales\/([A-Za-z0-9-]+)\.json$/.exec(path)?.[1];
-  const file: { path: string; type: string; headers?: Readonly<Record<string, string>> } | null =
-    SCRIPTS[path]
-      ? { path: SCRIPTS[path], type: 'text/javascript; charset=utf-8' }
-      : STYLES[path]
-        ? { path: STYLES[path], type: 'text/css; charset=utf-8' }
-      : locale !== undefined
-        ? availableLanguages().includes(locale)
-          ? { path: join(localesDir(), `${locale}.json`), type: 'application/json; charset=utf-8' }
-          : null
-        : FILES[path]
-          ? { path: join(webRoot, FILES[path].file), type: FILES[path].type, headers: FILES[path].headers }
-          : null;
-  if (!file) return notFound(res);
-  // Taken before the file is read: a page newer than its version only reloads once more.
-  const version = FILES[path]?.file === 'index.html' ? await pageVersion(webRoot) : null;
-  let body: Buffer;
-  try {
-    body = await readFile(file.path);
-  } catch {
-    return notFound(res);
+  const page = await currentPage(webRoot);
+  if (path === '/' || path === '/index.html') {
+    const document = documentIn(page, languageFor(req, language), resolveLanguage(language));
+    if (!document) return notFound(res);
+    res.setHeader('Vary', 'Accept-Language');
+    return send(req, res, document, NEVER_KEPT);
   }
-  if (version !== null) body = Buffer.from(body.toString('utf8').replace(VERSION_MARK, `<meta name="boss-page" content="${version}" />`));
+  const versioned = /^\/v\/([0-9a-f]{16})(\/.+)$/.exec(path);
+  const name = versioned?.[2] ?? path;
+  const served = name === '/index.html' ? null : page.files.get(name);
+  if (!served) return notFound(res);
   // A document with its own policy replaces the page's: its CSP and framing headers.
-  for (const [name, value] of Object.entries(file.headers ?? {})) res.setHeader(name, value);
-  send(req, res, body, file.type);
+  for (const [header, value] of Object.entries(served.headers ?? {})) res.setHeader(header, value);
+  return send(req, res, served, versioned?.[1] === page.version ? KEPT : NEVER_KEPT);
 }
 
-function send(req: IncomingMessage, res: ServerResponse, body: Buffer, type: string): void {
-  // Never kept. A browser restoring a page (a phone's app or tab brought back, Back)
-  // uses a kept copy without asking, even one marked no-cache, and then reads the
-  // catalogs afresh: an old page with new words shows the keys the new one dropped.
-  // Nothing is lost: with no validator, every load already fetched every file whole.
-  res.writeHead(200, { 'Content-Type': type, 'Content-Length': body.length, 'Cache-Control': 'no-store' });
+async function send(req: IncomingMessage, res: ServerResponse, served: Served, cache: string): Promise<void> {
+  // A picture is packed as it is.
+  const packs = served.type !== 'image/png';
+  const packing = packs ? packingFor(req, served.body.length) : null;
+  let body = served.body;
+  if (packing) {
+    served.packed ??= new Map();
+    let packed = served.packed.get(packing);
+    if (!packed) served.packed.set(packing, packed = pack(served.body, packing));
+    body = await packed;
+    res.setHeader('Content-Encoding', packing);
+  }
+  if (packs) res.appendHeader('Vary', 'Accept-Encoding');
+  res.writeHead(200, { 'Content-Type': served.type, 'Content-Length': body.length, 'Cache-Control': cache });
   res.end(req.method === 'HEAD' ? undefined : body);
 }
 

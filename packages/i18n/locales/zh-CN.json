@@ -278,6 +278,7 @@
   },
   "web": {
     "language": "语言",
+    "loading": "正在读取…",
     "archive": {
       "action": "归档",
       "restore": "恢复",
@@ -305,6 +306,19 @@
       "wrongPassword": "用户名与密码不匹配。",
       "throttled": "登录失败次数过多，请 15 分钟后再试。",
       "signedOut": "你的登录已失效，请重新登录。"
+    },
+    "boot": {
+      "connecting": "正在连接总部…",
+      "slow": "连接较慢，仍在尝试",
+      "offline": "没有网络",
+      "phoneOffline": "手机没有网络",
+      "unreachable": "无法连接到总部",
+      "timedOut": "无法连接到总部：连接超时",
+      "answered": "无法连接到总部：返回了 {status}",
+      "down": "总部没有在运行，可能正在更新",
+      "updating": "正在更新到新版本…",
+      "retry": "立即重试",
+      "changeAddress": "更改总部地址"
     },
     "sound": {
       "enable": "开启提示音",
@@ -362,9 +376,9 @@
     },
     "topbar": {
       "connecting": "连接中……",
-      "reconnecting": "重新连接中……",
       "live": "已连接",
-      "signOut": "退出登录"
+      "signOut": "退出登录",
+      "lost": "正在重新连接… 内容停在 {time}"
     },
     "nodes": {
       "title": "Leader",
@@ -381,7 +395,6 @@
     "waiting": {
       "title": "等你拍板",
       "empty": "没有等你拍板的事项。",
-      "reconnecting": "正在重新连接。此列表可能已过时。",
       "arrived": "等你拍板：{what}，来自 {node}",
       "countOpen": "{count} 项待处理",
       "countHeld": "{count} 项暂时无法处理",
@@ -2093,8 +2106,16 @@
       "unreachable": "无法连接到 {address}。请检查地址和网络后重试。"
     },
     "page": {
-      "unreachable": "无法连接到总部。请检查网络后重试。",
-      "retry": "重试",
+      "connecting": "正在连接总部…",
+      "slow": "连接较慢，仍在尝试",
+      "offline": "手机没有网络",
+      "unreachable": "无法连接到总部",
+      "timedOut": "无法连接到总部：连接超时",
+      "notFound": "无法连接到总部：找不到这个地址",
+      "insecure": "无法连接到总部：安全证书无效",
+      "answered": "无法连接到总部：返回了 {status}",
+      "down": "总部没有在运行，可能正在更新",
+      "retry": "立即重试",
       "downloadUnavailable": "应用内无法下载文件，请在浏览器中打开总部下载。"
     },
     "notifications": {

@@ -56,7 +56,7 @@ function page() {
       node: 'alpha', session_id: 's_1', entries: [], draft: '', pending: null,
       session: { node: 'alpha', session_id: 's_1', agent: 'claude', origin: 'daemon', state: 'settled' },
     },
-    me: { id: 'u1' }, mine: 'hub:operator', skew: 0, taskFrame: 0, activity: new Map(), activityFrame: 0, unsent: new Map(),
+    sessions: [], listsRead: 0, me: { id: 'u1' }, mine: 'hub:operator', skew: 0, taskFrame: 0, activity: new Map(), activityFrame: 0, unsent: new Map(),
   };
   const timers = new Map<number, () => void>();
   let timerId = 0;
@@ -66,26 +66,26 @@ function page() {
   const names = [
     'el', 'clear', 'agentBody', 'setResult', 'tail', 'speaker', 'copyButton', 'messageFacts', 'messageRow', 'draftKey', 'composerChanged',
     'renderTask', 'loadTask', 'markTaskRead', 'onTaskEvent', 'sendPrompt', 'keepUnsent', 'newSubmissionId', 'renderActivity', 'scheduleActivity',
-    'rememberTaskReading', 'readingKey', 'writeTaskReading', 'readTaskReading',
+    'rememberTaskReading', 'readingKey', 'writeTaskReading', 'readTaskReading', 'sayEmpty',
   ];
   const functions = source.statements.filter((statement) => ts.isFunctionDeclaration(statement) && names.includes(statement.name!.text));
   assert.equal(functions.length, names.length);
-  const constants = ['DRAFT_KEY', 'taskThread', 'READING_KEY', 'taskReadings'];
+  const constants = ['DRAFT_KEY', 'taskThread', 'READING_KEY', 'READING_KEPT', 'taskReadings'];
   const declarations = source.statements.flatMap((statement) => ts.isVariableStatement(statement) ? [...statement.declarationList.declarations] : [])
     .filter((declaration) => constants.includes(declaration.name.getText(source)));
   assert.equal(declarations.length, constants.length);
   const bindings = source.statements.filter((statement) => ts.isExpressionStatement(statement)
     && /^\$\('task-(composer|text|send)'\)\.addEventListener/.test(statement.getText(source)));
   assert.equal(bindings.length, 3);
+  const tab = { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key) };
   const context: any = {
     sessionSettingsEditor: { render() {}, selection: () => ({}) },
     crypto: webcrypto, createThread, drawRows,
-    ...logic, ...boxes, document, state, innerHeight: 800,
+    ...logic, ...boxes, document, state, innerHeight: 800, tabStorage: () => tab,
     $: (id: string) => document.getElementById(id),
     icon: createIcons(document),
     CSS: { supports: () => true, escape: (value: string) => value },
     matchMedia: () => ({ matches: false }),
-    sessionStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key) },
     navigator: { clipboard: { writeText: async (text: string) => { copied.push(text); } } },
     announce: () => {},
     domKey: (item: any) => `${item.node}/${item.session_id}`,
