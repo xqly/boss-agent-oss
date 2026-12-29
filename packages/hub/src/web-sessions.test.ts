@@ -48,6 +48,7 @@ function page(language = 'en') {
     'confirmRow', 'killQuestion', 'askKill', 'settleKill', 'showQuestion', 'inQuestion', 'steer', 'taskLink', 'archiveButton', 'archiveHeld', 'archiveOutcomeText',
     'taskSession', 'renderTaskHead', 'taskSendable', 'attachmentsAvailable', 'renderSendButton', 'watchTableFit',
     'columnCount', 'moreButton', 'actionsRow', 'actionsOpen', 'rowControl', 'inPlace', 'internsKnown', 'sayEmpty',
+    'waitingItems', 'knownSession', 'refreshRowWords',
   ];
   const bindings = ['state', 'keyOf', 'domKey', 'enc', 'taskHash', 'visibleSession', 'timeOf', 'scheduleSessionLayout',
     'PULL_REQUEST_REPOSITORY', 'PULL_REQUEST_STATES', 'PULL_REQUEST_ERRORS'];
@@ -132,8 +133,9 @@ describe('Compact Session table and conversation summary', () => {
     assert.equal(row().children.length, $('sessions').querySelectorAll('thead th').length);
     assert.equal(row().querySelector('.label').textContent, title);
     assert.ok(row().querySelector('.label').title.includes(title));
-    assert.equal(row().querySelector('.state').textContent,
-      `${words.t('common.state.settled')} · ${words.t('web.background.active', { tasks: 2, scheduled: 0 })}`);
+    assert.equal(row().querySelector('.session-badge').textContent, words.t('web.background.running', { count: 2 }));
+    assert.equal(row().querySelector('.session-badge').title,
+      `${words.t('common.state.settled')} · ${words.t('web.background.active', { tasks: 2, scheduled: 0 })}`, 'the rest of its state is on hover');
     // At rest there is nothing to stop: Archive and Kill, behind one ⋯.
     assert.ok(row().querySelector('[data-role=stop]') === null);
     const more = row().querySelector('[data-role=more]');
@@ -226,17 +228,17 @@ describe('Compact Session table and conversation summary', () => {
     const { view, $, open, row, clock, fact } = page();
     open(session({ last_activity_at: now - 300_000 }));
     const drawn = row();
-    assert.equal(drawn.querySelector('td.active').textContent, '5m ago');
+    assert.equal(drawn.querySelector('.session-age').textContent, '5m ago');
     // Mid-Turn progress asks for no list: only the stream says the agent is still at it.
     clock.now = now + 3_000;
     assert.equal(logic.noteActivity(view.state.sessions, 'edge-box', { type: 'turn.delta', ts: now + 1_000, session_id: 's_gardens', turn_id: 't_1', text: 'Hel' }), true);
     view.refreshAges();
     assert.equal(row(), drawn);
-    assert.equal(drawn.querySelector('td.active').textContent, '2s ago');
+    assert.equal(drawn.querySelector('.session-age').textContent, '2s ago');
     assert.equal(fact($('task-meta'), 'active'), '2s ago');
     clock.now = now + 4_000;
     view.refreshAges();
-    assert.equal(drawn.querySelector('td.active').textContent, '3s ago');
+    assert.equal(drawn.querySelector('.session-age').textContent, '3s ago');
   });
 
   it('keeps long names and paths literal and retains an id before the native title is known', () => {
@@ -244,7 +246,7 @@ describe('Compact Session table and conversation summary', () => {
     const title = '<img src=x onerror=alert(1)> — ' + '很长的任务标题'.repeat(30);
     const cwd = '/work/项目 with spaces/' + 'long-folder/'.repeat(30);
     open(session({ title, cwd }));
-    assert.equal(row().querySelector('.project').textContent, 'long-folder');
+    assert.equal(row().querySelector('.project .line').textContent, 'long-folder');
     assert.equal(row().querySelector('.project').title, cwd);
     assert.equal(row().querySelector('.session .label').textContent, title);
     assert.ok(row().querySelector('img') === null);
@@ -254,11 +256,11 @@ describe('Compact Session table and conversation summary', () => {
     assert.ok(summary.querySelector('img') === null);
     open(session({ title: null }));
     assert.equal($('task-title').textContent, 'Unnamed-garden');
-    assert.equal(row().querySelector('.project').textContent, 'GardenKit');
+    assert.equal(row().querySelector('.project .line').textContent, 'GardenKit');
     assert.equal(row().querySelector('.session .label').textContent, 'Unnamed-garden');
     // A Session reported without a folder falls back to its configured Project, as every label does.
     open(session({ cwd: '' }));
-    assert.equal(row().querySelector('.project').textContent, 'old-project-id');
+    assert.equal(row().querySelector('.project .line').textContent, 'old-project-id');
     assert.doesNotMatch(row().textContent, /undefined|null/);
   });
 
@@ -335,7 +337,7 @@ describe('Compact Session table and conversation summary', () => {
     assert.equal(fact($('task-meta'), 'permissions'), null);
     assert.equal(fact($('task-meta'), 'model'), null);
     assert.equal(fact($('task-meta'), 'active'), null);
-    assert.equal(row().querySelector('.active').textContent, '');
+    assert.ok(row().querySelector('.session-age') === null);
     assert.doesNotMatch(row().textContent, /undefined|null|NaN/);
     assert.doesNotMatch($('task-meta').textContent, /undefined|null|NaN/);
   });
@@ -343,7 +345,8 @@ describe('Compact Session table and conversation summary', () => {
   it('retains offline, failure, waiting and cold state explanations and control availability', () => {
     const { view, $, open, row } = page();
     open(session({ state: 'parked', waiting_on: ['approval'] }));
-    assert.match(row().querySelector('.state').textContent, /awaiting your call.*approval/);
+    assert.equal(row().querySelector('.session-badge').textContent, 'awaiting your call');
+    assert.match(row().querySelector('.session-badge').title, /awaiting your call.*approval/);
     assert.equal(row().querySelector('[data-role=stop]').disabled, false);
     const failed = session({ state: 'settled', detail: 'failed', residency: 'cold' });
     open(failed);
@@ -352,7 +355,6 @@ describe('Compact Session table and conversation summary', () => {
       assert.ok(badge.classList.contains('badge-error'));
       assert.ok(badge.classList.contains('badge-cold'));
     }
-    assert.ok(row().classList.contains('cold'));
     assert.ok(row().querySelector('[data-role=stop]') === null, 'nothing runs in a Session at rest');
     assert.equal($('task-stop').hidden, true);
     view.state.nodes[0].online = false;
@@ -459,13 +461,31 @@ describe('Compact Session table and conversation summary', () => {
     assert.deepEqual(rows().map((element) => element.dataset.key.split('/')[1]), ['second', 'first'], 'most recently archived first');
   });
 
-  it('keeps the previous settled reply without presenting it as current work', () => {
-    const { open, row } = page();
-    const last_turn = { text: 'Rules saved', at: now - 1_000, outcome: 'completed', duration_ms: 100, cost_usd: null };
+  it('says under each name what the intern asks, says or last did, and puts what waits before the rest of its state', () => {
+    const { view, open, row, clock } = page();
+    const last_turn = { text: '**Rules** saved', at: now - 1_000, outcome: 'completed', duration_ms: 100, cost_usd: null };
+    const line = () => row().querySelector('.last').textContent;
+    const badge = () => row().querySelector('.session-badge').textContent;
     open(session({ state: 'settled', last_turn }));
-    assert.equal(row().querySelector('.last').textContent, 'Rules saved');
+    assert.equal(line(), 'Rules saved');
+    // At work, its newest words, which the stream has before the list does; they come into the row as it stands.
     open(session({ state: 'working', last_turn }));
-    assert.ok(row().querySelector('.last') === null);
+    assert.equal(badge(), 'working');
+    const drawn = row();
+    view.state.feed.items.push({ node: 'edge-box', session: 's_gardens', line: 1, spoken: true, body: 'Reading `rules.ts`' });
+    view.refreshRowWords();
+    assert.ok(row() === drawn);
+    assert.equal(line(), 'Reading rules.ts');
+    // A request, a side chat's too, is what its row says for as long as it can be answered.
+    view.state.sessions.push(session({ session_id: 's_side', side_of: 's_gardens', state: 'parked' }));
+    view.state.approvals = [{ node: 'edge-box', session_id: 's_side', approval_id: 'a1', kind: 'approval', tool_name: 'Bash',
+      tool_input: { command: 'pnpm test' }, requested_at: now, expires_at: now + 60_000 }];
+    view.renderSessions();
+    assert.match(line(), /pnpm test/);
+    assert.equal(badge(), 'awaiting your call');
+    clock.now = now + 60_001;
+    view.renderSessions();
+    assert.equal(badge(), 'working', 'nobody waits for an answer any more');
   });
 
   it('restores focused controls during refresh and safely cancels or expires a termination', () => {
@@ -507,11 +527,11 @@ describe('Compact Session table and conversation summary', () => {
       assert.equal(requests[0][1], `/api/v1/nodes/edge-box/sessions/s_gardens/${action === 'stop' ? 'interrupt' : 'kill'}`);
       assert.equal(row().querySelector('[data-role=stop]').disabled, true);
       assert.equal(row().querySelector('[data-role=kill]').disabled, true);
-      assert.match(row().querySelector('.row-status').textContent, /Halting|Letting go/);
+      assert.match(row().querySelector('.last').textContent, /Halting|Letting go/);
       answer(action === 'stop' ? { status: 202, body: {} } : { status: 409, body: { error: { message: 'Try again' } } });
       await new Promise<void>((resolve) => setImmediate(resolve));
       assert.equal(row().querySelector('[data-role=stop]').disabled, false);
-      assert.match(row().querySelector('.row-status').textContent, action === 'stop' ? /Halt sent/ : /Try again/);
+      assert.match(row().querySelector('.last').textContent, action === 'stop' ? /Halt sent/ : /Try again/);
       assert.equal(announcements.length, 1);
     }
   });

@@ -15,11 +15,12 @@ const FRAME_BUDGET = 8;
 
 /**
  * Files are fetched with the existing sign-in, then displayed as text or private blobs.
+ * `icon(name)` draws one of the page's icons.
  * `markdown(text, { node, folder, breaks })` draws a file as a document, or returns null when it is too large.
  * `turn(name, { top })` says that another folder or file is about to show; true when it goes back to where one was being read.
  * `send` is `fetch`, over a connection to HQ that works (`createReader` in logic.js).
  */
-export function createFileViewer({ root, t, getToken, nodes, show, unauthorized, hash: fileHash, markdown = null, changed = () => {}, turn = () => false,
+export function createFileViewer({ root, t, icon, getToken, nodes, show, unauthorized, hash: fileHash, markdown = null, changed = () => {}, turn = () => false,
   send = (path, options) => fetch(path, options),
   push = (address) => globalThis.history?.pushState(null, '', address),
   workerFactory = () => new Worker(new URL('./file-highlight-worker.js', import.meta.url), { type: 'module' }), url = globalThis.URL,
@@ -56,7 +57,7 @@ export function createFileViewer({ root, t, getToken, nodes, show, unauthorized,
     blobUrl = null; current = null; previewText = '';
     $('content').replaceChildren();
     $('entries').replaceChildren();
-    $('views').hidden = true;
+    $('views').hidden = true; $('actions').hidden = true;
   }
   async function request(path, signal) {
     const asked = current;
@@ -72,10 +73,12 @@ export function createFileViewer({ root, t, getToken, nodes, show, unauthorized,
     const body = await response.json().catch(() => null);
     throw new Error(t(body?.error?.key ?? 'files.loadFailed'));
   }
-  function entry(label, path, kind) {
+  function entry({ name, path, kind }) {
     const item = node('li');
     item.dataset.key = path;
-    item.append(button(label, () => void open(current.node, path, null, true, kind)));
+    const way = button(name, () => void open(current.node, path, null, true, kind));
+    way.prepend(icon(kind === 'directory' ? 'folder' : 'file-text'));
+    item.append(way);
     return item;
   }
   function warn(key) {
@@ -249,7 +252,7 @@ export function createFileViewer({ root, t, getToken, nodes, show, unauthorized,
         changed();
         $('up').disabled = !listing.parent;
         $('up').onclick = () => void open(selected, listing.parent, null, true, 'directory');
-        $('entries').replaceChildren(...listing.entries.map((item) => entry(`${item.kind === 'directory' ? '📁 ' : ''}${item.name}`, item.path, item.kind)));
+        $('entries').replaceChildren(...listing.entries.map(entry));
         message(listing.entries.length ? null : 'files.empty');
         $('warning').textContent = listing.truncated ? t('files.directoryTruncated') : '';
         return;
@@ -259,6 +262,7 @@ export function createFileViewer({ root, t, getToken, nodes, show, unauthorized,
       const file = preview.file;
       current.path = file.path; $('path').value = file.path;
       changed();
+      $('actions').hidden = false;
       $('info').textContent = t('files.metadata', { name: file.name, size: file.size });
       $('up').disabled = false;
       $('up').onclick = () => void open(selected, file.path.slice(0, file.path.lastIndexOf('/')) || '/', null, true, 'directory');

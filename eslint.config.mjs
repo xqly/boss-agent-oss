@@ -63,8 +63,15 @@ export default defineConfig(
   {
     files: ['packages/hub/web/**/*.html'],
     plugins: { boss },
-    languageOptions: { parser: page.parsers.html },
+    languageOptions: { parser: page.parsers.text },
     rules: { 'boss/box-kind': 'error' },
+  },
+  {
+    // The page's text comes in a few sizes, so what stands side by side lines up (ADR-0056).
+    files: ['packages/hub/web/**/*.css'],
+    plugins: { boss },
+    languageOptions: { parser: page.parsers.text },
+    rules: { 'boss/text-sizes': 'error' },
   },
   {
     files: ['packages/*/src/**/*.ts'],

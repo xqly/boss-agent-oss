@@ -48,6 +48,7 @@ import {
   shellLabel,
   statusKey,
   buildAnswers,
+  canAnswer,
   canContinue,
   backoff,
   originParts,
@@ -84,21 +85,25 @@ import {
   HELP_TOPICS,
   helpWords,
   historyLines,
+  internLine,
   isCold,
   isArchived,
-  lastTurnLine,
   localise,
   modelChoices,
   modelHint,
   matchesScope,
   missingFeatureKey,
   modeLabel,
+  newestWords,
   normaliseSessionOptions,
   noteActivity,
   OTHER_MODEL,
   orderApprovals,
   isSideChat,
+  plainWords,
+  pressingState,
   requestLabel,
+  requestsByIntern,
   parseSideChatCommand,
   projectRow,
   projectTableRows,
@@ -115,6 +120,7 @@ import {
   reasoningEfforts,
   reasoningEffortsKnown,
   reasoningLabel,
+  repositoryLabel,
   runsOn,
   sessionActions,
   compareSessions,
@@ -1176,12 +1182,8 @@ function renderLink() {
     const turn = () => { line.hidden = !shown; };
     [taskThread, state.sideChats, assistant].reduce((change, thread) => () => thread.keep(change), turn)();
   }
-  const pill = $('link-status');
-  // Before the first connection it goes on saying that it connects.
-  if (shown) pill.className = 'pill warn';
-  else if (live) pill.className = 'pill ok';
-  else return;
-  pill.textContent = shown ? text : t('web.topbar.live');
+  const status = $('link-status');
+  if (status.textContent !== text) status.replaceChildren(...(shown ? [el('span', { class: 'pill warn' }, text)] : []));
 }
 
 /** The hour, and the day too unless that is today. */
@@ -1391,22 +1393,16 @@ function startSound() {
 
 function renderSound() {
   const status = state.sound?.status ?? 'off';
-  const enabled = state.sound?.enabled ?? false;
-  const button = $('sound-toggle');
-  const key = status === 'unavailable' ? 'web.sound.unavailable' : enabled ? 'web.sound.disable' : 'web.sound.enable';
-  $('sound-label').dataset.i18n = key;
-  $('sound-label').textContent = t(key);
-  button.dataset.i18nAriaLabel = key;
-  button.setAttribute('aria-label', t(key));
-  button.title = t(key);
-  button.disabled = status === 'unavailable';
-  button.setAttribute('aria-pressed', String(enabled));
+  const box = $('sound-toggle');
+  box.checked = state.sound?.enabled ?? false;
+  box.disabled = status === 'unavailable';
+  box.title = box.disabled ? t('web.sound.unavailable') : '';
   $('sound-resume').hidden = status !== 'blocked';
 }
 
 /** Saved preferences can be activated by an ordinary click or keystroke too. */
 function restoreSound(event) {
-  if (event.isTrusted && !event.target.closest?.('#sound-toggle, #sound-resume')) state.sound?.restore();
+  if (event.isTrusted && !event.target.closest?.('#sound-setting, #sound-resume')) state.sound?.restore();
 }
 
 /* ── Nodes ──────────────────────────────────────────────────────────────── */
@@ -1522,7 +1518,7 @@ function renderScope() {
   const project = projectsOnNode(state.overview, state.selected).find((entry) => entry.name === state.project);
   $('overview-title').textContent = state.project !== null
     ? t('web.navigation.projectScope', { node: state.selected, project: project ? projectDisplayName(project.name, project.cwd) : state.project })
-    : state.repository !== null ? t('web.sessions.onlyRepository', { repository: state.repository })
+    : state.repository !== null ? t('web.sessions.onlyRepository', { repository: repositoryLabel(state.repository) })
       : state.selected ?? t('web.nodes.all');
   const node = state.nodes.find((entry) => entry.name === state.selected);
   $('shell-new').hidden = !node?.shell_supported || !node.online;
@@ -1540,8 +1536,10 @@ function nodeButton(name, label, online, { open, held }, node, listing) {
     type: 'button', 'data-node': name ?? '', 'data-navigation-key': `node:${name ?? ''}`, title,
     on: { click: () => openLeader(name) },
   },
-    online === null ? icon('layers') : el('span', { class: `dot ${online ? 'online' : ''}` }),
+    // A Leader's dot follows its name, which starts where every other name in the Workspace does.
+    online === null ? icon('layers') : null,
     el('span', { class: 'name' }, label),
+    online === null ? null : el('span', { class: `dot ${online ? 'online' : ''}` }),
     open > 0 ? el('span', { class: 'count', 'aria-hidden': 'true' }, String(open)) : null,
     open > 0 ? el('span', { class: 'visually-hidden' }, t('web.nodes.pending', { count: open })) : null,
     open === 0 && held > 0 ? el('span', { class: 'count quiet', 'aria-hidden': 'true' }, String(held)) : null,
@@ -2119,7 +2117,10 @@ function tick() {
   if (!document.hidden && (!$('overview').hidden || state.phone?.on && !$('new').hidden)) void loadAgentStates(newProjects.state.node);
   // Only the ages move on their own; redrawing the rows on a timer would take a
   // button out from under a click.
-  if (!document.hidden) refreshAges();
+  if (!document.hidden) {
+    refreshAges();
+    refreshRowWords();
+  }
   let moved = false;
   const now = Date.now();
   for (const card of state.cards.values()) {
@@ -2241,7 +2242,7 @@ function pullRequestFacts(node, pullRequests) {
       el('a', { href: `https://github.com/${pr.repository}/pull/${pr.number}`, target: '_blank', rel: 'noopener noreferrer' },
         el('span', { class: 'pull-request-ref' }, el('span', { class: 'pull-request-owner' }, pr.repository.slice(0, pr.repository.indexOf('/') + 1)), `${pr.repository.slice(pr.repository.indexOf('/') + 1)}#${pr.number}`),
         typeof pr.title === 'string' && pr.title ? el('span', { class: 'pull-request-title' }, pr.title) : null),
-      label ? el('span', { class: ['session-badge', 'pull-request-state', tone ? `badge-${tone}` : ''].filter(Boolean).join(' ') }, t(label)) : null);
+      label ? el('span', { class: ['session-state', 'session-badge', 'pull-request-state', tone ? `badge-${tone}` : ''].filter(Boolean).join(' ') }, t(label)) : null);
   });
   const error = Object.hasOwn(PULL_REQUEST_ERRORS, pullRequests.error) ? PULL_REQUEST_ERRORS[pullRequests.error] : null;
   return [el('div', { class: 'session-fact fact-github' }, el('dt', {}, t('web.task.github')),
@@ -2360,7 +2361,8 @@ function renderSessionsFilter() {
  * A list is a table at every width: too wide for its place, it scrolls sideways with
  * its name and actions pinned. While the whole table fits, a row's actions are its
  * buttons; past that, they fold into one ⋯. Measured with the buttons showing, so
- * folding them never decides the next measurement.
+ * folding them never decides the next measurement. One that is too wide even so has a
+ * hairline where its columns pass under the pinned ones.
  */
 function watchTableFit(table) {
   const wrap = table.parentElement;
@@ -2372,9 +2374,11 @@ function watchTableFit(table) {
       frame = null;
       const available = wrap.clientWidth;
       if (table.hidden || !available) return;
-      // Both class changes happen before paint and preserve the controls' focus.
+      // The class changes happen before paint and preserve the controls' focus.
       table.classList.remove('compact-actions');
-      table.classList.toggle('compact-actions', table.scrollWidth > available + 1);
+      const folds = table.scrollWidth > available + 1;
+      table.classList.toggle('compact-actions', folds);
+      table.classList.toggle('scrolls', folds && table.scrollWidth > available + 1);
     });
   };
   new ResizeObserver(([entry]) => {
@@ -2392,10 +2396,11 @@ const scheduleNodeLayout = watchTableFit($('manage-nodes'));
 const scheduleUserLayout = watchTableFit($('users'));
 const scheduleProjectLayout = watchTableFit($('projects-table'));
 
-/** The columns a row spanning the whole table needs, without those the table hides. */
+/** The columns a row spanning the whole table needs, without those the table hides (app.css). */
 function columnCount(table) {
   const hidden = (th) => (table.classList.contains('one-node') && th.classList.contains('node'))
-    || (table.classList.contains('one-project') && th.classList.contains('project'));
+    || (table.classList.contains('one-project') && th.classList.contains('project'))
+    || (table.classList.contains('no-profile') && th.classList.contains('knowledge'));
   return [...table.querySelectorAll('thead th')].filter((th) => !hidden(th)).length;
 }
 
@@ -2501,8 +2506,11 @@ function renderSessions() {
   if (!rows.some((session) => keyOf(session) === state.confirmKill)) state.confirmKill = null;
   for (const key of state.steering.keys()) if (!state.sessions.some((session) => keyOf(session) === key)) state.steering.delete(key);
   const now = Date.now() + state.skew;
+  const requests = requestsByIntern(waitingItems().filter((item) => item.kind !== 'unread'), { now: Date.now(), skew: state.skew, known: knownSession });
+  const words = newestWords(state.feed);
   for (const session of listed ? [] : rows) {
     const key = keyOf(session);
+    const request = requests.get(key)?.[0] ?? null;
     const online = nodeOnline(session.node);
     const actions = sessionActions(session, online);
     const confirming = state.confirmKill === key;
@@ -2532,38 +2540,34 @@ function renderSessions() {
       return list;
     };
     const inline = buttons();
-    // A finished task's last words are worth a line too: that is how it is recognised.
-    const last = lastTurnLine(live ? session : { ...session, state: 'settled', runtime_state: 'settled' }, now);
-    const at = session.last_activity_at;
+    // Under the name, one line and no more: what became of a Stop, a Kill or an Archive while there is that to say.
+    const last = status ?? (archived && session.archive_reason === 'empty' ? { tone: 'quiet', text: t('web.archive.empty') }
+      : internLine(session, now, { request, said: words.get(key)?.body }));
+    const speaks = !status && !request && live && sessionRuntimeState(session) !== 'settled';
+    const origin = originParts(session);
     const unfolded = inline.length > 1 && actionsOpen(table, domKey(session)) && !confirming;
-    const cold = session.state === 'exited' || isCold(session);
     body.append(
       el(
         'tr',
-        { class: [confirming ? 'confirming' : '', unfolded ? 'unfolded' : '', cold ? 'cold' : ''].filter(Boolean).join(' '), 'data-key': domKey(session) },
+        { class: [confirming ? 'confirming' : '', unfolded ? 'unfolded' : ''].filter(Boolean).join(' '), 'data-key': domKey(session) },
         el(
           'td',
           { class: 'session' },
           taskLink(session, sessionTitle(session), `${sessionLabel(session)}\n${session.cwd ?? ''}\n${session.session_id}`),
-          last ? el('span', { class: `last ${last.tone}`, title: last.title }, last.text) : null,
-          archived && session.archive_reason === 'empty' ? el('span', { class: 'last' }, t('web.archive.empty')) : null,
-          // What became of a Stop, a Kill or an Archive, beside the name rather than widening the pinned actions.
-          status ? el('span', { class: `row-status ${status.tone}` }, status.text) : null,
+          // One at work keeps its line though it has said nothing yet: its words come into it (refreshRowWords).
+          last || speaks ? el('span', { class: `last ${last?.tone ?? 'quiet'}`, title: last?.title, 'data-speaks': speaks ? '' : null }, last?.text ?? '') : null,
         ),
-        statusCell(session),
-        el('td', { class: 'active' }, Number.isFinite(at) ? el('time', {
-          class: 'session-age', 'data-at': String(at), 'data-activity': domKey(session),
-          datetime: new Date(at).toISOString(), title: timeOf(at),
-        }, formatAgo(now - at)) : null),
+        statusCell(session, !!request && canAnswer(request, Date.now(), state.skew), now),
         // The full path stays on hover; the open conversation lists it in full.
-        el('td', { class: 'project', title: session.cwd }, el('span', {}, projectDisplayName(session.project, session.cwd))),
-        el('td', { class: 'node' }, session.node),
+        el('td', { class: 'project', title: session.cwd },
+          el('span', { class: 'line' }, projectDisplayName(session.project, session.cwd)),
+          el('span', { class: 'second node' }, session.node)),
         el(
           'td',
           { class: 'origin' },
-          originParts(session).text,
-          originParts(session).note ? el('span', { class: 'origin-note', title: originParts(session).title }, originParts(session).note) : null,
-          runsOn(session) ? el('span', { class: 'runs-on' }, runsOn(session)) : null,
+          el('span', { class: 'line' }, origin.text,
+            origin.note ? el('span', { class: 'origin-note', title: origin.title }, origin.note) : null),
+          runsOn(session) ? el('span', { class: 'second runs-on', title: runsOn(session) }, runsOn(session)) : null,
         ),
         el('td', { class: 'row-actions' }, inline, inline.length > 1 ? moreButton(table, domKey(session), renderSessions) : null),
       ),
@@ -2575,9 +2579,30 @@ function renderSessions() {
   scheduleSessionLayout();
 }
 
-/** The State cell: what the Session is doing, why it stopped, and whether that is still known. */
-function statusCell(session) {
-  return el('td', { class: 'state' }, renderSessionState(el('span'), session));
+/** The State cell: the one state that most wants the Boss's eye, the rest of it on hover, and when it last did anything. */
+function statusCell(session, asked, now) {
+  const { text, tone, title } = pressingState(session, nodeOnline(session.node), asked);
+  const at = session.last_activity_at;
+  return el('td', { class: 'state' },
+    el('span', { class: `session-state session-badge badge-${tone}${isCold(session) ? ' badge-cold' : ''}`, title: title === text ? null : title }, el('span', {}, text)),
+    Number.isFinite(at) ? el('time', {
+      class: 'second session-age', 'data-at': String(at), 'data-activity': domKey(session),
+      datetime: new Date(at).toISOString(), title: timeOf(at),
+    }, formatAgo(now - at)) : null);
+}
+
+/** The newest words of the Interns at work, in the rows already drawn: Activity hears them before the list is read again. */
+function refreshRowWords() {
+  const lines = $('sessions').querySelectorAll('[data-speaks]');
+  if ($('sessions').hidden || lines.length === 0) return;
+  const words = newestWords(state.feed);
+  for (const line of lines) {
+    const said = words.get(line.closest('[data-key]').dataset.key.replace('/', '\u0000'))?.body;
+    const text = said && plainWords(said);
+    if (!text || line.textContent === text) continue;
+    line.textContent = text;
+    line.title = said;
+  }
 }
 
 /** Each age, as of now; a Session's last activity as the stream has moved it since the row was drawn. */
@@ -2595,7 +2620,7 @@ function refreshAges() {
   }
   let widened = false;
   let projectsWidened = false;
-  for (const cell of document.querySelectorAll('.sessions td.active[data-at], .session-age[data-at], .todo-age[data-at]')) {
+  for (const cell of document.querySelectorAll('.session-age[data-at], .todo-age[data-at]')) {
     const text = formatAgo(now - Number(cell.dataset.at));
     if (cell.textContent === text) continue;
     cell.textContent = text;
@@ -3717,12 +3742,12 @@ function renderCrumbs() {
   renderBarActions(fileLayerOpen() ? null : view);
   const heading = (id) => $(id).textContent.trim();
   const workspace = { label: t('web.navigation.workspace'), open: clearOverviewScope };
-  const leader = (node) => ({ label: node ?? '', machine: true, open: node ? () => openLeader(node) : null });
+  const leader = (node) => ({ label: node ?? '', open: node ? () => openLeader(node) : null });
   let trail;
   if (view === 'overview') {
     trail = state.project !== null ? [workspace, leader(state.selected), { label: scopeProjectLabel() }]
       : state.repository !== null ? [workspace, { label: heading('overview-title') }]
-        : state.selected !== null ? [workspace, { label: state.selected, machine: true }]
+        : state.selected !== null ? [workspace, { label: state.selected }]
           : [{ label: t('web.navigation.workspace') }, { label: heading('overview-title') }];
   } else if (view === 'task') {
     const task = state.task;
@@ -3750,8 +3775,7 @@ function renderCrumbs() {
   clear(list);
   crumbs.forEach((crumb, index) => {
     const last = index === crumbs.length - 1;
-    const classes = [crumb.machine ? 'machine' : '', crumb.task && last ? 'task-crumb' : ''].filter(Boolean).join(' ');
-    list.append(el('li', { class: classes || null },
+    list.append(el('li', { class: crumb.task && last ? 'task-crumb' : null },
       index > 0 ? icon('chevron-right', 'crumb-separator') : null,
       crumb.task && last
         ? el('button', {
@@ -5121,7 +5145,7 @@ function renderChannelIndicators() {
     ].filter(Boolean).join(' · ');
     button.title = label;
     button.setAttribute('aria-label', label);
-    button.querySelector('.channel-indicator').classList.toggle('ok', phase.tone === 'ok');
+    button.querySelector('.channel-indicator').className = `channel-indicator ${phase.tone}`;
     // The light is not the only word for it.
     button.querySelector('.channel-phase').textContent = t(phase.key);
   }
@@ -5284,32 +5308,35 @@ function renderServer() {
   }
   if (error) root.append(el('p', { class: 'note warn' }, t('web.server.refreshFailed')));
   const grid = el('div', { class: 'metric-grid' });
-  for (const group of serverMetrics(info)) grid.append(el('section', { class: 'metric-panel' },
-    el('h3', {}, t(group.key)),
-    el('dl', {}, group.rows.map((row) => el('div', {},
-      el('dt', {}, t(row.key)),
-      el('dd', {}, row.text, row.used !== undefined ? meter(row.used) : null, row.note ? el('p', { class: 'aside' }, row.note) : null),
-    ))),
-  ));
-  if (info.report.execution) {
-    const { execution } = info.report;
-    // The interns keeping the Desk on this release, each a way into its conversation.
-    const holders = execution.update_pending ? execution.update_holders ?? [] : [];
-    grid.append(el('section', { class: 'metric-panel' },
-      el('h3', {}, t('recovery.runtime')), el('p', {}, execution.build?.commit?.slice(0, 12) ?? t('web.server.unknown')),
+  const fact = (key, ...value) => el('div', {}, el('dt', {}, t(key)), el('dd', {}, value));
+  const { execution } = info.report;
+  // The interns keeping the Desk on this release, each a way into its conversation.
+  const holders = execution?.update_pending ? execution.update_holders ?? [] : [];
+  for (const group of serverMetrics(info)) {
+    // The Desk is part of what Boss Agent runs here: it leads that card.
+    const desk = group.key === 'web.server.daemon' && execution ? fact('recovery.runtime',
+      execution.build?.commit?.slice(0, 12) ?? t('web.server.unknown'),
       execution.update_pending ? el('p', { class: 'aside' }, t('recovery.updatePending')) : null,
       holders.length ? el('ul', { class: 'update-holders' }, holders.map((holder) => {
         const session = state.sessions.find((item) => item.node === node && item.session_id === holder.session_id);
         return el('li', {}, session ? taskLink(session, sessionTitle(session)) : el('code', {}, shortSession(holder.session_id)),
           ' ', el('span', { class: 'hold-reason' }, t(`web.server.hold.${holder.reason}`)));
-      })) : null));
+      })) : null) : null;
+    grid.append(el('section', { class: 'metric-panel' },
+      el('h3', {}, t(group.key)),
+      // A bar says how much is left; in words, that is on hover. Without a reading, the note says why.
+      el('dl', {}, desk, group.rows.map((row) => fact(row.key, el('span', { title: row.used === null ? null : row.note }, row.text),
+        row.used === undefined ? null : meter(row.used), row.used === null && row.note ? el('p', { class: 'aside' }, row.note) : null))),
+    ));
   }
   const addresses = info.report.network ?? [];
-  grid.append(el('section', { class: 'metric-panel' },
+  grid.append(el('section', { class: 'metric-panel wide' },
     el('h3', {}, t('web.server.network')),
-    addresses.length ? el('ul', { class: 'network-addresses' }, addresses.map((address) => el('li', {},
-      el('span', {}, address.name), el('code', {}, address.address), el('span', { class: 'aside' }, address.family),
-    ))) : el('p', { class: 'aside' }, t('web.server.noNetwork')),
+    addresses.length ? el('table', { class: 'network-addresses' },
+      el('thead', {}, el('tr', {}, ['interface', 'family', 'address'].map((name) => el('th', {}, t(`web.server.${name}`))))),
+      el('tbody', {}, addresses.map((address) => el('tr', {},
+        el('td', {}, address.name), el('td', {}, address.family), el('td', { class: 'address' }, address.address)))),
+    ) : el('p', { class: 'aside' }, t('web.server.noNetwork')),
   ));
   root.append(grid);
 }
@@ -5477,8 +5504,9 @@ function renderProjects() {
     projectKey(member) === projectKey(state.confirmProject) && canRemoveProject(member)))) state.confirmProject = null;
   $('projects-empty').hidden = overview === null || rows.length > 0;
   table.hidden = rows.length === 0;
-  // A column that says the same on every row earns no room.
+  // A column that says the same on every row, or nothing on any, earns no room.
   table.classList.toggle('one-node', state.nodes.length <= 1 && new Set(rows.flatMap((row) => row.nodes)).size <= 1);
+  table.classList.toggle('no-profile', !rows.some((row) => row.members.length > 0 && hasProfile(row.group.knowledge)));
   const notes = $('project-notes');
   clear(notes);
   for (const failure of overview?.errors ?? []) {
@@ -5564,8 +5592,8 @@ function projectTableRow(table, row, now, columns) {
       class: 'session-age', 'data-at': String(group.last_activity_at), datetime: new Date(group.last_activity_at).toISOString(), title: timeOf(group.last_activity_at),
     }, formatAgo(now - group.last_activity_at)) : null),
     el('td', { class: 'knowledge' }, members.length > 0 ? knowledgeState(key, entry) : null),
-    el('td', { class: 'repository' }, group.repository ?? ''),
-    el('td', { class: 'branch' }, lines.map((line) => el('span', { class: 'line' }, line.branch))),
+    el('td', { class: 'repository', title: group.repository }, repositoryLabel(group.repository)),
+    el('td', { class: 'branch' }, lines.map((line) => el('span', { class: 'line', title: line.branch || null }, line.branch))),
     el('td', { class: 'cwd' }, lines.map((line) => el('span', { class: 'line', title: line.cwd }, line.cwd))),
     el('td', { class: 'row-actions' }, inline, inline.length > 1 ? moreButton(table, row.key, renderProjects) : null),
   );
@@ -5597,7 +5625,7 @@ function projectOpener(row) {
   const lone = row.members[0];
   if (!row.group.repository && lone) {
     return el('a', {
-      class: 'label', href: projectHash(lone.node, lone.name), title: lone.cwd, 'data-role': 'open',
+      class: 'label', href: projectHash(lone.node, lone.name), title: `${row.name}\n${lone.cwd}`, 'data-role': 'open',
       on: { click: inPlace(() => openProject(lone.node, lone.name)) },
     }, name);
   }
@@ -5646,9 +5674,12 @@ function knowledgeKey(group) {
 
 const knowledgePath = (member) => `/api/v1/nodes/${enc(member.node)}/projects/${enc(member.name)}/knowledge`;
 
+/** Whether a Project's profile has a state to show: words, or an initialization that runs or failed. */
+const hasProfile = (entry) => !!entry && (entry.state === 'running' || entry.state === 'failed' || !!entry.text);
+
 /** The profile's state in its cell, blank when there is none; words or a failure open under the row. */
 function knowledgeState(key, entry) {
-  if (!entry || (entry.state !== 'running' && entry.state !== 'failed' && !entry.text)) return null;
+  if (!hasProfile(entry)) return null;
   const label = entry.state === 'running' ? 'web.projects.knowledgeRunning' : entry.state === 'failed' ? 'web.projects.knowledgeFailed'
     : entry.edited_at ? 'web.projects.knowledgeEdited' : 'web.projects.knowledgeReady';
   const tone = entry.state === 'failed' ? 'error' : entry.state === 'running' ? 'busy' : '';
@@ -5832,10 +5863,13 @@ function renderManage() {
     const asking = state.confirmNode?.name === node.name ? state.confirmNode.action : null;
     const updating = node.update && !['succeeded', 'failed'].includes(node.update.stage);
     const aligned = !state.hubBuild?.dirty && node.build?.commit && !node.build.dirty && node.build.commit === state.hubBuild?.commit;
-    // A failure from before the Leader came to match HQ is history, not its state.
-    const pastFailure = aligned && node.update?.stage === 'failed';
+    // An update's stage while it runs, and a failure until the Leader matches HQ; that one succeeded, its version says.
+    const update = updating || (node.update?.stage === 'failed' && !aligned) ? node.update : null;
     const updateDisabled = !node.online || !node.update_supported || !state.hubBuild?.commit || state.hubBuild.dirty || aligned || updating || state.updateRequests.has(node.name);
     const updateLabel = nodeUpdateLabel(node, state.hubBuild);
+    const commit = (build) => build?.commit?.slice(0, 12) ?? t('web.updates.unknown');
+    const builds = { current: commit(node.build), target: commit(state.hubBuild) };
+    const behind = !!state.hubBuild?.commit && builds.current !== builds.target;
     const buttons = () => [
       el('button', { type: 'button', 'data-role': 'update', disabled: !!updateDisabled || asking !== null, on: { click: () => askNode(node.name, 'update') } }, t(updateLabel)),
       el('button', { type: 'button', 'data-role': 'manage-agents', disabled: asking !== null, on: { click: () => openAgents(node.name) } }, t('web.manage.agents')),
@@ -5854,10 +5888,11 @@ function renderManage() {
         { class: asking ? 'confirming' : unfolded ? 'unfolded' : once ? 'opened' : '', 'data-key': node.name },
         el('td', { class: 'node-name' }, el('a', {
           class: 'label', href: `#server=${enc(node.name)}`, 'data-role': 'details', on: { click: inPlace(() => openServer(node.name)) },
-        }, node.name), node.version ? el('span', { class: 'last' }, t('web.nodes.version', { version: node.version })) : null,
-          el('span', { class: 'last' }, t('web.updates.build', { current: node.build?.commit?.slice(0, 12) ?? t('web.updates.unknown'), target: state.hubBuild?.commit?.slice(0, 12) ?? t('web.updates.unknown') })),
-          node.update && !pastFailure ? el('span', { class: 'last', 'aria-live': 'polite' }, t(`web.updates.stages.${node.update.stage}`)) : null,
-          node.update?.error_key && !pastFailure ? el('span', { class: 'last error' }, t(node.update.error_key)) : null,
+        }, node.name),
+          // Its version once; and HQ's after it where that is another.
+          el('span', { class: 'last', title: t('web.updates.build', builds) }, [node.version, behind ? `${builds.current} → ${builds.target}` : builds.current].filter(Boolean).join(' · ')),
+          update ? el('span', { class: 'last', 'aria-live': 'polite' }, t(`web.updates.stages.${update.stage}`)) : null,
+          update?.error_key ? el('span', { class: 'last error' }, t(update.error_key)) : null,
           state.nodeErrors.get(node.name) ? el('span', { class: 'row-status error', role: 'status' }, state.nodeErrors.get(node.name)) : null,
           node.online && !node.update_supported ? el('span', { class: 'last' }, t('web.updates.unsupported')) : null,
           !state.hubBuild?.commit || state.hubBuild.dirty ? el('span', { class: 'last' }, t('web.updates.noBuild')) : null,
@@ -5865,9 +5900,8 @@ function renderManage() {
         el(
           'td',
           { class: 'node-state' },
-          el('span', { class: `dot inline ${node.online ? 'online' : ''}` }),
-          t(node.online ? 'web.nodes.online' : 'web.nodes.offline'),
-          node.online ? null : el('span', { class: 'last' }, t('web.nodes.lastSeen', { ago: node.last_seen_at ? formatAgo(now - node.last_seen_at) : t('web.manage.never') })),
+          el('span', { class: 'line' }, el('span', { class: `dot inline ${node.online ? 'online' : ''}` }), t(node.online ? 'web.nodes.online' : 'web.nodes.offline'),
+            node.online ? null : el('span', { class: 'aside' }, ` · ${t('web.nodes.lastSeen', { ago: node.last_seen_at ? formatAgo(now - node.last_seen_at) : t('web.manage.never') })}`)),
           chips(node.sessions),
         ),
         ...reportCells(node, now),
@@ -5877,7 +5911,7 @@ function renderManage() {
     if (asking) {
       const question = asking === 'update' ? 'web.updates.confirm' : asking === 'remove' ? 'web.manage.confirmRemove' : 'web.manage.confirmRotate';
       const yes = asking === 'update' ? 'web.updates.update' : `web.manage.${asking}`;
-      const confirm = confirmation(6, t(question, { node: node.name, current: node.build?.commit?.slice(0, 12) ?? t('web.updates.unknown'), target: state.hubBuild?.commit?.slice(0, 12) ?? t('web.updates.unknown') }), t(yes), () => settleNode(node.name, asking), () => settleNode(null));
+      const confirm = confirmation(6, t(question, { node: node.name, ...builds }), t(yes), () => settleNode(node.name, asking), () => settleNode(null));
       confirm.dataset.key = node.name;
       rows.push(confirm);
     } else if (unfolded) rows.push(actionsRow(table, node.name, 6, buttons(), renderManage));
@@ -5896,13 +5930,13 @@ function reportCells(node, now) {
     el(
       'td',
       { class: 'host' },
-      el('span', { class: 'label' }, report.host),
+      el('span', { class: 'label', title: report.host }, report.host),
       el('span', { class: 'last' }, node.online ? report.uptime : [report.uptime, report.reported].filter(Boolean).join(' · ')),
     ),
-    el('td', { class: 'room' },
-      report.room.map((line) => el('span', { class: 'room-line' }, line.text, meter(line.used)))),
+    el('td', { class: 'room' }, el('div', { class: 'room-lines' }, report.room.map((line) => [
+      el('span', {}, line.name), meter(line.used), el('span', { class: line.used === null ? 'wide' : null }, line.text)]).flat())),
     el('td', { class: 'agents' }, el('a', { class: 'agents-link', href: `#agents=${enc(node.name)}`, 'data-role': 'agents', on: { click: inPlace(() => openAgents(node.name)) } },
-      report.agents.map((agent) => el('span', { class: agent.ok ? 'agent' : 'agent missing', title: agent.title ?? undefined }, agent.text)))),
+      report.agents.map((agent) => el('span', { class: 'agent', title: agent.title ?? undefined }, agent.text)))),
   ];
 }
 
@@ -6410,16 +6444,6 @@ function renderUsers() {
         { class: [user.disabled ? 'cold' : '', asking ? 'confirming' : '', unfolded ? 'unfolded' : '', once ? 'opened' : ''].filter(Boolean).join(' '), 'data-key': user.username },
         el('td', { class: 'session' },
           el('span', { class: 'label' }, user.username), el('span', { class: 'last' }, t(role)),
-          admin ? null : el('label', { class: 'update-permission' },
-            el('input', {
-              type: 'checkbox', 'data-role': 'update-permission',
-              checked: savingPermission ? state.permissionRequests.get(user.username) : canUpdateHub(user),
-              disabled: savingPermission || asking !== null,
-              'aria-label': t('web.admin.updatePermissionFor', { username: user.username }),
-              on: { change: (event) => void setUpdatePermission(user.username, event.target.checked) },
-            }),
-            el('span', {}, t('web.admin.updatePermission')),
-          ),
           state.userError?.username === user.username ? el('span', { class: 'row-status error', role: 'status' }, state.userError.text) : null,
         ),
         el(
@@ -6433,15 +6457,22 @@ function renderUsers() {
         ),
         el('td', { class: 'active' },
           user.last_signin_at === null ? t('web.manage.never') : formatAgo(now - user.last_signin_at)),
+        el('td', {}, admin ? el('span', { class: 'muted' }, '—') : el('label', { class: 'check' }, el('input', {
+          type: 'checkbox', 'data-role': 'update-permission',
+          checked: savingPermission ? state.permissionRequests.get(user.username) : canUpdateHub(user),
+          disabled: savingPermission || asking !== null,
+          'aria-label': t('web.admin.updatePermissionFor', { username: user.username }),
+          on: { change: (event) => void setUpdatePermission(user.username, event.target.checked) },
+        }))),
         cell,
       ),
     );
     if (asking) {
       const question = asking === 'reset' ? 'web.admin.confirmReset' : 'web.admin.confirmDisable';
-      const confirm = confirmation(4, t(question, { username: user.username }), t(`web.admin.${asking}`), () => settleUser(user.username, asking), () => settleUser(null));
+      const confirm = confirmation(5, t(question, { username: user.username }), t(`web.admin.${asking}`), () => settleUser(user.username, asking), () => settleUser(null));
       confirm.dataset.key = user.username;
       rows.push(confirm);
-    } else if (unfolded) rows.push(actionsRow($('users'), user.username, 4, buttons(), renderUsers));
+    } else if (unfolded) rows.push(actionsRow($('users'), user.username, 5, buttons(), renderUsers));
     if (once) rows.push(once);
   }
   fillRows(body, rows);
@@ -7019,9 +7050,9 @@ $('login-form').addEventListener('submit', async (event) => {
   $('login-error').textContent = error ?? '';
 });
 $('sign-out').addEventListener('click', () => void signOut(null));
-$('sound-toggle').addEventListener('click', () => {
-  if (state.sound?.enabled) state.sound.disable();
-  else state.sound?.enable();
+$('sound-toggle').addEventListener('change', () => {
+  if ($('sound-toggle').checked) state.sound?.enable();
+  else state.sound?.disable();
 });
 $('sound-resume').addEventListener('click', () => state.sound?.enable());
 $('hub-reload').addEventListener('click', reloadPage);
@@ -7073,7 +7104,7 @@ $('new-no-agent-open').addEventListener('click', inPlace(() => openAgents(newPro
 $('admin-settings-open').addEventListener('click', () => showAdminSettings(true));
 $('admin-settings-back').addEventListener('click', () => showAdminSettings(false));
 $('server-refresh').addEventListener('click', () => void serverReader.refresh());
-state.fileViewer = createFileViewer({ root: $('files'), t, getToken: () => state.token, nodes: () => state.nodes,
+state.fileViewer = createFileViewer({ root: $('files'), t, icon, getToken: () => state.token, nodes: () => state.nodes,
   show: openFiles, turn: filesPlace.turn, send: hq.send, unauthorized: () => void signOut('web.login.signedOut'), hash: fileHash,
   push: (address) => history.pushState(fileEntryState(), '', address),
   markdown: (source, options) => markdown.document(source, options),

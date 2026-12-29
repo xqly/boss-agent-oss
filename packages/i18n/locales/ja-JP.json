@@ -340,8 +340,6 @@
       "changeAddress": "本部のアドレスを変更"
     },
     "sound": {
-      "enable": "通知音をオン",
-      "disable": "通知音をオフ",
       "resume": "通知音を再開",
       "unavailable": "通知音は利用不可"
     },
@@ -394,8 +392,6 @@
       "noCost": "価格なし"
     },
     "topbar": {
-      "connecting": "接続中…",
-      "live": "接続済み",
       "signOut": "サインアウト",
       "lost": "再接続中… 表示は {time} 時点の内容です"
     },
@@ -544,12 +540,13 @@
       "empty": "インターンはいません。",
       "noMatch": "この条件に一致するタスクはありません。",
       "node": "リーダー",
+      "place": "プロジェクト・リーダー",
       "session": "インターン",
       "state": "状態",
+      "stateActive": "状態・最終活動",
       "origin": "起動元",
       "agent": "エージェント",
       "directory": "ディレクトリ",
-      "active": "最終活動",
       "lastActivity": "最終活動",
       "workingDirectory": "作業ディレクトリ",
       "stop": "中止",
@@ -791,6 +788,11 @@
       "stepRestartRotated": "その後、そのマシンで Boss Agent を再起動します。リーダーが再接続するとここが緑になります。",
       "host": "ホスト",
       "room": "負荷・メモリ・ディスク",
+      "load": "負荷",
+      "cores": "{load}（{cpus} コア）",
+      "memory": "メモリ",
+      "disk": "ディスク",
+      "free": "空き {free} / {total}",
       "agents": "エージェント",
       "noReport": "まだ報告がありません",
       "reported": "{ago}に報告"
@@ -924,7 +926,6 @@
       "collecting": "最初のリソースレポートを待っています。",
       "reachable": "接続可能",
       "unreachable": "接続未確認",
-      "version": "バージョン {version}",
       "lastUpdated": "最後に接続できた時刻：{time}",
       "accounts": "アカウント数",
       "nodeCount": "登録済みリーダー",
@@ -962,7 +963,6 @@
       "attention": "要確認",
       "noIssues": "確認が必要な問題はありません。",
       "ofTotal": "{count} / {total}",
-      "runningBound": "稼働・連携済み / 有効",
       "hostSummary": "{hostname} · {os}",
       "diagnostics": "診断の詳細",
       "noActiveChannels": "有効なメッセージチャネルはありません。",
@@ -1268,6 +1268,7 @@
       "usage": "CPU 使用率",
       "cpuWait": "CPU 使用率はまだ測定されていません。",
       "load": "平均負荷 · 1 / 5 / 15 分",
+      "storage": "メモリーとストレージ",
       "memory": "メモリー",
       "available": "{total} 中 {available} が使用可能",
       "used": "{total} 中 {used} を使用",
@@ -1284,6 +1285,9 @@
       "rss": "プロセスの常駐メモリー",
       "heap": "JavaScript ヒープ",
       "network": "ネットワークインターフェース",
+      "interface": "インターフェース",
+      "family": "種類",
+      "address": "アドレス",
       "noNetwork": "インターフェースのアドレスが報告されていません。",
       "hold": {
         "waiting": "あなたの対応待ち",

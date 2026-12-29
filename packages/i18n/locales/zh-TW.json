@@ -340,8 +340,6 @@
       "changeAddress": "變更總部網址"
     },
     "sound": {
-      "enable": "開啟提示音",
-      "disable": "關閉提示音",
       "resume": "恢復提示音",
       "unavailable": "提示音無法使用"
     },
@@ -394,8 +392,6 @@
       "noCost": "尚無價格"
     },
     "topbar": {
-      "connecting": "連線中…",
-      "live": "已連線",
       "signOut": "登出",
       "lost": "正在重新連線… 內容停在 {time}"
     },
@@ -544,12 +540,13 @@
       "empty": "沒有實習生。",
       "noMatch": "沒有符合篩選條件的任務。",
       "node": "Leader",
+      "place": "專案、Leader",
       "session": "實習生",
       "state": "狀態",
+      "stateActive": "狀態、最近活動",
       "origin": "來源",
       "agent": "智能體",
       "directory": "目錄",
-      "active": "最近活動",
       "lastActivity": "最近活動",
       "workingDirectory": "工作目錄",
       "stop": "叫停",
@@ -791,6 +788,11 @@
       "stepRestartRotated": "然後在那台機器上重新啟動 Boss Agent。Leader 重新連上後會在這裡變綠。",
       "host": "主機",
       "room": "負載、記憶體、磁碟",
+      "load": "負載",
+      "cores": "{load}（{cpus} 核）",
+      "memory": "記憶體",
+      "disk": "磁碟",
+      "free": "可用 {free} / {total}",
       "agents": "智能體",
       "noReport": "尚未回報",
       "reported": "{ago}回報"
@@ -924,7 +926,6 @@
       "collecting": "正在等待首次資源報告。",
       "reachable": "可以連線",
       "unreachable": "連線未確認",
-      "version": "版本 {version}",
       "lastUpdated": "上次連線成功：{time}",
       "accounts": "帳戶數",
       "nodeCount": "已登記 Leader",
@@ -962,7 +963,6 @@
       "attention": "需要關注",
       "noIssues": "目前沒有需要關注的異常。",
       "ofTotal": "{count} / {total}",
-      "runningBound": "已執行並綁定 / 已啟用",
       "hostSummary": "{hostname} · {os}",
       "diagnostics": "診斷詳情",
       "noActiveChannels": "尚未啟用訊息管道。",
@@ -1268,6 +1268,7 @@
       "usage": "CPU 使用率",
       "cpuWait": "尚未測得 CPU 使用率。",
       "load": "平均負載 · 1 / 5 / 15 分鐘",
+      "storage": "記憶體和磁碟",
       "memory": "記憶體",
       "available": "{total} 中可用 {available}",
       "used": "{total} 中已用 {used}",
@@ -1284,6 +1285,9 @@
       "rss": "處理程序常駐記憶體",
       "heap": "JavaScript 堆積記憶體",
       "network": "網路介面",
+      "interface": "介面",
+      "family": "類型",
+      "address": "位址",
       "noNetwork": "尚無網路位址報告。",
       "hold": {
         "waiting": "等你處理",

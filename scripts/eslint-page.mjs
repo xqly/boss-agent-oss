@@ -189,14 +189,64 @@ const noNullAppend = {
   },
 };
 
-/** The page's HTML read as text: an empty program, so a rule can look at the source itself. */
-const html = {
-  meta: { name: 'boss-page-html' },
-  parseForESLint(text) {
-    const lines = text.split(/\r\n|\r|\n/);
+// The page's text comes in six sizes, so that two texts side by side are either one size or plainly
+// two (ADR-0056). It once came in more than twenty, 12.5, 12.6 and 13.3 px among them: most were
+// an `em` of whatever they stood in. A phone has three more: 10 and 11 for the bar at its foot,
+// 16 for a page's title. The screen shown until HQ answers is the Android app's too, size for size.
+
+const SIZES = ['12px', '13px', '14px', '15px', '17px', '20px'];
+const PHONE_SIZES = ['10px', '11px', '12px', '13px', '14px', '15px', '16px', '17px', '20px'];
+const TAKEN = ['inherit', 'var(--field-font-size)'];
+
+/** Every declaration in a stylesheet: its property, value and place, and the blocks it stands in. */
+function* declarations(text) {
+  const css = text.replace(/\/\*[^]*?\*\//g, (comment) => comment.replace(/[^\n]/g, ' '));
+  const blocks = [];
+  let start = 0;
+  for (const { 0: mark, index } of css.matchAll(/[{};]/g)) {
+    const said = css.slice(start, index);
+    if (mark === '{') blocks.push(said.trim());
+    else {
+      const colon = said.indexOf(':');
+      if (blocks.length && colon > 0) yield { property: said.slice(0, colon).trim(), value: said.slice(colon + 1).trim(), index: start + colon + 1, blocks };
+      if (mark === '}') blocks.pop();
+    }
+    start = index + 1;
+  }
+}
+
+const textSizes = {
+  meta: {
+    type: 'problem',
+    docs: { description: "Give the page's text one of its few sizes" },
+    messages: {
+      size: 'Text on the page is {{sizes}} (ADR-0056), and this is {{size}}: take the size of what it stands beside.',
+    },
+  },
+  create(context) {
+    const source = context.sourceCode;
+    return {
+      Program() {
+        for (const { property, value, index, blocks } of declarations(source.text)) {
+          if (property !== 'font-size' && property !== 'font') continue;
+          const size = property === 'font-size' ? value : /(?:^|\s)([\d.]+(?:[a-z]+|%)|var\([^)]*\)|inherit)(?=[\s/]|$)/.exec(value)?.[1] ?? value;
+          const sizes = blocks.some((block) => block.startsWith('@media') && block.includes('max-width: 760px')) ? PHONE_SIZES : SIZES;
+          if (sizes.includes(size) || TAKEN.includes(size) || blocks.at(-1) === '.boot-state') continue;
+          context.report({ loc: source.getLocFromIndex(index), messageId: 'size', data: { size, sizes: `${sizes.slice(0, -1).map(parseFloat).join(', ')} or ${sizes.at(-1)}` } });
+        }
+      },
+    };
+  },
+};
+
+/** The page's HTML or CSS read as text: an empty program, so a rule can look at the source itself. */
+const text = {
+  meta: { name: 'boss-page-text' },
+  parseForESLint(source) {
+    const lines = source.split(/\r\n|\r|\n/);
     return {
       ast: {
-        type: 'Program', sourceType: 'module', body: [], tokens: [], comments: [], range: [0, text.length],
+        type: 'Program', sourceType: 'module', body: [], tokens: [], comments: [], range: [0, source.length],
         loc: { start: { line: 1, column: 0 }, end: { line: lines.length, column: lines.at(-1).length } },
       },
       visitorKeys: { Program: [] },
@@ -206,6 +256,6 @@ const html = {
 
 export default {
   meta: { name: 'boss' },
-  rules: { 'box-keys': boxKeys, 'box-kind': boxKind, 'thread-scroll': threadScroll, 'page-place': pagePlace, 'no-null-append': noNullAppend },
-  parsers: { html },
+  rules: { 'box-keys': boxKeys, 'box-kind': boxKind, 'thread-scroll': threadScroll, 'page-place': pagePlace, 'no-null-append': noNullAppend, 'text-sizes': textSizes },
+  parsers: { text },
 };

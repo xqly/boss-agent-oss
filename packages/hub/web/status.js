@@ -210,9 +210,10 @@ export function createStatusView(root, actions) {
             'data-status-control': 'refresh', on: { click: () => { if (!state.loading && !state.historyLoading) actions.refresh(); } },
           }, t('web.history.refresh')),
         ),
-        ...(info ? [el('p', { class: 'aside' }, t('web.status.lastUpdated', { time: date(info.now) }))] : []),
         el('p', { class: `result ${state.error ? 'error' : 'info'}`, role: 'status' },
           state.error ? t('web.status.refreshFailed') : state.loading ? t('web.status.loading') : ''),
+        // How old the page is matters once it cannot be read again.
+        ...(info && state.error ? [el('p', { class: 'aside' }, t('web.status.lastUpdated', { time: date(info.now) }))] : []),
       );
       if (!info) return;
       const nodes = info.nodes ?? [];
@@ -221,15 +222,14 @@ export function createStatusView(root, actions) {
       const inactive = channels.filter((channel) => !channel.configured || !channel.enabled);
       const online = state.admin ? info.hub.counts.online_nodes : nodes.filter((node) => node.online).length;
       const total = state.admin ? info.hub.counts.nodes : nodes.length;
-      const summary = (label, value, note = null) => el('article', { class: 'metric-panel' },
-        el('h3', {}, t(label)), el('p', { class: 'status-value' }, value), note ? el('p', { class: 'aside' }, note) : null);
+      const summary = (label, value) => el('article', { class: 'metric-panel' }, el('h3', {}, t(label)), el('p', { class: 'status-value' }, value));
       root.append(el('section', { class: 'status-overview', 'aria-label': t('web.status.overview') },
-        summary('web.status.hub', t(state.error ? 'web.status.unreachable' : 'web.status.reachable'), t('web.status.version', { version: info.hub.version })),
+        summary('web.status.hub', t(state.error ? 'web.status.unreachable' : 'web.status.reachable')),
         summary('web.status.onlineNodes', t('web.status.ofTotal', { count: online, total })),
         state.admin ? summary('web.status.accounts', String(info.hub.counts.accounts))
           : summary('web.channels.title', info.channels_available
             ? t('web.status.ofTotal', { count: active.filter((channel) => channel.running && !channel.starting && !channel.error && channel.operator).length, total: active.length })
-            : t('web.channels.unavailable'), info.channels_available ? t('web.status.runningBound') : null),
+            : t('web.channels.unavailable')),
       ));
       const issues = statusIssues(info, state.admin);
       if (issues.length || !state.error) root.append(el('section', { class: 'status-section status-attention' },

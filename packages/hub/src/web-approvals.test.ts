@@ -68,7 +68,7 @@ function page(language = 'en') {
     notifications: { load: async () => {} },
     connect: () => {},
     startSound: () => {},
-    refreshAges: () => {},
+    refreshAges: () => {}, refreshRowWords: () => {},
     followHash: () => {},
     syncShells: () => {},
     newProjects: { state: { node: null } }, loadAgentStates: async () => {},
