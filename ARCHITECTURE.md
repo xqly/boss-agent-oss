@@ -225,7 +225,7 @@ A remote decision **wins a race against the local human**: in a real terminal th
 
 Two counters, not one:
 
-- **Warm** — resident, idle, evictable. Capped by `maxWarmSessions` (default **3**), LRU eviction at 30 min idle. Evicted interns go Cold and resume at ~6 s.
+- **Warm** — resident, idle, evictable. Capped by `maxWarmSessions` (default **3**), LRU eviction at 30 min idle. Evicted interns go Cold and resume at ~6 s. An intern still starting for an instruction is not idle, and is never evicted.
 - **Awaiting your call** (parked) — blocked on the Boss. **Uncapped, never evicted.** An intern mid-instruction cannot be resumed into a half-executed tool call, and overnight Approvals must not starve the morning. "Uncapped" is about `maxWarmSessions`, not time: Boss Agent sets no deadline, but Claude Code cancels a parked hook at **~600 s** — in a terminal as well as headlessly — so no Approval survives the night ([ADR-0004](./docs/adr/0004-approvals-park-indefinitely.md)). A native prompt may survive that cancellation. The Boss's own terminal exposes it; an owned PTY's current chat surface does not expose its screen, so it must not promise that the dialog is remotely answerable.
 
 What an intern is doing is one derived **status** (`describeSession()`): its

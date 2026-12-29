@@ -23,7 +23,7 @@ import { CLAUDE_HOOK_PARK_CAP_MS, stableKey } from './adapter.js';
 import { autoModeKey } from './auto-mode.js';
 import { CLAUDE_PTY_REQUEST_TIMEOUT_S, serialisePtySettings } from './settings.js';
 import { readClaudeHistorySince, readClaudeInputArrived, readClaudeInputBlocked, readClaudeQueuedInputs, readClaudeStopOutcome, readClaudeTranscriptInterrupted, readClaudeTranscriptModel, readClaudeTranscriptTitle, readClaudeTurnReplied } from './transcript.js';
-import { boxHoldsMessage, boxShows, messageBoxText, pictureMarks, sameMessage, screenLines } from './message-box.js';
+import { boxHoldsMessage, boxShows, messageBoxText, pictureMarks, sameMessage, screenHeading, screenLines } from './message-box.js';
 import { claudeTitleUsable, requestClaudeTitle, type ClaudeTitler } from './title.js';
 import { workspaceTrustKey } from './workspace-trust.js';
 import { claudeConfigDirOf } from './native-sessions.js';
@@ -324,7 +324,12 @@ export class ClaudePtyAdapter implements AgentAdapter {
       }
       this.schedulePump();
     } catch (error) {
-      this.notice('notice.terminalStartUnconfirmed');
+      // A start Boss Agent ended itself leaves the Operator nothing to finish in Claude.
+      if (!this.stopping) {
+        this.diagnostic('terminal agent did not become ready', { agent_pid: this.pid,
+          screen: this.terminal ? screenHeading(screenLines(this.terminal)) : null }, true);
+        this.notice('notice.terminalStartUnconfirmed');
+      }
       this.error(`terminal start failed: ${describe(error)}`);
       await this.stop('startup_unconfirmed');
       throw error;

@@ -1785,6 +1785,8 @@ recovery is 409 `recovery_conflict`. Continue explicitly permits continuation
 when a previous delivery or write outcome was uncertain; it does not broaden
 native permissions. Cancel removes the unfinished queue without reviving it.
 Missing native history never silently creates a new conversation.
+Reason `start_failed` means the agent did not start, so it never took the message:
+Continue starts it again with the message unchanged.
 For reason `native_turn_interrupted`, only Cancel is allowed. The interrupted
 autonomous trigger cannot safely be replayed as a user prompt. Review the saved
 conversation before sending new input. A verified foreground completion is

@@ -98,6 +98,9 @@ describe('interactive Claude PTY + hooks', () => {
     ['trust-fragmented', ['\x1b[B', '\r'], 'saved'],
     ['trust-transient', ['\x1b[B', '\r'], null],
     ['trust-backstop', ['\x1b[B', '\r'], null],
+    // Claude Code 2.1.355's words. Read by the old ones, no task started in a new folder.
+    ['trust-reworded', ['\x1b[B', '\r'], null],
+    ['trust-repository', ['\x1b[B', '\r'], null],
   ] as const) {
     it(`accepts ${dialog} once before startup and queued input${resumeSessionId ? ' on resume' : ''}`, async (t) => {
       const r = rig(t, { PTY_FIXTURE_DIALOG: dialog }, {}, { resumeSessionId, mode: 'auto' });
@@ -138,7 +141,7 @@ describe('interactive Claude PTY + hooks', () => {
     assert.equal(r.records().filter((entry) => entry.type === 'auto-enabled').length, 1);
   });
 
-  for (const dialog of ['login', 'auto', 'unknown', 'ambiguous', 'incomplete', 'trust-login']) {
+  for (const dialog of ['login', 'auto', 'unknown', 'ambiguous', 'incomplete', 'trust-login', 'trust-home']) {
     it(`leaves ${dialog} unanswered and cleans up after the startup deadline`, async (t) => {
       const r = rig(t, { PTY_FIXTURE_DIALOG: dialog }, { startTimeoutMs: 1000 }, { mode: dialog === 'auto' ? 'acceptEdits' : 'auto' });
       r.adapter.submit('must stay queued');
@@ -173,6 +176,7 @@ describe('interactive Claude PTY + hooks', () => {
     await rejected;
     assert.deepEqual(r.records().filter((entry) => entry.type === 'dialog-key').map((entry) => entry.key), ['\x1b[B']);
     assert.equal(r.records().some((entry) => entry.type === 'trusted'), false);
+    assert.equal(r.events.some((event) => event.type === 'agent.notice'), false, 'a start Boss Agent stopped is not one the Operator has to finish');
     assert.equal(r.adapter.running, false);
     assert.deepEqual(readdirSync(r.runtimeDir), []);
   });

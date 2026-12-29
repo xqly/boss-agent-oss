@@ -9,6 +9,17 @@ export function screenLines(terminal: xterm.Terminal): string[] {
 const RULE = /^\s*─{8,}\s*$/;
 
 /**
+ * What the screen is asking, for the log: the first words under its last rule, where Claude
+ * Code draws a question. Never what stands above that rule, which may be the conversation.
+ */
+export function screenHeading(lines: readonly string[]): string | null {
+  let rule = -1;
+  lines.forEach((line, row) => { if (RULE.test(line)) rule = row; });
+  if (rule < 0) return null;
+  return lines.slice(rule + 1).find((line) => /\p{L}/u.test(line))?.trim().slice(0, 120) ?? null;
+}
+
+/**
  * What Claude Code's message box holds: the lines between the screen's last two
  * rules, the first led by the `❯` prompt. Null when no such box is on screen, as
  * while a menu or dialog stands in its place.

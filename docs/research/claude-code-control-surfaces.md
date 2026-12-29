@@ -1050,3 +1050,67 @@ was stopped as `input_not_taken`. Claude queued the killed `sleep`'s notificatio
 before, and the message was handed over again. A persistent terminal pasted and sent
 Enter the same way, 100 ms apart, and its check for an empty box before the paste took
 the box under the question for one.
+
+## 20. The folder-trust question (2.1.316 to 2.1.355) ✅
+
+Measured on 2026-12-29 against Claude Code **2.1.316**, **2.1.321** and **2.1.355**, each
+in a real PTY with its own `CLAUDE_CONFIG_DIR` and a local Messages stub, so no request
+reached a model. 62 layouts of folder, repository, project settings and earlier trust were
+opened with 2.1.355. Used by [ADR-0019](../adr/0019-claude-tasks-via-pty-hooks.md).
+
+**Two wordings.** Until 2.1.321 the question was the same for every folder:
+
+```
+ Accessing workspace:
+ <folder>
+ Quick safety check: Is this a project you created or one you trust? (…)
+ Claude Code'll be able to read, edit, and execute files here.
+ Security guide
+ ❯ No, exit
+   Yes, I trust this folder
+ Enter to confirm · Esc to cancel
+```
+
+2.1.355 says what the Yes covers, and shares no line with it but the answers:
+
+```
+────────────────────────────────────────
+ Trust this repository?
+ <main checkout>
+ Opened from <folder>
+ Files here can run code without asking. Learn more: https://code.claude.com/docs/en/permissions
+ ❯ No, exit
+   Yes, I trust this repository
+ enter to confirm · esc to cancel
+```
+
+| Opened | 2.1.355 asks | A Yes is saved for |
+|---|---|---|
+| A new folder; a repository's root; a bare repository; a submodule; a repository inside a trusted folder or a trusted repository | `Trust this folder?` | the folder |
+| A subfolder of a repository; a linked worktree | `Trust this repository?` | the main checkout |
+| The home folder | `Trust this folder?`, "so Yes lasts for this session only" | nothing; it asks at every start |
+| A folder under a home folder that is itself a repository | `Trust this repository and your home folder?` | the home folder |
+| A worktree of a repository made with `--separate-git-dir` | `Trust every worktree listed in this folder, now or later?` | that list of worktrees |
+
+**An earlier Yes** still counts for the folder itself, also after a `git init` in it or
+above it, for a trusted repository's subfolders and worktrees, and for plain folders under
+a trusted one. It stops short of permission rules. A folder with `permissions.allow` in its
+`.claude/settings.json`, trusted only through its parent, is asked about again, and so is a
+worktree trusted by its own path when its repository has such rules. That menu says "An
+earlier Yes doesn't cover it", and its first answer is `No, continue without its
+permissions`.
+
+**Not seen on a screen**, only in the binary: `Yes, I trust this folder and its repository`,
+`No, continue without this folder's plugins and agent hooks` and `No, continue without
+trusting the repository`.
+
+**Answering it.** After a Yes, SessionStart came about 2 s from the launch, with no further
+question; a start that asked nothing took 0.2 s. No flag, variable or setting gives the
+answer in advance; `-p` skips the question.
+
+**Through the adapter.** On main, a new folder, a subfolder, a worktree, the home folder
+and a folder under a repository at home all started with 2.1.321. None did with 2.1.355:
+no key was sent, and each start ended at its deadline as "did not report SessionStart".
+After this change every row of the table starts with all three versions, except the last
+two with 2.1.355, which stay the Operator's to answer. The older versions ask those two in
+the words of any folder, and save the home folder all the same.

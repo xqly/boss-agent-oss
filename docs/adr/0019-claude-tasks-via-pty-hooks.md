@@ -20,12 +20,22 @@ Its screen is not parsed into the chat transcript.
 
 As of 2026-11-03, the Operator selected automatic workspace trust for owned
 Claude Sessions. During startup only, the emulator recognizes the native
-`Accessing workspace:` safety question and its complete folder-trust menu. It
-selects `Yes, I trust this folder`, waits 750 ms after output for terminal
-negotiation and the selection to settle, and confirms once per process.
-Native Claude persists the trust; Boss Agent does not
+folder-trust menu once both its answers are drawn. It selects the Yes, waits
+750 ms after output for terminal negotiation and the selection to settle, and
+confirms once per process. Native Claude persists the trust; Boss Agent does not
 write its trust store. A SessionStart hook is still required before any queued
 input, including on cold resume. Creating an empty conversation remains lazy.
+
+As of 2026-12-29, the menu is known by its answers, not by the question above
+them. Claude Code 2.1.355 rewrote the question. The adapter still looked for the
+old one, so no task could start in a folder that was not trusted yet. A Yes is
+confirmed when it covers the task's folder, the repository the folder is part
+of, or both: what older versions saved for `Yes, I trust this folder`. Two wider
+ones are left to the Operator, who gives each once in the native CLI: a
+repository together with the home folder that holds it, and every worktree a
+folder lists. Older versions ask about those in the words of any folder, so
+there they are still confirmed. A start that ends without SessionStart logs the
+heading of the screen it ended on, so that the next rewrite shows in the log.
 
 As of 2026-11-07, an effective Auto Session also recognizes Claude Code's exact
 native `Enable auto mode?` two-option startup menu and confirms its affirmative
@@ -245,3 +255,11 @@ submitted and the local provider received zero requests. Both processes and
 their private sockets were removed. Fixture regressions also cover selected No
 or Yes, reversed menu order, fragmented/ANSI output, stale redraws, other setup
 dialogs, cancellation and the readiness deadline.
+
+The 2026-12-29 probe ran the default adapter with real Claude Code 2.1.316,
+2.1.321 and 2.1.355, each with an isolated configuration and a local model
+stand-in. A new folder, a repository's subfolder, a linked worktree, the home
+folder and a folder whose earlier trust did not cover its permission rules each
+became ready and completed a Turn. With 2.1.355 the two wider questions stayed
+unanswered until the readiness deadline, and the log named them. The screens are in the
+[control-surfaces research](../research/claude-code-control-surfaces.md), §20.

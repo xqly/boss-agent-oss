@@ -4265,11 +4265,13 @@ function renderTaskHead() {
   recoveryPanel.replaceChildren(); recoveryPanel.hidden = !session?.recovery;
   if (session?.recovery) {
     const recovery = session.recovery;
+    // An agent that never started has left nothing to check or to run twice.
+    const interrupted = recovery.reason !== 'start_failed';
     recoveryPanel.append(el('p', {}, t(`recovery.${recovery.status}`)), el('p', {}, t(recovery.reason.startsWith('skills.') ? recovery.reason : `recovery.${recovery.reason}`)));
     if (recovery.status !== 'recovering') {
-      recoveryPanel.append(el('p', {}, t('recovery.explanation')));
+      if (interrupted) recoveryPanel.append(el('p', {}, t('recovery.explanation')));
       for (const action of recovery.reason === 'native_turn_interrupted' ? ['cancel'] : ['continue', 'cancel']) recoveryPanel.append(el('button', { type: 'button', disabled: !online, on: { click: async () => {
-        if (action === 'continue' && !confirm(t('recovery.confirm'))) return;
+        if (action === 'continue' && interrupted && !confirm(t('recovery.confirm'))) return;
         const result = await api('POST', `/api/v1/nodes/${enc(task.node)}/sessions/${enc(task.session_id)}/recovery`, { recovery_id: recovery.recovery_id, action });
         if (result.status >= 400 || result.status === 0) setResult($('task-result'), 'error', errorText(result.status, result.body));
         else void loadTask();

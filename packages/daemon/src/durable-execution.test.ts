@@ -553,7 +553,7 @@ it('leaves a task at rest when its first prompt cannot start an agent, and after
   const r = rig(undefined, undefined, false, undefined, undefined, { createAdapter: () => { throw new Error('no agent binary'); } });
   await r.daemon.start(); t.after(() => r.daemon.stop());
   r.send(command({ type: 'session.create', request_id: 'create-one', session_id: 's1', project: 'app', prompt: 'work', command_id: 'c1' }));
-  await until(() => r.daemon.log.execution.recovery('s1')?.reason === 'retry_limit');
+  await until(() => r.daemon.log.execution.recovery('s1')?.status === 'blocked');
   assert.equal(r.daemon.log.getSession('s1')?.state, 'settled');
   const published = r.events.filter((e): e is Published => e.type === 'session.recovery' && e.session_id === 's1');
   assert.equal(published.at(-1)!.session.state, 'settled');
@@ -568,12 +568,21 @@ it('leaves a task at rest when its first prompt cannot start an agent, and after
 it('bounds automatic startup retries and leaves an exhausted recovery blocked after another restart', async () => {
   const first = rig(undefined, undefined, true); await first.daemon.start();
   first.send(command({ type: 'session.create', request_id: 'create-one', session_id: 's1', project: 'app', prompt: 'work', command_id: 'c1' }));
-  await until(() => first.daemon.log.execution.recovery('s1')?.reason === 'retry_limit');
+  await until(() => first.daemon.log.execution.recovery('s1')?.status === 'blocked');
   assert.equal(first.agents.length, 4, 'one initial start and three recovery retries');
   await first.daemon.stop();
+  const reasons = first.events.flatMap((e) => e.type === 'session.recovery' && e.session.recovery ? [e.session.recovery.reason] : []);
+  assert.deepEqual([...new Set(reasons)], ['start_failed'], 'a start tried again is not a Desk that restarted');
   const next = rig(first.home);
-  try { await next.daemon.start(); assert.equal(next.agents.length, 0); assert.equal(next.daemon.log.execution.recovery('s1')?.status, 'blocked'); }
-  finally { await next.daemon.stop(); }
+  try {
+    await next.daemon.start();
+    assert.equal(next.agents.length, 0);
+    const recovery = next.daemon.log.execution.recovery('s1')!;
+    assert.equal(recovery.status, 'blocked');
+    next.send(command({ type: 'session.recover', session_id: 's1', recovery_id: recovery.recovery_id, action: 'continue' }));
+    await until(() => next.agents[0]?.inputs.length === 1);
+    assert.deepEqual(next.agents[0]!.inputs, ['work'], 'an agent that never started is told of no work to pick up');
+  } finally { await next.daemon.stop(); }
 });
 
 const reviewSkill: AgentSkill = { id: 'review', name: 'review', description: 'Review', invocation: '/review' };
