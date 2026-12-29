@@ -31,6 +31,7 @@ import type { ChannelSetup } from './channels.js';
 import type { HubSelfUpdate } from './self-update.js';
 import type { AndroidOffer } from './android-app.js';
 import { HubMetrics } from './hub-metrics.js';
+import { serveInstallScript } from './install-script.js';
 import { LeaderFollow } from './leader-follow.js';
 import { AgentFollow } from './agent-follow.js';
 import { EventFeed } from './feed.js';
@@ -445,7 +446,7 @@ export class HubServer {
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
     res.setHeader(HQ_HEADER, '1');
     try {
-      const handled = await handleApi(req, res, this.api());
+      const handled = await handleApi(req, res, this.api()) || await serveInstallScript(req, res, this.options.config);
       if (!handled) await serveStatic(req, res, this.webRoot, this.options.config.language);
     } catch (error) {
       this.logger.error('request failed', { path: req.url, error: describeError(error) });

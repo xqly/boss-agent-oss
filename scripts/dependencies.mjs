@@ -63,6 +63,16 @@ export async function download(url, path, sha256) {
   writeFileSync(path, bytes, { mode: 0o600 });
 }
 
+/** An installation stopped by Ctrl-C leaves its lock behind; nobody holds it once its process is gone. */
+function isAbandoned(lock) {
+  try {
+    const pid = Number(readFileSync(join(lock, 'pid'), 'utf8'));
+    if (!(pid > 0)) return false;
+    process.kill(pid, 0);
+    return false;
+  } catch (error) { return error.code === 'ESRCH'; }
+}
+
 /** Idempotent for a complete installation, including offline updates. No agent Turns. */
 export async function ensureDependencies({
   root = checkout, roles = ['node', 'hub'], env: suppliedEnv = process.env,
@@ -93,7 +103,7 @@ export async function ensureDependencies({
 
   mkdirSync(home, { recursive: true, mode: 0o700 });
   const lock = join(home, 'install.lock');
-  try { mkdirSync(lock); } catch { throw new Error(i18n.t('setup.locked', { path: lock })); }
+  try { mkdirSync(lock); } catch { if (!isAbandoned(lock)) throw new Error(i18n.t('setup.locked', { path: lock })); }
   let scratch;
   try {
     writeFileSync(join(lock, 'pid'), String(process.pid), { mode: 0o600 });
@@ -167,15 +177,13 @@ export async function ensureDependencies({
     if (!tmuxReady && !atLeast(probe('tmux', ['-V']), '3.4')) {
       // Ubuntu 22.04 / Debian 12 have an older tmux. Build one private version
       // instead of replacing the OS's package or assuming apt supplied 3.4.
-      if (!probe('pkg-config', ['--exists', 'libevent', 'ncurses'])) {
-        // --exists has no stdout; read its exit code separately.
-        let headers = false;
-        try { read('pkg-config', ['--exists', 'libevent', 'ncurses'], { env, cwd: root }); headers = true; } catch { /* install below */ }
-        if (!headers) await systemPackages(['pkg-config', 'libevent-dev', 'libncurses-dev']);
-      }
       let target = join(home, 'releases', 'tmux-' + TMUX.version);
       if (!atLeast(probe(join(target, 'bin/tmux'), ['-V']), '3.4')) {
         if (existsSync(target)) target += '-repair-' + randomUUID();
+        // --exists has no stdout: only its exit code says that the headers are here.
+        let headers = false;
+        try { read('pkg-config', ['--exists', 'libevent', 'ncurses'], { env, cwd: root }); headers = true; } catch { /* installed next */ }
+        if (!headers || !probe('bison')) await systemPackages(['pkg-config', 'bison', 'libevent-dev', 'libncurses-dev']);
         const archive = join(scratch, 'tmux.tar.gz');
         await fetchFile(`https://github.com/tmux/tmux/releases/download/${TMUX.version}/tmux-${TMUX.version}.tar.gz`, archive, TMUX.sha256);
         await exec('tar', ['-xzf', archive, '-C', scratch]);

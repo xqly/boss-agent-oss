@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { createWriteStream, chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, renameSync, rmSync, statfsSync, symlinkSync, unlinkSync } from 'node:fs';
+import { createWriteStream, chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, readlinkSync, renameSync, rmSync, statfsSync, symlinkSync, unlinkSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { join, relative, resolve } from 'node:path';
 import type { AgentJobStage } from '@boss/protocol';
@@ -168,7 +168,9 @@ export function pruneCopies(kind: AgentKind, paths: AgentPaths, keep: string): v
   const candidates = [...entries.map((entry) => join(root, entry)), ...legacyReleases(kind, paths)]
     .filter((folder) => resolve(folder) !== resolve(keep));
   for (const folder of candidates) {
-    if (running === null || [...running].some((exe) => exe.startsWith(resolve(folder) + '/'))) continue;
+    // What runs is known by its real path, and the home folder can be a link.
+    const real = realpathSync(folder) + '/';
+    if (running === null || [...running].some((exe) => exe.startsWith(real))) continue;
     // A legacy release still linked from the toolchain is the copy in use.
     const legacy = join(paths.toolsBin, AGENT_FACTS[kind].command);
     if (legacyCopy(legacy, paths)?.startsWith(resolve(folder) + '/')) continue;

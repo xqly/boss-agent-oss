@@ -92,7 +92,7 @@ So Boss Agent is for gateway, API-key and enterprise-proxy users, and for Codex 
 
 - Linux or macOS. The installer supports Ubuntu and Debian on x64 or ARM64, including WSL2 with systemd, and macOS with Homebrew and the Command Line Tools.
 - Node.js 20 or newer and pnpm 9, with native build tools for `node-pty` where it has no prebuilt binary. The installer brings its own Node.js and pnpm when the system's are missing or too old.
-- Claude Code, Codex or both. The installer installs them on Leaders; signing them in is yours.
+- Claude Code, Codex or both. Each Leader's Agents page on HQ installs them; signing them in is yours.
 - A bot for your chat app: a Telegram bot token, a Feishu/Lark self-built app or a DingTalk enterprise-internal robot. With HQ, the bot belongs to HQ.
 
 ### Several machines, with HQ
@@ -107,9 +107,9 @@ bash scripts/install.sh --role hub --public-url https://hub.example.com
 Give it an HTTPS address that already reaches this machine, or use the installer's own TLS options. The installer prepares the toolchain and the services and shows the Admin's password once. Then, on HQ's page:
 
 1. Sign in as `admin` and create an account for yourself. The Admin keeps the accounts and steers no Leader.
-2. Signed in as yourself, **Leader management → Add Leader** gives one command that installs a Leader on another machine. Run it there.
+2. Signed in as yourself, **Leader management → Add Leader** gives a badge and one short command. Run the command on the other machine and paste the badge when it asks.
 3. **Message channels** connects your bot: pick Feishu, Telegram or DingTalk and follow the guide on the page.
-4. On each Leader, sign the agents in, then run `boss doctor`: it reports what is left for you, such as trusting Boss Agent's hook in Codex.
+4. On each Leader's **Agents** page, install Claude Code or Codex and sign in. Then run `boss doctor` on the Leader: it reports what is left for you.
 
 [SETUP.md](./SETUP.md#automatic-installation-and-updates) has the supported platforms, the TLS options and the checks that prove an installation works.
 

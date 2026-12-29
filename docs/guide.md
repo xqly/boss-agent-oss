@@ -50,9 +50,11 @@ bash scripts/install.sh --role hub --public-url https://hub.example.com
 ```
 
 Supply an already reachable HTTPS address, or use the installer's TLS options.
-For new Leaders, **Add Leader** on HQ's page gives one command that downloads and
-installs everything. Installation and later updates share dependency checks,
-including tmux >=3.4 on older distributions, flock, tic and native build tools.
+For new Leaders, **Add Leader** on HQ's page gives a badge and one line to run on the
+new computer; the line asks for the badge and installs everything
+([ADR-0055](./adr/0055-one-line-makes-a-computer-a-leader.md)). Installation and later
+updates share dependency checks, including tmux >=3.4 on older distributions, flock,
+tic and native build tools.
 A Leader gets Claude Code or Codex when you install it from that Leader's **Agents**
 page on HQ, or with `boss agent install`; you sign in to it yourself. See
 [automatic installation](../SETUP.md#automatic-installation-and-updates) for the
@@ -153,17 +155,24 @@ Without one of these, a non-loopback `--listen` is refused.
 
 **Accounts** ([ADR-0012](./adr/0012-users-own-nodes.md)). Sign in as `admin` and create an account for each person; each gets a generated password, shown once, which they can change after signing in. The Admin can reset a password and disable an account, and sees each User's Leaders and whether they are online, but never what they are doing, and steers no Leader. The same jobs from a shell on HQ's machine: `hq add-user <name> [--admin]`, `hq reset-password <name>`, `hq users`.
 
-**Adding a Leader.** Sign in as yourself and open *Leader management*. Name the Leader, and the page shows its badge once, with the commands to run on that machine:
+**Adding a Leader.** Sign in as yourself, open *Leader management* and press **Add Leader**. Name the Leader, and the page shows its badge, this once, and one line. Run the line in a terminal on that computer, which needs Ubuntu or Debian with systemd, and paste the badge when it asks:
+
+```bash
+curl -fsSL https://hub.example.com/en/install.sh | bash
+```
+
+If Boss Agent is there already, it lists the files it found and asks whether to overwrite them. Tasks, Projects and other settings stay, and the old configuration and badge are kept in `~/.boss/backup/`. [SETUP.md](../SETUP.md#add-an-ubuntudebian-leader-from-the-page) says what it does step by step.
+
+On macOS, or by hand from a checkout, save the badge and name HQ yourself:
 
 ```bash
 mkdir -p ~/.boss && (umask 077 && printf '%s\n' 'bal_…' > ~/.boss/hub-node.token)
-boss init --hq wss://hub.example:7878       # on a fresh machine; otherwise add the "hub" section the page shows
+boss init --hq wss://hub.example.com       # on a fresh machine; otherwise set "hub" in ~/.boss/config.json
 ```
 
-Add `hub` in `~/.boss/config.json` and safely restart the Leader. `doctor`
-checks the badge, transport and connection, and skips the inactive local IM
-credential. If HQ is down, the Leader carries on and reconnects without
-starting a local bot.
+Then restart the Leader safely. `doctor` checks the badge, transport and connection,
+and skips the inactive local IM credential. If HQ is down, the Leader carries on and
+reconnects without starting a local bot.
 
 **IM on HQ, from the page.** Open *Message channels*, choose Feishu,
 Telegram or DingTalk, and follow its bot/app preparation guide. Enter the

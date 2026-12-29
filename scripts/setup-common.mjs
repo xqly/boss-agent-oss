@@ -6,8 +6,8 @@ import { fileURLToPath } from 'node:url';
 
 export const checkout = fileURLToPath(new URL('../', import.meta.url));
 
-/** Available before pnpm, TypeScript, or dist exists. */
-export function setupTranslator(root = checkout, locale = Intl.DateTimeFormat().resolvedOptions().locale) {
+/** Available before pnpm, TypeScript, or dist exists. HQ's install command says which language its page is in. */
+export function setupTranslator(root = checkout, locale = process.env.BOSS_SETUP_LANGUAGE || Intl.DateTimeFormat().resolvedOptions().locale) {
   const dir = join(root, 'packages/i18n/locales');
   const tags = readdirSync(dir).filter((name) => name.endsWith('.json')).map((name) => name.slice(0, -5));
   const wanted = new Intl.Locale(locale).maximize();

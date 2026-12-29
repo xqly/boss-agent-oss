@@ -17,8 +17,6 @@ const EXEMPT = [
   /^web\.help\./, // the Help view, the page's tutorial
   /^web\.channels\.(feishu|telegram|dingtalk)\./, // steps in each platform's own console
   /^web\.channels\.(bindSteps|scan\.verify)$/, // steps on the phone
-  // Printed by the install script in the new computer's terminal, not on the page.
-  /^web\.manage\.install\.(failed|unsupported|existing|dependencies|runtime|building|waiting|online|offline)$/,
 ];
 
 const pageWords = {

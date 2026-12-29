@@ -266,7 +266,7 @@ async function route(req: IncomingMessage, res: ServerResponse, url: URL, ctx: A
     const token = bearerToken(req.headers.authorization);
     if (token && tokenScope(token) === 'user') throw new HttpError(403, 'wrong_scope', 'a Node token is required');
     if (!ctx.registry.authenticate(token)) throw new HttpError(401, 'unauthorised', 'a valid Node token is required');
-    const bundle = await nodeSourceBundle();
+    const bundle = await nodeSourceBundle(ctx.sourceRepository);
     res.writeHead(200, {
       'Content-Type': 'application/octet-stream',
       'Content-Disposition': 'attachment; filename="boss-agent.bundle"',

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -141,6 +141,37 @@ export async function validateNodeConnection({ root = checkout, env = process.en
   }
 }
 
+/**
+ * Installs the checkout's locked packages and builds it, all on this Node: pnpm and the
+ * install scripts of native modules take the first `node` on the PATH and build for it.
+ *
+ * pnpm calls packages up to date that came along from another computer, or were built for
+ * another Node, and their native modules load in neither. They are then installed anew,
+ * unless one of `units` runs this checkout on another Node, whose modules they are.
+ */
+export async function buildCheckout({ root = checkout, env = process.env, units = [], execute = run, read = capture } = {}) {
+  mkdirSync(join(root, '.tmp'), { recursive: true });
+  const bin = mkdtempSync(join(root, '.tmp/node-'));
+  try {
+    symlinkSync(process.execPath, join(bin, 'node'));
+    const options = { cwd: root, env: { ...env, PATH: [bin, env.PATH].join(delimiter) } };
+    const packages = () => execute('pnpm', ['install', '--frozen-lockfile', '--prod=false', '--config.confirmModulesPurge=false'], options);
+    const load = (name, code) => {
+      try { read(process.execPath, ['-e', code], { ...options, cwd: join(root, 'packages', name) }); return true; } catch { return false; }
+    };
+    await packages();
+    const cli = join(root, 'packages/cli/dist/main.js');
+    const elsewhere = units.some((unit) => unit.includes(cli) && !unit.includes(process.execPath));
+    if (!elsewhere && !(load('daemon', "new (require('better-sqlite3'))(':memory:').close()") && load('agent-claude', "require('node-pty')"))) {
+      for (const directory of ['.', ...readdirSync(join(root, 'packages')).map((name) => join('packages', name))]) rmSync(join(root, directory, 'node_modules'), { recursive: true, force: true });
+      await packages();
+    }
+    await execute('pnpm', ['build'], options);
+  } finally {
+    rmSync(bin, { recursive: true, force: true });
+  }
+}
+
 export async function install(options = {}) {
   const root = options.root ?? checkout;
   const i18n = options.i18n ?? setupTranslator(root);
@@ -153,15 +184,13 @@ export async function install(options = {}) {
   const names = SERVICES;
   if (!options.integrate) {
     const home = env.HOME || homedir();
-    const definition = process.platform === 'linux'
-      ? join(home, '.config/systemd/user', `${role === 'hub' ? names.hub : names.node}.service`)
-      : join(home, 'Library/LaunchAgents', `${role === 'hub' ? names.labels.hub : names.labels.node}.plist`);
+    const definitionOf = (kind) => process.platform === 'linux'
+      ? join(home, '.config/systemd/user', `${names[kind]}.service`)
+      : join(home, 'Library/LaunchAgents', `${names.labels[kind]}.plist`);
+    const definition = definitionOf(role);
     if (existsSync(definition) && !readFileSync(definition, 'utf8').includes(join(root, 'packages/cli/dist/main.js'))) throw new Error(i18n.t('setup.foreign', { path: definition }));
-  }
-  if (!options.integrate) {
     await ensureDependencies({ root, roles, env, i18n });
-    await run('pnpm', ['install', '--frozen-lockfile', '--prod=false', '--config.confirmModulesPurge=false'], { cwd: root, env });
-    await run('pnpm', ['build'], { cwd: root, env });
+    await buildCheckout({ root, env, units: ['node', 'hub'].map(definitionOf).filter((path) => existsSync(path)).map((path) => readFileSync(path, 'utf8')) });
   }
   installLauncher({ root, env, i18n });
   const pending = [];
@@ -191,26 +220,30 @@ export async function install(options = {}) {
     installPath({ home: env.HOME || homedir(), directories: [join(toolsHome(env), 'bin'), dirname(findExecutable('node', env) ?? process.execPath), join(env.HOME || homedir(), '.local/bin')], i18n });
   }
   let nodeConfigPath;
+  let nodeConfig;
   if (roles.includes('node')) {
     const { runInit } = await import(pathToFileURL(join(root, 'packages/cli/dist/init.js')).href);
     const { loadConfig } = await import(pathToFileURL(join(root, 'packages/daemon/dist/index.js')).href);
     if (!options.integrate) {
-      const projectCwd = options.cwd ?? join(env.HOME || homedir(), 'projects');
-      mkdirSync(projectCwd, { recursive: true });
-      const initialized = runInit({ configPath: options.config, hubUrl: options['hub-url'], projectCwd, env });
+      const project = options.cwd ?? join(env.HOME || homedir(), 'projects');
+      mkdirSync(project, { recursive: true });
+      // By its real path, as the page adds one: an agent files its conversations under that.
+      const initialized = runInit({ configPath: options.config, hubUrl: options['hub-url'], projectCwd: realpathSync(project), env });
       if (options['hub-url']) {
         const config = JSON.parse(readFileSync(initialized.configPath, 'utf8'));
         const tokenPath = options['token-path'] ? resolve(options['token-path']) : config.hub?.tokenPath;
         if (!tokenPath || !existsSync(tokenPath) || !readFileSync(tokenPath, 'utf8').trim()) throw new Error(i18n.t('setup.credentialRequired', { path: tokenPath ?? initialized.secretPaths[0] }));
         chmodSync(tokenPath, 0o600);
-        config.hub = { ...config.hub, url: options['hub-url'], tokenPath };
+        // What the link to another HQ had of its own, such as a private CA, is not this one's.
+        const hostOf = (url) => { try { return new URL(url).host; } catch { return null; } };
+        config.hub = { ...(hostOf(config.hub?.url) === hostOf(options['hub-url']) ? config.hub : {}), url: options['hub-url'], tokenPath };
         atomicJson(initialized.configPath, config);
       }
       nodeConfigPath = initialized.configPath;
     } else nodeConfigPath = options.config;
-    const config = loadConfig(nodeConfigPath, env);
-    nodeConfigPath = config.configPath;
-    if (!options.integrate) await validateNodeConnection({ root, env, config, i18n });
+    nodeConfig = loadConfig(nodeConfigPath, env);
+    nodeConfigPath = nodeConfig.configPath;
+    if (!options.integrate) await validateNodeConnection({ root, env, config: nodeConfig, i18n });
     const policy = {};
     if (options['no-observe']) policy.observe = false;
     if (options['no-terminal']) policy.persistentTerminal = false;
@@ -220,12 +253,14 @@ export async function install(options = {}) {
   }
   if (!options.integrate) {
     const { runService } = await import(pathToFileURL(join(root, 'packages/cli/dist/service.js')).href);
-    let alreadyRunning = false;
-    try {
-      if (process.platform === 'linux') capture('systemctl', ['--user', 'is-active', '--quiet', role === 'hub' ? names.hub : names.node], { env });
-      else if (!/\bstate = running\b/.test(capture('launchctl', ['print', `gui/${process.getuid()}/${role === 'hub' ? names.labels.hub : names.labels.node}`], { env }))) throw new Error();
-      alreadyRunning = true;
-    } catch { /* Fresh or stopped installation. */ }
+    const isRunning = (kind) => {
+      try {
+        if (process.platform !== 'linux') return /\bstate = running\b/.test(capture('launchctl', ['print', `gui/${process.getuid()}/${names.labels[kind]}`], { env }));
+        capture('systemctl', ['--user', 'is-active', '--quiet', names[kind]], { env });
+        return true;
+      } catch { return false; /* Fresh or stopped installation. */ }
+    };
+    const alreadyRunning = isRunning(role);
     const status = async () => {
       const { collectStatus } = await import(pathToFileURL(join(root, 'packages/cli/dist/status.js')).href);
       return collectStatus(nodeConfigPath);
@@ -239,6 +274,13 @@ export async function install(options = {}) {
       else if (!readFileSync(definition.path, 'utf8').includes(join(root, 'packages/cli/dist/main.js'))) throw new Error(i18n.t('setup.foreign', { path: definition.path }));
       else if (entry === 'node' && definition.additional.some((runtime) => !existsSync(runtime.path))) runService({ ...args, runtime: true, install: true });
       services.push(entry === 'hub' ? names.hub : names.runtime, ...(entry === 'node' ? [names.node] : []));
+    }
+    if (role === 'node' && !isRunning('runtime')) {
+      // A running Desk moves to a new release by itself. One that is stopped starts on this
+      // one: the last it ran may need a Node that is not here any more.
+      const { stageRuntimeRelease, activateRuntimeRelease } = await import(pathToFileURL(join(root, 'packages/cli/dist/runtime-release.js')).href);
+      const release = stageRuntimeRelease(nodeConfig, root);
+      if (release.pending) activateRuntimeRelease(nodeConfig, release.id);
     }
     if (process.platform === 'linux') {
       if (capture('loginctl', ['show-user', String(process.getuid()), '-p', 'Linger', '--value'], { env }) !== 'yes') {

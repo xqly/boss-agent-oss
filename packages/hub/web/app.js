@@ -35,7 +35,7 @@ import { Marked } from './marked.js';
 import markedCjkFriendly from './marked-cjk.js';
 import { bareAddresses, createMarkdownRenderer } from './markdown.js';
 import { createIcons, mountIcons } from './icons.js';
-import { canInstallFromHub, installNodeCommand, saveNodeToken } from './enrol.js';
+import { canInstallFromHub, installLeaderCommand, saveNodeToken } from './enrol.js';
 import {
   activityOf,
   activityStep,
@@ -6060,34 +6060,17 @@ function showEnrol(name, token, rotated) {
   const under = rotated && state.nodes.some((node) => node.name === name);
   if (!under && onceUnder(table, name)) state.once = null;
   const box = under ? el('div', { class: 'once' }) : $('enrol');
-  // The Node dials the address this page came from; a proxy in front answers both.
-  const url = location.origin.replace(/^http/, 'ws');
-  // Relative to the config's directory, `~/.boss`, where the save command puts the badge.
-  const tokenPath = 'hub-node.token';
-  const save = saveNodeToken(token);
-  const snippet = JSON.stringify({ hub: { url, tokenPath } }, null, 2);
   clear(box);
   box.append(
     el('p', { class: 'once-head' }, t(rotated ? 'web.manage.rotatedOnce' : 'web.manage.addedOnce', { node: name })),
     secret(token),
     ...(rotated
-      ? [el('p', {}, t('web.manage.stepSave')), secret(save), el('p', {}, t('web.manage.stepRestartRotated'))]
+      ? [el('p', {}, t('web.manage.stepSave')), secret(saveNodeToken(token)), el('p', {}, t('web.manage.stepRestartRotated'))]
       : [
-          el('p', {}, t('web.manage.install.paste')),
           ...(canInstallFromHub(location.origin)
-            ? [secret(installNodeCommand(location.origin, token, t))]
+            ? [el('p', {}, t('web.manage.install.paste')), secret(installLeaderCommand(location.origin, document.documentElement.lang))]
             : [el('p', { class: 'result error' }, t('web.manage.install.secure'))]),
           el('p', {}, t('web.manage.install.next')),
-          el('details', {},
-            el('summary', {}, t('web.manage.install.existingTitle')),
-            el('p', {}, t('web.manage.stepSave')),
-            secret(save),
-            el('p', {}, t('web.manage.stepJoin')),
-            secret(`boss init --hq ${url}`),
-            el('p', {}, t('web.manage.stepConfig')),
-            el('pre', {}, snippet),
-            el('p', {}, t('web.manage.stepRestart')),
-          ),
         ]),
     el('div', { class: 'actions' }, el('button', { type: 'button', class: 'primary', on: { click: () => under ? closeOnceRow(renderManage, 'rotate') : closeOnce(box, $('add-node-name')) } }, t('web.once.done'))),
   );
