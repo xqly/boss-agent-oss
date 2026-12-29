@@ -6969,9 +6969,11 @@ function edgeDrag(handle, { width, min, max = () => panelState.room, growsRight 
     drag.next = fold !== null && wanted < fold ? 0 : Math.round(Math.max(min, Math.min(max(), wanted)));
     preview(drag.next);
   });
-  handle.addEventListener('pointerup', (event) => { if (drag?.pointer === event.pointerId) end(false); });
+  // Let go of while still moving, a Mac's Chrome takes the capture away first, and `pointerup` goes elsewhere: either one is the release.
+  for (const type of ['pointerup', 'lostpointercapture']) {
+    handle.addEventListener(type, (event) => { if (drag?.pointer === event.pointerId) end(false); });
+  }
   handle.addEventListener('pointercancel', (event) => { if (drag?.pointer === event.pointerId) end(true); });
-  handle.addEventListener('lostpointercapture', (event) => { if (drag?.pointer === event.pointerId) end(true); });
   handle.addEventListener('keydown', (event) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     // Enter folds the panel away, where it can fold; the arrows, Home and End move its edge.
