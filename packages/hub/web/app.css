@@ -891,7 +891,6 @@ fieldset > p { margin-bottom: 4px; }
 .secretary-usage-table th[scope=row] { white-space: nowrap; font-weight: 500; }
 .secretary-usage-table .absent { color: var(--muted); }
 .assistant-unavailable { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.assistant-event .assistant-open-settings { margin-left: 8px; }
 
 /* ── New task ───────────────────────────────────────────────────────────── */
 
@@ -1967,7 +1966,10 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
 .assistant-turn { display: flex; align-items: center; gap: 2px; color: var(--muted); }
 .assistant-turn code { font-size: 12px; color: inherit; user-select: all; }
 .assistant-event { justify-self: center; font-size: 12px; color: var(--muted); text-align: center; }
-.assistant-event.error { color: var(--error); }
+/* A turn that failed stands where its answer would have, as large as one. */
+.assistant-event.error { display: flex; align-items: center; gap: 8px; justify-self: start; max-width: var(--measure); font-size: 14px; line-height: 20px; color: var(--error); text-align: start; }
+.assistant-event.error > span { min-width: 0; overflow-wrap: anywhere; }
+.assistant-event.error > button { flex: none; color: var(--text); }
 .assistant-status { min-height: 18px; margin: 0; font-size: 12px; color: var(--muted); }
 .assistant-status:empty { display: none; }
 .assistant-card { display: grid; gap: 12px; max-width: min(56rem, 100%); }
