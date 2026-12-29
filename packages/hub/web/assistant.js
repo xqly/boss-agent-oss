@@ -82,12 +82,12 @@ export function timeline(entries, cards) {
  * is a button that copies a turn's id, which finds the turn's log on HQ. `drafts` keeps the
  * box's unsent words in this tab: `load()` and `save(text)`. `openSettings()` opens the
  * Settings that hold the account's own key (ADR-0049), for the window without one and for
- * a turn that failed on it.
+ * a turn that failed on it. `icon(name)` draws one of the page's icons.
  */
 /** The failures a key or its balance causes, which Settings can put right. */
 const KEY_FAILURES = new Set(['web.assistant.failedKey', 'web.assistant.failedNoKey', 'web.assistant.failedBalance']);
 
-export function createAssistant({ elements, api, t, errorText, markdown, nodes, openTodos, modeLabel, agentLabel, when, copyButton, showSecret, openChannel, tray = null, drafts = null, openSettings = null }) {
+export function createAssistant({ elements, api, t, errorText, markdown, nodes, openTodos, modeLabel, agentLabel, when, copyButton, showSecret, openChannel, tray = null, drafts = null, openSettings = null, icon = null }) {
   const { timeline: list, more, form, input, send, stop, status, result, unavailable } = elements;
   const doc = list.ownerDocument;
   /** A change's or a step's failure in the page's language: its key's words, else its code's, else its own. */
@@ -665,12 +665,12 @@ export function createAssistant({ elements, api, t, errorText, markdown, nodes, 
     }
     const text = eventText(entry.event);
     if (!text) return null;
-    const tone = entry.event.type === 'failed' ? ' error' : '';
+    if (entry.event.type !== 'failed') return el('li', { class: 'assistant-event', 'data-seq': String(entry.seq) }, text);
     // A turn that failed on the key or its balance points to where both are seen to.
-    const settings = entry.event.type === 'failed' && KEY_FAILURES.has(entry.event.key) && openSettings
-      ? el('button', { type: 'button', class: 'ghost assistant-open-settings', on: { click: () => openSettings() } }, t('web.settings.title'))
+    const settings = KEY_FAILURES.has(entry.event.key) && openSettings
+      ? el('button', { type: 'button', class: 'assistant-open-settings', on: { click: () => openSettings() } }, t('web.settings.title'))
       : null;
-    return el('li', { class: `assistant-event${tone}`, 'data-seq': String(entry.seq) }, text, settings);
+    return el('li', { class: 'assistant-event error', 'data-seq': String(entry.seq) }, icon?.('octagon-x'), el('span', {}, text), settings);
   }
 
   function renderDraft() {

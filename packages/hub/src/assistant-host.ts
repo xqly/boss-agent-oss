@@ -611,17 +611,24 @@ function newTurnId(): string {
   return `u_${randomBytes(9).toString('base64url')}`;
 }
 
+/** The words for a request that failed: whose fault it was, and so what the Operator can do. */
+function failureKey({ kind, status }: ModelError): string {
+  if (kind === 'key') return 'web.assistant.failedNoKey';
+  if (kind === 'stream') return 'web.assistant.failedCut';
+  if (kind === 'timeout' || kind === 'network') return 'web.assistant.failedReach';
+  if (status === 401 || status === 403) return 'web.assistant.failedKey';
+  if (status === 402) return 'web.assistant.failedBalance';
+  // DeepSeek answers 503 when it is overloaded; any other 5xx is a fault of its own.
+  if (status === 429 || status === 503) return 'web.assistant.failedBusy';
+  if (status !== null && status >= 500) return 'web.assistant.failedDown';
+  return 'web.assistant.failed';
+}
+
 function failure(error: unknown, run: Pick<Running, 'round' | 'asked'>): AssistantEvent {
   const round = run.round > 0 ? { round: run.round } : {};
   if (error instanceof ModelError) {
-    const key = error.kind === 'key' ? 'web.assistant.failedNoKey'
-      : error.kind === 'http' && (error.status === 401 || error.status === 403) ? 'web.assistant.failedKey'
-      : error.kind === 'http' && error.status === 402 ? 'web.assistant.failedBalance'
-        : error.kind === 'http' && error.status === 429 ? 'web.assistant.failedBusy'
-          : error.kind === 'timeout' || error.kind === 'network' ? 'web.assistant.failedReach'
-            : 'web.assistant.failed';
     return {
-      type: 'failed', error: error.message.slice(0, 2_000), key, kind: error.kind,
+      type: 'failed', error: error.message.slice(0, 2_000), key: failureKey(error), kind: error.kind,
       ...(error.status !== null ? { status: error.status } : {}), ...round, ...(run.asked ? { ms: Date.now() - run.asked } : {}),
     };
   }
