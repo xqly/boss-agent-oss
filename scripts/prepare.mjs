@@ -72,6 +72,8 @@ export async function prepareDeployment({ root = checkout, integrate = false, ta
     // Services' PATHs can differ: a Hub unit from before managed tools lacks
     // ~/.local/bin, so the user's pnpm the Node finds is not the Hub's.
     const env = toolsEnvironment(target.env);
+    // A service does not know the language of the installation that this is part of.
+    if (process.env.BOSS_SETUP_LANGUAGE) env.BOSS_SETUP_LANGUAGE = process.env.BOSS_SETUP_LANGUAGE;
     if (!integrate) await prepare({ root, roles: [target.role], env });
     else {
       const args = [join(root, 'scripts/install.mjs'), '--integrate', '--role', target.role, ...(target.configPath ? ['--config', target.configPath] : [])];

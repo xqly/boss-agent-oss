@@ -15,7 +15,26 @@
     "agentLogin": "Install Claude Code or Codex from this Leader's Agents page on HQ, or with boss agent install, then sign in. Native first-use confirmation and real phone/card acceptance still need your action; existing sign-ins are retained.",
     "ready": "Dependencies and installed services passed readiness checks.",
     "authorization": "Account authorization and acceptance:\n{steps}",
-    "notReady": "The installed services did not pass readiness checks. Check their service logs; setup is not complete."
+    "notReady": "The installed services did not pass readiness checks. Check their service logs; setup is not complete.",
+    "leader": {
+      "unsupported": "This needs Ubuntu or Debian with systemd, on x64 or ARM64.",
+      "terminal": "Run this in a terminal: it asks for this Leader's badge.",
+      "hub": "HQ's address, such as https://hub.example.com:",
+      "found": "Boss Agent is already on this computer:",
+      "overwrite": "Overwriting replaces the program, HQ's address and the badge. Tasks, Projects and other settings stay.",
+      "confirm": "Overwrite? [y/N]",
+      "kept": "Nothing was changed.",
+      "badge": "This Leader's badge (not shown as you paste it):",
+      "badgeSaved": "This Leader's badge (Enter keeps the saved one, {node}):",
+      "badgeWrong": "HQ does not know that badge. Copy it again, or press New badge in Leader management.",
+      "badgeInUse": "{node} is online on another computer. Each computer needs a badge of its own.",
+      "unreachable": "No answer from {hub}. Check the address and this computer's network.",
+      "start": "Installing {node}. This takes a few minutes, and sudo may ask for your password.",
+      "backedUp": "The old configuration and badge are kept in {path}",
+      "changes": "Changes made in {path} are kept in {where}",
+      "failed": "Setup stopped; the error is above. Run the same command again to go on.",
+      "online": "{node} is online."
+    }
   },
   "common": {
     "unnamedSession": "Unnamed-{id}",
@@ -760,19 +779,9 @@
     },
     "manage": {
       "install": {
-        "paste": "Paste this into Bash on the new Ubuntu/Debian computer.",
-        "next": "Then sign in to the agents and trust the Codex hooks.",
-        "secure": "Open this page at an HTTPS address the new computer can reach.",
-        "existingTitle": "Boss Agent is already installed on that computer",
-        "failed": "Setup stopped. Read the error above; the Leader has not been confirmed online.",
-        "unsupported": "This command needs Ubuntu/Debian Linux with systemd, on x64 or ARM64.",
-        "existing": "Existing Boss Agent files were found. Use the instructions for an existing installation; this command will not overwrite it.",
-        "dependencies": "Installing system dependencies…",
-        "runtime": "Installing Node.js 24 and pnpm 9…",
-        "building": "Installing and building Boss Agent…",
-        "waiting": "Checking the Desk, terminal support and this HQ's Leader connection…",
-        "offline": "The Leader, Desk or terminal support did not become ready within 60 seconds. Check the boss-leader, boss-desk and boss-terminal service logs.",
-        "online": "The Leader, Desk and terminal support are ready. Refresh the Leaders page. Agent sign-in, hook trust and real phone/card checks still require your confirmation."
+        "paste": "Run this on the Ubuntu/Debian computer, and paste the badge when it asks.",
+        "next": "Once it is online, install agents on its Agents page and sign in to them.",
+        "secure": "Open this page at an HTTPS address the new computer can reach."
       },
       "title": "Your Leaders",
       "name": "Name",
@@ -789,9 +798,6 @@
       "addedOnce": "{node} is added. Its badge is shown this once:",
       "rotatedOnce": "{node} has a new badge, shown this once:",
       "stepSave": "On that machine, save it where Boss Agent looks for it:",
-      "stepJoin": "If Boss Agent is not set up there yet, join it to this HQ:",
-      "stepConfig": "If it already has a config, add this to it instead:",
-      "stepRestart": "Then restart Boss Agent there. boss doctor checks the link; the Leader turns green once it is in.",
       "stepRestartRotated": "Then restart Boss Agent there. The Leader turns green here once it is back.",
       "host": "Host",
       "room": "Load, memory, disk",

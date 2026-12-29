@@ -92,7 +92,7 @@ Claude Code 自带官方的 **Remote Control** 功能，做的就是最直接的
 
 - Linux 或 macOS。安装脚本支持 x64 或 ARM64 上的 Ubuntu 和 Debian（包括启用了 systemd 的 WSL2），以及装有 Homebrew 和 Command Line Tools 的 macOS。
 - Node.js 20 或更高版本和 pnpm 9；在 `node-pty` 没有预编译包的平台上，还需要本地编译工具。系统里的 Node.js 和 pnpm 缺失或版本太旧时，安装脚本会自带。
-- Claude Code、Codex，或两者都装。安装脚本会在 Leader 上装好它们，登录由你来做。
+- Claude Code、Codex，或两者都装。在总部网页上每台 Leader 的“智能体”页里安装，登录由你来做。
 - 聊天应用的机器人：Telegram 的 bot token、飞书/Lark 的自建应用，或钉钉的企业内部机器人。使用总部时，机器人归总部。
 
 ### 多台机器，使用总部
@@ -107,9 +107,9 @@ bash scripts/install.sh --role hub --public-url https://hub.example.com
 给它一个已经能访问到这台机器的 HTTPS 地址，或者使用安装脚本自带的 TLS 选项。安装脚本会准备好工具链和服务，并显示一次管理员密码。然后在总部网页上：
 
 1. 以 `admin` 登录，为你自己创建一个账号。管理员只管账号，不操控任何 Leader。
-2. 用你自己的账号登录，在 **Leader 管理 → 添加 Leader** 里拿到一条命令，它会在另一台机器上装好一个 Leader。到那台机器上运行它。
+2. 用你自己的账号登录，在 **Leader 管理 → 添加 Leader** 里拿到工牌和一条短命令。在另一台机器上运行命令，它问的时候把工牌粘贴进去。
 3. 在 **消息渠道** 里连接你的机器人：选择飞书、Telegram 或钉钉，按页面上的指引操作。
-4. 在每台 Leader 上登录智能体，然后运行 `boss doctor`：它会列出还需要你做的事，比如在 Codex 里信任 Boss Agent 的 hook。
+4. 在每台 Leader 的 **智能体** 页里安装 Claude Code 或 Codex 并登录，然后在那台 Leader 上运行 `boss doctor`：它会列出还需要你做的事。
 
 支持的平台、TLS 选项，以及确认安装成功的检查，见 [SETUP.md](./SETUP.md#automatic-installation-and-updates)。
 

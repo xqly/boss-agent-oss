@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -8,7 +10,7 @@ import { createMemoryStore, silentLogger } from '@boss/protocol';
 import { durableCommand, loadConfig } from '@boss/daemon';
 import { ownHooks } from '@boss/agent-codex';
 import { agentPaths, bossCopy, locateAgent } from './agent-locate.js';
-import { AgentJobError, installRelease } from './agent-install.js';
+import { AgentJobError, installRelease, pruneCopies } from './agent-install.js';
 import { latestRelease } from './agent-releases.js';
 import { AgentManager, type AgentRunner } from './agent-manager.js';
 
@@ -119,6 +121,26 @@ describe('installing Boss Agent\'s copy', () => {
       (error: unknown) => error instanceof AgentJobError && error.key === 'agentJob.cannotRun',
     );
     assert.equal(readlinkSync(join(m.paths.copyBin, 'claude')), join('..', 'claude', '2.1.400', 'claude'));
+  });
+
+  it('keeps an older copy for as long as an intern runs it, also in a home folder that is a link', { skip: process.platform !== 'linux' }, async (t) => {
+    const m = machine();
+    const home = join(m.root, 'link');
+    symlinkSync(m.home, home);
+    const paths = agentPaths({ ...m.env, HOME: home }, join(home, '.boss'));
+    const older = join(paths.copies, 'claude', '2.1.400');
+    mkdirSync(older, { recursive: true });
+    copyFileSync(realpathSync('/bin/sh'), join(older, 'claude'));
+    const intern = spawn(join(older, 'claude'), ['-c', 'read line']);
+    t.after(() => intern.kill('SIGKILL'));
+    await once(intern, 'spawn');
+    const prune = () => pruneCopies('claude', paths, join(paths.copies, 'claude', '2.1.401'));
+    prune();
+    assert.ok(existsSync(older));
+    intern.kill('SIGKILL');
+    await once(intern, 'exit');
+    prune();
+    assert.equal(existsSync(older), false);
   });
 });
 

@@ -38,6 +38,19 @@ it('pins a runnable dependency graph and reuses an unchanged release', (t) => {
   assert.ok(JSON.parse(readFileSync(join(runtimeDirectory(config), 'releases', release.split('/releases/')[1]!.split('/')[0]!, 'release.json'), 'utf8')).id);
 });
 
+it('knows the release it runs when the home folder is a link', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'runtime-linked-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, 'real'));
+  symlinkSync('real', join(root, 'home'));
+  const config = validateConfig({ socketPath: join(root, 'home/hook.sock'), databasePath: join(root, 'home/node.db'), connector: { kind: 'none' }, projects: [] }, {});
+  const entry = join(runtimeDirectory(config), 'releases', 'a'.repeat(24), 'main.js');
+  mkdirSync(dirname(entry), { recursive: true });
+  writeFileSync(entry, '');
+  // Without this it counts as a Desk of the checkout, which no update can reach.
+  assert.equal(pinnedRelease(config, realpathSync(entry)), 'a'.repeat(24));
+});
+
 it('stages a checkout that still holds what a package removed from the repository built', (t) => {
   const home = mkdtempSync(join(tmpdir(), 'runtime-removed-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));

@@ -1403,6 +1403,13 @@ This is internal to Boss Agent and documented here for completeness. A Leader di
   - **4400**: unsupported `proto`.
   - **4401**: the badge was revoked: replaced, or the Leader removed.
 - `GET /node/v1/whoami`, with the badge, returns `{"node", "online"}`. It is used by `boss doctor`.
+- `GET /install.sh`, and `GET /<language>/install.sh` for a tag that `/locales/index.json`
+  lists, send the script that makes a computer a Leader, as `text/plain` with
+  `Cache-Control: no-store` ([ADR-0055](./adr/0055-one-line-makes-a-computer-a-leader.md)).
+  It is `scripts/install-leader.sh` of HQ's checkout with HQ's address and that
+  language's words written in; without a language, HQ's `language` setting decides. It
+  needs no sign-in and holds no secret. The address is the one the request came to, or
+  `publicUrl` when that one is a loopback address. Another language is 404.
 - `GET /node/v1/install.bundle`, with a current badge, downloads an
   `application/octet-stream` Git bundle of the committed `HEAD` of HQ's
   checkout and its ancestors. A fresh host can fetch `HEAD` from this bundle without

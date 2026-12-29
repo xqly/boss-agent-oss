@@ -60,7 +60,8 @@ that this file leaves out. It cannot check prose or defaults.
 | launchd labels | `dev.boss.leader`, `dev.boss.desk`, `dev.boss.hq` |
 | Update jobs | `boss-update-<id>`, `boss-hq-update-<id>` |
 | The private toolchain | `~/.local/share/boss-tools` |
-| A page install's Node and checkout | `~/.local/share/boss-node`, `~/.local/share/boss-agent`; an older install keeps its checkout where it was |
+| The checkout the installer makes | `~/.local/share/boss-agent`; an older install keeps its checkout where it was |
+| The Node an older page install brought | `~/.local/share/boss-node` |
 | The hooks' `--owner=` | `boss` |
 | The Terminals' terminal type | `xterm-boss` |
 
@@ -82,12 +83,13 @@ bash scripts/install.sh --role hub --public-url https://hub.example.com
 bash scripts/install.sh --role node --hub-url https://hub.example.com --token-path /absolute/private/node.token
 ```
 
-Prefer **Add Leader** on HQ's page for a fresh Leader: its single command fetches
-the authenticated source bundle and uses these same preparation helpers. The
-standalone bootstrap can also be downloaded from this repository's
-`scripts/install.sh`; without a checkout beside it, it clones full history into
-`~/.local/share/boss-agent`. macOS needs Homebrew and Apple's Command Line Tools; its
-existing Linux-only feature exclusions remain. Unsupported systems are refused.
+Prefer **Add Leader** on HQ's page for a Leader: its one line asks for the badge,
+fetches HQ's version of the program and runs this installer
+([§4](#add-an-ubuntudebian-leader-from-the-page)). The standalone bootstrap can also
+be downloaded from this repository's `scripts/install.sh`; without a checkout beside
+it, it clones full history into `~/.local/share/boss-agent`. macOS needs Homebrew and
+Apple's Command Line Tools; its existing Linux-only feature exclusions remain.
+Unsupported systems are refused.
 
 Run the HQ and Leader commands separately to put both roles on one machine;
 enrol the Leader from HQ's page after HQ starts. `--config` selects the
@@ -111,16 +113,22 @@ when its Boss installs it from the Leader's Agents page on HQ or with
 `boss agent install` ([Agents on a Leader](#agents-on-a-leader)). It checks Python,
 Make and C++ for native modules. Linux
 Leaders explicitly get util-linux `flock`, ncurses `tic`, and tmux >=3.4. An older
-distribution tmux is supplemented by a private build of SHA-256-pinned tmux 3.5a
-using libevent/ncurses headers.
+distribution tmux is supplemented by a private build of SHA-256-pinned tmux 3.5a,
+which needs bison and the libevent/ncurses headers.
 
 Managed executables live in `~/.local/share/boss-tools/bin/`, with immutable
 `releases/` directories. Node downloads are checked against the official SHA-256
 manifest; packages are installed and verified under this checkout's `.tmp/`
 before promotion. Native npm install scripts use an explicit allowlist. Previous
 releases remain available to running agents. `manifest.json` records the tools;
-`install.lock/pid` identifies an active installation. Inspect that PID before
-removing a lock left by an unhandled kill.
+`install.lock/pid` identifies an active installation. The next run takes over a
+lock whose process is gone. Inspect that PID before removing one yourself.
+
+Native modules load only in the Node they were built for. Installing over a checkout
+therefore stays on the Node its `boss-leader` or `boss-hq` unit names. If the modules
+still do not load, as in a checkout copied from another computer, the installer
+deletes the checkout's `node_modules/` and installs them again. It does neither while
+one of those units runs the checkout on another Node.
 
 The installer maintains the `~/.local/bin/boss` launcher and an owned
 `~/.local/share/boss-tools/environment.sh`, sourced from Bash/Zsh startup files
@@ -164,9 +172,10 @@ An HQ must answer health over its configured address. Software readiness is an
 intermediate result: agent login, platform authorization, hook trust and the
 phone/card/real-session gates below still require evidence.
 Rerunning the installer for an active deployment stages its Desk through the
-usual idle handoff and restarts its Leader or HQ to apply the build. It leaves
-the terminal host running. A legacy active Leader without a pinned Desk must
-first use the normal update procedure (§8), which handles migration safely.
+usual idle handoff and restarts its Leader or HQ to apply the build. A Desk that is
+stopped starts on the new build. The terminal host is left running. A legacy active
+Leader without a pinned Desk must first use the normal update procedure (§8), which
+handles migration safely.
 Local connector/HQ credentials are validated before enabling a fresh Leader.
 
 | Tool | Version | Needed for |
@@ -280,10 +289,9 @@ separate globals. Lint works before the first build and does not use a cache.
 Lint also reads `packages/i18n/locales/en.json`, where every word on HQ's page
 comes from, with the rule in `scripts/eslint-catalog.mjs` (AGENTS.md, "Words on
 the page"). A `web.*` or `common.*` key named as a hint, intro or note fails, and
-so does a message longer than 100 characters. The Help view (`web.help.*`), the
-steps followed in each platform's console or on the phone, and the lines the
-Leader install script prints on the new computer are exempt. A failure is fixed by
-shortening the message or changing the control, not by adding an exemption.
+so does a message longer than 100 characters. The Help view (`web.help.*`) and the
+steps followed in each platform's console or on the phone are exempt. A failure is
+fixed by shortening the message or changing the control, not by adding an exemption.
 
 The page's boxes have two rules, in `scripts/eslint-page.mjs` ([ADR-0040](./docs/adr/0040-every-box-sends-with-one-key.md)).
 Only `packages/hub/web/boxes.js` may read Enter, a key code or `isComposing`; every
@@ -1040,54 +1048,69 @@ configuration key or hook is involved.
 
 ## 4. Configure a Leader
 
-### Add a fresh Ubuntu/Debian Leader from the page
+### Add an Ubuntu/Debian Leader from the page
 
-For automatic Leader installation, open **Leader management → Add Leader** at
-HQ's HTTPS address reachable from the new machine. Copy its complete Bash
-block onto an x64 or ARM64 Ubuntu/Debian host running systemd. Windows hosts
-need a WSL2 Ubuntu environment with systemd enabled; this block does not install
-WSL itself. macOS still uses the manual procedure below. The command needs root
-or sudo access for system dependencies and Linux linger.
+Open **Leader management → Add Leader** at an HTTPS address of HQ that the
+computer can reach, and name the Leader. The page shows its badge, this once, and one
+line to run in a terminal on that computer
+([ADR-0055](./docs/adr/0055-one-line-makes-a-computer-a-leader.md)):
 
-The block installs CA certificates, curl, Git, tar/gzip, Python 3, the native
-build tools, libevent/ncurses headers, tmux, util-linux, ncurses-bin and the
-systemd user bus. It downloads a Git bundle from
-`GET /node/v1/install.bundle`, authenticated by this Leader's badge. No GitHub
-sign-in is needed for this download, including when the upstream repo is private.
-The bundle contains the committed `HEAD` of HQ's checkout and its history, never
+```bash
+curl -fsSL https://hub.example.com/en/install.sh | bash
+```
+
+It asks for the badge, which is not shown as it is pasted and is never part of a
+command. The computer needs x64 or ARM64 Ubuntu/Debian running systemd, and root or
+sudo access for system dependencies and Linux linger. Windows hosts need a WSL2 Ubuntu
+environment with systemd enabled; this does not install WSL itself. macOS still uses
+the manual procedure below.
+
+HQ sends `scripts/install-leader.sh` from its own checkout, with its address and the
+words of the page's language filled in; `/install.sh` alone uses HQ's language. The
+same file from GitHub works too. It asks for HQ's address first, or takes it as an
+argument:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/xqly/boss-agent-oss/main/scripts/install-leader.sh | bash -s -- https://hub.example.com
+```
+
+In this order, it:
+
+1. **Looks for Boss Agent on the computer:** the checkout, which is the one
+   `boss-leader` runs or else `~/.local/share/boss-agent`, `~/.boss/config.json`, the
+   badge and the service. It lists what it finds and asks whether to overwrite it.
+   Any answer but `y` changes nothing.
+2. **Checks the badge with HQ.** It asks again for one that HQ does not know, and for one
+   whose Leader is online on another computer. A badge already saved here is kept with
+   Enter.
+3. **Downloads HQ's version of the program,** before it changes anything, as a Git
+   bundle from `GET /node/v1/install.bundle`, authenticated by the badge.
+4. **Keeps what it replaces.** `config.json`, the badge and any service unit that
+   cannot start this program go to `~/.boss/backup/<time>/`. Files changed in the
+   checkout go to a Git stash, and commits HQ does not have to a branch, both named
+   `before-install-<time>`. `boss.db`, the Projects and every other setting stay in
+   place.
+5. **Runs the checkout's `scripts/install.sh --role node`,** the installer of §1, which
+   ends once the services run and HQ reports this Leader online.
+
+An error leaves what is done in place, and the same line run again goes on from there.
+
+No GitHub sign-in is needed for the bundle, including when the upstream repo is private.
+It contains the committed `HEAD` of HQ's checkout and its history, never
 uncommitted files, other branches, Git configuration or untracked credentials.
 Commit and deploy source changes before distributing them to new Leaders.
 HQ's checkout must have complete history: `git rev-parse --is-shallow-repository`
 must print `false`. For a shallow HQ clone, run `git fetch --unshallow origin`
 there first. The download refuses shallow checkouts because their bundles omit
 ancestors that a fresh Leader needs; it does not fetch or modify HQ's repo itself.
-
-The resulting checkout is `~/.local/share/boss-agent` on `main`. Its `origin` is the
-upstream GitHub repository; later updates through §8 still need GitHub access
-if that repository is private. The command installs the latest Node 24 patch
-from the official Node.js distribution with its SHA-256 checked, and pnpm 9,
-under `~/.local/share/boss-node`. Downloads and temporary credentials live in
-the checkout's `.tmp/` and are removed when the command exits. Locked
-dependencies, including development dependencies, are installed before building.
-
-It creates `~/.local/bin/boss`, adds the runtime and launcher directories to the
-user's Bash startup files, initializes the first Project at `~/projects`, and
-saves `~/.boss/hub-node.token` at mode `0600`. It installs and enables the
-systemd user service and linger, checks the local Daemon socket and waits up to
-60 seconds for the authenticated HQ response to report this Leader online. It
-also checks that the service is enabled and running without restarts. A download,
-checksum, build, service or connection failure exits unsuccessfully. Existing
-config, token, checkout or launcher files cause refusal before installation;
-the page's expanded existing-installation instructions cover those machines.
-The shared dependency manager verifies tmux >=3.4, building a private 3.5a when
-the distribution package is older, and prepares both agent binaries. Integration
-installs hooks, the Claude wrapper and PATH, and a missing terminal host. Final
-verification requires usable Terminals and a pinned Desk as well as HQ enrolment.
+The checkout is on `main`, and its `origin` is the upstream GitHub repository unless it
+had one already; later updates through §8 still need GitHub access if that repository
+is private.
 
 **Acceptance:** the Leader turns green on the page and remains online after logout
 and reboot. Agent sign-in, hook trust and the phone/card/real-session gates below
-remain required for completion. The block installs software and hooks, but never
-grants trust or runs an instruction.
+remain required for completion. The command installs software and hooks, and runs no
+instruction.
 
 ### Agents on a Leader
 
@@ -2407,6 +2430,7 @@ paid for by that key alone, and an account without one has no Secretary.
 | `BOSS_FEISHU_APP_SECRET` | the Feishu Connector | The app secret, when `connector.appSecretPath` is unset. |
 | `BOSS_DINGTALK_CLIENT_SECRET` | the DingTalk Connector | The client secret, when `connector.clientSecretPath` is unset. |
 | `BOSS_HUB_TOKEN` | the Leader's HQ link | The badge, when `hub.tokenPath` is unset. |
+| `BOSS_SETUP_LANGUAGE` | the installer's scripts | The language they speak, as a tag such as `zh-CN`. Default: the locale's. HQ's install command sets it to the page's. |
 | `BOSS_KEEP_TMP` | `scripts/test.mjs` | `1` keeps the run's scratch directory. |
 | `BOSS_SMOKE` | the Claude smoke suite | `1` runs it. |
 | `BOSS_SMOKE_BIN` | the Claude smoke suite | The `claude` to drive. |
@@ -2454,6 +2478,7 @@ tests.
 | `android/` | On HQ, beside its `databasePath`: the release of the Android app HQ offers its phones, `boss-0.<n>.apk`, and `android.json`, which describes it; a mode-`0700` directory of mode-`0600` files, holding only the current release ([ADR-0048](./docs/adr/0048-the-android-app-updates-itself-from-hq.md)). |
 | `runtime-<socket-hash>/` | The Desk's releases, a mode-`0700` directory beside `daemon.sock`: `releases/`, `current` and `pending.json`. The Desk deletes old releases itself. See [Independent Desk and restart recovery](#independent-desk-and-restart-recovery). |
 | `updates/` | Update jobs, a mode-`0700` directory of mode-`0600` files. A Leader keeps its latest remote update in `updates/<config-hash>/` under its home; an HQ keeps its own in `updates/hub/` beside its `databasePath`. See [Update HQ from its page](#update-hq-from-its-page). |
+| `backup/<time>/` | What the page's install line replaced on a computer that had Boss Agent already: `config.json`, `hub-node.token` and any service unit that could not start the new program ([§4](#add-an-ubuntudebian-leader-from-the-page)). Mode `0700`. Nothing reads or deletes it. |
 | `daemon.log`, `hub.log` | The service manager's stderr capture on macOS. On Linux, use `journalctl --user -u boss-leader` and `journalctl --user -u boss-hq`. |
 
 ### `~/.boss/config.json`

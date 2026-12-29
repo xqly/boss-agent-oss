@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { promisify } from 'node:util';
 
 const { ensureDependencies, atLeast, DEPENDENCIES } = await import(new URL('../../../scripts/dependencies.mjs', import.meta.url).href);
-const { installPath, installLauncher, validateNodeConnection } = await import(new URL('../../../scripts/install.mjs', import.meta.url).href);
+const { buildCheckout, installPath, installLauncher, validateNodeConnection } = await import(new URL('../../../scripts/install.mjs', import.meta.url).href);
 const { deploymentTargets, prepareDeployment } = await import(new URL('../../../scripts/prepare.mjs', import.meta.url).href);
 const root = new URL('../../../', import.meta.url).pathname;
 const exec = promisify(execFile);
@@ -95,10 +95,16 @@ describe('installation dependencies', () => {
   });
 
   it('builds a verified private tmux on an older distribution and retains the OS binary', async () => {
-    const m = machine({ tmux: 'tmux 3.2a' });
-    m.headers(false);
+    // Without bison, tmux's configure stops, whether its headers are there or not.
+    for (const headers of [true, false]) {
+      const m = machine({ tmux: 'tmux 3.2a' });
+      m.headers(headers);
+      await ensureDependencies(m.options);
+      assert.ok(m.commands.some((call) => call.args.includes('libevent-dev') && call.args.includes('bison')));
+    }
+    const m = machine({ tmux: 'tmux 3.2a', bison: '3.8' });
     await ensureDependencies(m.options);
-    assert.ok(m.commands.some((call) => call.args.includes('libevent-dev')));
+    assert.ok(!m.commands.some((call) => call.args.includes('bison')));
     assert.ok(m.downloads.some((url) => url.endsWith('/tmux-3.5a.tar.gz')));
     assert.equal(m.available.tmux, 'tmux 3.2a');
     assert.equal(readFileSync(join(m.home, '.local/share/boss-tools/bin/tmux'), 'utf8'), 'tmux 3.5a');
@@ -136,6 +142,18 @@ describe('installation dependencies', () => {
     assert.equal(existsSync(join(m.home, '.local/share/boss-tools/install.lock')), false);
   });
 
+  it('takes over the lock of an installation that was stopped, and never one that runs', async () => {
+    const m = machine({ pnpm: '' });
+    const lock = join(m.home, '.local/share/boss-tools/install.lock');
+    m.put(join(lock, 'pid'), String(process.pid));
+    await assert.rejects(ensureDependencies(m.options), /install\.lock/);
+    assert.equal(m.commands.length, 0);
+    m.put(join(lock, 'pid'), execFileSync('/bin/sh', ['-c', 'echo $$'], { encoding: 'utf8' }));
+    await ensureDependencies(m.options);
+    assert.deepEqual(m.commands.map((call) => call.args.at(-1)), ['pnpm@9.15.9']);
+    assert.equal(existsSync(lock), false);
+  });
+
   it('repairs an incomplete private Node release without overwriting it', async () => {
     const m = machine({ npm: '' });
     const broken = join(m.home, '.local/share/boss-tools/releases/node-v24.11.0/bin/node');
@@ -144,6 +162,46 @@ describe('installation dependencies', () => {
     assert.equal(readFileSync(broken, 'utf8'), 'broken executable');
     assert.equal(readFileSync(join(m.home, '.local/share/boss-tools/bin/node'), 'utf8'), 'v24.11.0');
     assert.ok(m.downloads.some((url) => url.endsWith('.tar.gz')));
+  });
+});
+
+describe('installing over a checkout', () => {
+  it('installs the packages again when their native modules do not load, but not under a service on another Node', async () => {
+    for (const [loads, serving, installs] of [[true, null, 1], [false, null, 2], [false, process.execPath, 2], [false, '/another/bin/node', 1]] as const) {
+      const m = machine();
+      const before = join(m.root, 'packages/daemon/node_modules/before');
+      m.put(before, '');
+      const ran: string[] = [];
+      await buildCheckout({
+        root: m.root, env: m.options.env, units: serving ? [`ExecStart=${serving} ${join(m.root, 'packages/cli/dist/main.js')} start`] : [],
+        execute: async (_: string, args: string[], options: { env: NodeJS.ProcessEnv }) => {
+          ran.push(args[0]!);
+          // Install scripts build native modules for the first `node` on the PATH.
+          assert.equal(realpathSync(join(options.env.PATH!.split(':')[0]!, 'node')), realpathSync(process.execPath));
+        },
+        read: () => { if (!loads) throw new Error('ERR_DLOPEN_FAILED'); return ''; },
+      });
+      assert.deepEqual(ran, [...Array<string>(installs).fill('install'), 'build'], String(serving));
+      assert.equal(existsSync(before), installs === 1);
+    }
+  });
+
+  it('stays on the Node its service runs, which its native modules were built for', { skip: process.platform !== 'linux' }, () => {
+    const m = machine();
+    const checkout = join(m.root, 'checkout');
+    const serving = join(m.root, 'serving/bin/node');
+    mkdirSync(join(checkout, '.git'), { recursive: true });
+    m.put(join(checkout, 'package.json'), '{}');
+    m.put(join(checkout, 'scripts/install.mjs'), '');
+    copyFileSync(join(root, 'scripts/install.sh'), join(checkout, 'scripts/install.sh'));
+    // Asked with -e, either is new enough. The one that gets the installer to run says so.
+    for (const node of [serving, join(m.home, '.local/share/boss-node/bin/node')]) m.put(node, '#!/bin/sh\n[ "$1" = -e ] || echo "$0"\n');
+    m.put(join(m.home, '.config/systemd/user/boss-leader.service'), `[Service]\nExecStart=${serving} ${checkout}/packages/cli/dist/main.js start --config ${m.home}/.boss/config.json\n`);
+    m.put(join(m.root, 'bin/sudo'), '#!/bin/sh\nexec "$@"\n');
+    for (const name of ['apt-get', 'loginctl', 'systemctl']) m.put(join(m.root, 'bin', name), '#!/bin/sh\n');
+    m.put(join(m.root, 'bin/curl'), '#!/bin/sh\nexit 1\n');
+    const ran = execFileSync('/bin/bash', [join(checkout, 'scripts/install.sh')], { env: { HOME: m.home, PATH: `${join(m.root, 'bin')}:/usr/bin:/bin` }, encoding: 'utf8' });
+    assert.equal(ran.trim(), serving);
   });
 });
 

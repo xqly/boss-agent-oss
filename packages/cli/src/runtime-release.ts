@@ -10,10 +10,12 @@ export function runtimeDirectory(config: DaemonConfig): string {
   return join(dirname(config.socketPath), 'runtime-' + createHash('sha256').update(config.socketPath).digest('hex').slice(0, 12));
 }
 
-/** The release an entry point runs from, or null when it runs from a checkout. */
+/** The release an entry point, a real path, runs from, or null when it runs from a checkout. */
 export function pinnedRelease(config: DaemonConfig, entry: string): string | null {
-  const releases = join(runtimeDirectory(config), 'releases') + '/';
-  return entry.startsWith(releases) ? entry.slice(releases.length).split('/')[0]! : null;
+  let releases = join(runtimeDirectory(config), 'releases');
+  // The home folder can be a link.
+  try { releases = realpathSync(releases); } catch { /* There are none. */ }
+  return entry.startsWith(releases + '/') ? entry.slice(releases.length + 1).split('/')[0]! : null;
 }
 
 /**
