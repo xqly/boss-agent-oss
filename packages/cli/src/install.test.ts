@@ -192,11 +192,10 @@ describe('installing over a checkout', () => {
     const serving = join(m.root, 'serving/bin/node');
     mkdirSync(join(checkout, '.git'), { recursive: true });
     m.put(join(checkout, 'package.json'), '{}');
-    m.put(join(checkout, 'scripts/install.mjs'), 'console.log(process.argv0);');
+    m.put(join(checkout, 'scripts/install.mjs'), '');
     copyFileSync(join(root, 'scripts/install.sh'), join(checkout, 'scripts/install.sh'));
-    mkdirSync(dirname(serving), { recursive: true });
-    symlinkSync(process.execPath, serving);
-    m.put(join(m.home, '.local/share/boss-node/bin/node'), '#!/bin/sh\necho another Node\n');
+    // Asked with -e, either is new enough. The one that gets the installer to run says so.
+    for (const node of [serving, join(m.home, '.local/share/boss-node/bin/node')]) m.put(node, '#!/bin/sh\n[ "$1" = -e ] || echo "$0"\n');
     m.put(join(m.home, '.config/systemd/user/boss-leader.service'), `[Service]\nExecStart=${serving} ${checkout}/packages/cli/dist/main.js start --config ${m.home}/.boss/config.json\n`);
     m.put(join(m.root, 'bin/sudo'), '#!/bin/sh\nexec "$@"\n');
     for (const name of ['apt-get', 'loginctl', 'systemctl']) m.put(join(m.root, 'bin', name), '#!/bin/sh\n');
