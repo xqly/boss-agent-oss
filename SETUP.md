@@ -3395,7 +3395,9 @@ recovered like the Desk's own tasks. The optional persistent terminal host
 below has its own verified execution bindings.
 
 Recovery startup has at most three retries after the initial start, with delays
-of 5, 15 and 60 seconds. Recovery startup inspection runs in batches of two.
+of 5, 15 and 60 seconds. An agent that never started has taken no message, so Continue
+task sends it the original one, with nothing to confirm. Recovery startup inspection
+runs in batches of two.
 Native approvals remain subject to their agent's deadline; dead requests retire
 and cannot authorize a newly created request. Genuine agent failures remain
 failures. Inspect both Leader and Desk readiness, page state and a real card

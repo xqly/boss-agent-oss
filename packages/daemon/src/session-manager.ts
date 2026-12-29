@@ -1230,7 +1230,7 @@ export class SessionManager {
     const turn = this.deps.log.execution.pending(sessionId)[0];
     if (!turn || this.shuttingDown) return;
     if (turn.attempts >= 4) {
-      this.deps.log.execution.recover(turn.id, 'blocked', 'retry_limit'); this.publishRecovery(sessionId); return;
+      this.deps.log.execution.recover(turn.id, 'blocked', turn.reason === 'start_failed' ? 'start_failed' : 'retry_limit'); this.publishRecovery(sessionId); return;
     }
     const delays = this.deps.recoveryDelays ?? [5000, 15000, 60000];
     const timer = setTimeout(() => { this.recoveryTimers.delete(timer); void this.recoverSession(sessionId).catch((error) => this.deps.logger.error('execution recovery failed', { session_id: sessionId, error: String(error) })); }, delays[Math.max(0, turn.attempts - 1)] ?? 60000);
@@ -1282,10 +1282,13 @@ export class SessionManager {
     if (!session || !turn || !this.runtimeDriven(session) || session.row.archived_at !== null || session.row.state === 'exited') return;
     if (turn.phase === 'queued') { await this.pumpDurable(sessionId); return; }
     if (turn.phase === 'confirmation' || turn.phase === 'blocked') { this.publishRecovery(sessionId); return; }
-    this.deps.log.execution.recover(turn.id, 'recovering', 'runtime_restart'); this.publishRecovery(sessionId);
+    // An agent that did not start never took the message: nothing was interrupted, and the
+    // reason the Operator reads stays that one through every retry.
+    const unstarted = turn.reason === 'start_failed';
+    this.deps.log.execution.recover(turn.id, 'recovering', unstarted ? 'start_failed' : 'runtime_restart'); this.publishRecovery(sessionId);
     const recoveryId = this.deps.log.execution.turn(turn.id)!.recovery_id;
-    if (turn.attempts >= 4) { this.deps.log.execution.recover(turn.id, 'blocked', 'retry_limit'); this.publishRecovery(sessionId); return; }
-    if (turn.reason === 'start_failed') { this.deps.log.execution.update(turn.id, 'queued'); await this.pumpDurable(sessionId); return; }
+    if (turn.attempts >= 4) { this.deps.log.execution.recover(turn.id, 'blocked', unstarted ? 'start_failed' : 'retry_limit'); this.publishRecovery(sessionId); return; }
+    if (unstarted) { this.deps.log.execution.update(turn.id, 'queued'); await this.pumpDurable(sessionId); return; }
     let inspection;
     try {
       inspection = this.deps.inspectRecovery
@@ -1352,8 +1355,11 @@ export class SessionManager {
         await this.pumpNative(sessionId);
         this.publishRecovery(sessionId); return;
       }
-      this.deps.log.execution.set('resume_after_restart:' + recovery.turn_id, 'true');
-      this.deps.log.execution.update(recovery.turn_id, 'queued', 'resume_after_restart');
+      // Only work that was interrupted has anything to pick up; a message whose agent never
+      // started goes to it as it was written.
+      const interrupted = recovery.reason !== 'start_failed';
+      if (interrupted) this.deps.log.execution.set('resume_after_restart:' + recovery.turn_id, 'true');
+      this.deps.log.execution.update(recovery.turn_id, 'queued', interrupted ? 'resume_after_restart' : null);
       await this.pumpDurable(sessionId);
     }
     this.publishRecovery(sessionId);
@@ -2205,8 +2211,7 @@ export class SessionManager {
     for (const session of [...this.sessions.values()]) {
       const id = session.row.id;
       if (!this.runtimeDriven(session) || now - session.lastActivity < IDLE_TASK_GRACE_MS) continue;
-      if (session.nativeTurnId || session.turnIds.length > 0 || session.submitting > 0 || session.stopping || session.stopWait) continue;
-      if (this.settingsChanging.has(id) || this.promptSettingsChanging.has(id) || this.durablePumps.has(id) || this.recoveryTasks.has(id)) continue;
+      if (session.nativeTurnId || session.turnIds.length > 0 || session.stopping || session.stopWait || this.inPreparation(session)) continue;
       const head = this.deps.durable ? this.deps.log.execution.pending(id)[0] : undefined;
       if (head?.phase === 'queued') {
         if (this.shuttingDown) continue;
@@ -2217,6 +2222,17 @@ export class SessionManager {
       const was = session.row.state;
       if (this.settleIfIdle(id)) this.deps.logger.warn('a task read as busy with nothing in flight; settled it', { session_id: id, state: was });
     }
+  }
+
+  /**
+   * Whether a Turn or a settings change is on its way to this Session's agent. An agent
+   * starting for a message reads settled until its Turn begins, and its last activity is
+   * the previous Turn's, so only this says that it is not idle.
+   */
+  private inPreparation(session: LiveSession): boolean {
+    const id = session.row.id;
+    return session.submitting > 0 || this.durablePumps.has(id) || this.recoveryTasks.has(id)
+      || this.settingsChanging.has(id) || this.promptSettingsChanging.has(id);
   }
 
   /**
@@ -2234,11 +2250,7 @@ export class SessionManager {
     const idleLimit = this.deps.config.idleTimeoutMs;
     for (const session of [...this.sessions.values()]) {
       if (!session.adapter || session.parked.size > 0 || session.stopping || session.titleRelease || retainsBackground(session.adapter.background)) continue;
-      if (session.row.state === 'working') continue;
-      // An agent starting for a message reads settled until its Turn begins, and its last
-      // activity is the previous Turn's, so these say it is not idle.
-      const id = session.row.id;
-      if (session.submitting > 0 || this.durablePumps.has(id) || this.recoveryTasks.has(id) || this.settingsChanging.has(id) || this.promptSettingsChanging.has(id)) continue;
+      if (session.row.state === 'working' || this.inPreparation(session)) continue;
       if (now - session.lastActivity < idleLimit) continue;
       await this.evict(session, 'idle');
     }
@@ -2633,12 +2645,13 @@ export class SessionManager {
           !session.stopping &&
           !session.titleRelease &&
           !retainsBackground(session.adapter.background) &&
-          session.row.state !== 'working',
+          session.row.state !== 'working' &&
+          !this.inPreparation(session),
       )
       .sort((a, b) => a.lastActivity - b.lastActivity);
     const victim = candidates[0];
     if (!victim) {
-      // Everything resident is either mid-Turn or Parked, and neither may be
+      // Everything resident is starting, mid-Turn or Parked, and none of them may be
       // stopped. Going over the cap is the lesser evil: the alternative is refusing
       // the Operator's work.
       //

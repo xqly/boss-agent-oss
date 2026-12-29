@@ -1453,6 +1453,39 @@ describe('warm pool', () => {
     assert.equal(manager.get(ids.app)?.state, 'working');
   });
 
+  // The same start, met by another task that needs room: it was stopped as the idle one,
+  // and four of those used up the message's retries.
+  it('leaves an agent starting for a message alone when another task needs room', async (t) => {
+    let release!: () => void;
+    const gate = new Promise<void>((done) => { release = done; });
+    let hold = false;
+    const { manager } = setup({ maxWarmSessions: 1 }, {
+      durable: true,
+      createAdapter: (spec) => {
+        const adapter = new FakeAdapter(spec);
+        // Its process runs from the moment it is started, well before it is ready.
+        if (hold) adapter.start = async () => { adapter.running = true; await gate; };
+        return adapter;
+      },
+    });
+    t.after(async () => { release(); await manager.shutdown(); });
+    manager.create({ sessionId: ids.app, projectName: 'app' });
+    await manager.submit(ids.app, 'go');
+    FakeAdapter.made[0]!.completeTurn('agent-app');
+    while (!FakeAdapter.made[0]!.stopped) await new Promise((done) => setImmediate(done));
+
+    hold = true;
+    const submitting = manager.submit(ids.app, 'follow-up');
+    while (!FakeAdapter.made[1]?.running) await new Promise((done) => setImmediate(done));
+    hold = false;
+    manager.create({ sessionId: ids.web, projectName: 'web' });
+    await manager.submit(ids.web, 'go');
+    assert.equal(FakeAdapter.made[1]!.stopped, false, 'an agent that was starting for a message was stopped to make room');
+    release();
+    await submitting;
+    assert.deepEqual(FakeAdapter.made[1]!.submitted, ['follow-up']);
+  });
+
   it('goes over the cap rather than refusing the Operator work', async () => {
     const { manager } = setup();
     for (const [sessionId, project] of [[ids.app, 'app'], [ids.web, 'web'], [ids.api, 'api']] as const) {
