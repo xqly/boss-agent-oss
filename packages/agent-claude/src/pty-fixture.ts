@@ -53,8 +53,12 @@ let background = null;
 let queued = null;
 let dialog = process.env.PTY_FIXTURE_DIALOG || null;
 const trustFirst = dialog === 'trust-yes-first' || dialog === 'trust-selected';
-const noTrust = dialog === 'trust-backstop' ? 'No, continue without these permissions' : 'No, exit';
-const trustOptions = trustFirst ? ['Yes, I trust this folder', noTrust] : [noTrust, 'Yes, I trust this folder'];
+const noTrust = { 'trust-backstop': 'No, continue without these permissions', 'trust-repository': 'No, continue without its permissions' }[dialog] ?? 'No, exit';
+// Claude Code 2.1.355 asks in other words, and names what a Yes covers: the repository when
+// the folder is part of one, and the home folder with it when that is where the repository is.
+const covers = { 'trust-reworded': 'this folder', 'trust-repository': 'this repository', 'trust-home': 'this repository and my home folder' }[dialog];
+const yesTrust = 'Yes, I trust ' + (covers ?? 'this folder');
+const trustOptions = trustFirst ? [yesTrust, noTrust] : [noTrust, yesTrust];
 let selection = dialog === 'trust-selected' ? 0 : trustOptions.indexOf(noTrust);
 let selectionChangedAt = 0;
 let rendered = false;
@@ -91,10 +95,13 @@ const start = () => {
   if (!process.env.PTY_FIXTURE_NO_START) void hook('SessionStart', { source: args.includes('--resume') ? 'resume' : 'startup', model: 'fixture-native-model' });
 };
 function renderTrust(fragmented = false) {
-  const heading = '\x1b[2J\x1b[H\x1b[1mAccessing workspace:\x1b[0m\r\n\r\n ' + process.cwd()
-    + '\r\n\r\n Quick safety check: Is this a project you created or one you trust?'
-    + '\r\n Claude Code will be able to read, edit, and execute files here.\r\n\r\n Security guide\r\n\r\n';
-  const menu = trustOptions.map((label, i) => (i === selection ? '\x1b[36m❯ ' : '  ') + (i + 1) + '. ' + label + '\x1b[0m\r\n').join('');
+  const heading = covers
+    ? '\x1b[2J\x1b[H' + '─'.repeat(120) + '\r\n \x1b[1mTrust ' + covers.replace('my', 'your') + '?\x1b[0m\r\n\r\n ' + process.cwd()
+      + '\r\n\r\n Files here can run code without asking. Learn more: https://code.claude.com/docs/en/permissions\r\n\r\n'
+    : '\x1b[2J\x1b[H\x1b[1mAccessing workspace:\x1b[0m\r\n\r\n ' + process.cwd()
+      + '\r\n\r\n Quick safety check: Is this a project you created or one you trust?'
+      + '\r\n Claude Code will be able to read, edit, and execute files here.\r\n\r\n Security guide\r\n\r\n';
+  const menu = trustOptions.map((label, i) => (i === selection ? '\x1b[36m❯ ' : '  ') + (covers ? '' : (i + 1) + '. ') + label + '\x1b[0m\r\n').join('');
   if (fragmented) {
     process.stdout.write(heading + menu.slice(0, -15));
     setTimeout(() => { rendered = true; process.stdout.write(menu.slice(-15)); }, 60);
@@ -112,7 +119,7 @@ function setupDialog(kind) {
     settings: 'Managed settings require approval\r\n❯ Yes, I trust these settings\r\n  No, exit',
     unknown: 'Accessing workspace:\r\nQuick safety check: Is this a project you created or one you trust?\r\n❯ No, exit\r\n  Yes, grant everything',
     ambiguous: 'Accessing workspace:\r\nQuick safety check: Is this a project you created or one you trust?\r\n❯ No, exit\r\n❯ Yes, I trust this folder',
-    incomplete: 'Accessing workspace:\r\n❯ Yes, I trust this folder\r\n  No, exit',
+    incomplete: 'Trust this folder?\r\n❯ Yes, I trust this folder',
   };
   dialog = kind;
   process.stdout.write('\x1b[2J\x1b[H' + content[kind] + '\r\n');
@@ -156,7 +163,7 @@ function dialogKey(key) {
     }, 30);
   } else if (key === '\r') {
     if (dialog === 'trust-transient' && Date.now() - selectionChangedAt < 10) process.exit(13);
-    if (trustOptions[selection] !== 'Yes, I trust this folder') process.exit(12);
+    if (trustOptions[selection] !== yesTrust) process.exit(12);
     log({ type: 'trusted' });
     const next = dialog === 'trust-login' ? 'login' : dialog === 'trust-auto' ? 'auto' : null;
     dialog = 'accepted';

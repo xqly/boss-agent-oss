@@ -590,8 +590,9 @@ without print mode or permission-prompt suppression. Model and effort still come
 from the selected options and the agent's own configuration. Managed permission
 mode follows the Auto policy below.
 Empty conversations still start no agent until their first message. On first
-launch or cold resume, Boss Agent recognizes Claude's native `Accessing workspace:`
-folder-trust menu and selects `Yes, I trust this folder` automatically. It waits
+launch or cold resume, Boss Agent recognizes Claude's native folder-trust menu by
+its two answers and selects `Yes, I trust this folder` or
+`Yes, I trust this repository` automatically. It waits
 750 ms after terminal output for startup negotiation and the selected option to
 settle before sending a key, confirms only once per process, and still requires
 SessionStart before submitting any message. Claude
@@ -601,14 +602,19 @@ does not edit its trust store. For a managed intern whose effective mode is
 two-option menu, selects its affirmative option and confirms it once. A model
 that explicitly reports Auto unsupported is resolved to `acceptEdits` before
 startup and this menu is not answered. Already trusted folders need no terminal
-input. An unfamiliar or partial menu remains unanswered.
+input. An unfamiliar or partial menu remains unanswered, and so does a trust
+question that reaches further than the repository:
+`Yes, I trust this repository and my home folder`, for a folder under a home folder
+that is itself a git repository, and `Yes, trust every listed worktree`. Open
+`claude` in that folder and answer it yourself; Claude saves the answer.
 Complete sign-in and any external-instruction import confirmations in native
 `claude` yourself. A missing SessionStart hook ends startup after 30 seconds and
-shows a translated readiness notice; stop, failure and timeout reap the process
-and remove its private socket.
-An isolated startup probe with real Claude Code 2.1.316 verified automatic trust,
-its saved record and a second launch in the same project without trust input;
-it submitted no prompt and made no model request.
+shows a translated readiness notice, and the Desk logs
+`terminal agent did not become ready` with the heading of the screen Claude was on;
+stop, failure and timeout reap the process and remove its private socket.
+Isolated startup probes with real Claude Code 2.1.316, 2.1.321 and 2.1.355 verified
+automatic trust, its saved record and a second launch in the same project without
+trust input; a local stand-in took their messages, so none reached a model.
 Exercise a representative tool in the native CLI too: gateway, sandbox and
 unfamiliar auto-mode onboarding dialogs can appear after startup and have no
 corresponding approval hook. The current chat cannot answer those dialogs.

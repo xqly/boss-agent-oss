@@ -1,17 +1,23 @@
 import type xterm from '@xterm/headless';
+import { screenLines } from './message-box.js';
 
-/** Only the native startup folder-trust menu, never a tool or setup approval. */
+/**
+ * Claude Code's words for trusting what a task opens: its folder, the repository the folder
+ * is part of, or both. A Yes that covers more ("… and my home folder", "every listed
+ * worktree") is the Operator's to give.
+ */
+const TRUST = /^Yes, I trust this (?:folder|repository|folder and its repository)$/;
+
+/**
+ * The key that takes Claude Code's startup trust menu one step towards its Yes; null for
+ * any other screen, and for a menu still being drawn. The menu is known by its two answers,
+ * not by the question above them: the answer is what gets agreed to, and Claude rewrites
+ * the question (2.1.355 did, and no task could start in a new folder).
+ */
 export function workspaceTrustKey(terminal: xterm.Terminal): string | null {
-  const buffer = terminal.buffer.active;
-  const lines = Array.from({ length: terminal.rows }, (_, row) =>
-    buffer.getLine(buffer.baseY + row)?.translateToString(true) ?? '');
-  const screen = lines.join('\n');
-  if (!/^\s*Accessing workspace:\s*$/m.test(screen)
-    || !/Quick safety check:\s+Is this a project you created or one you trust\?/.test(screen)) return null;
-
-  const options = lines.flatMap((line) => {
-    const match = /^\s*([❯>])?\s*(?:\d+\.\s*)?(Yes, I trust this folder|No, exit|No, continue without these permissions)\s*$/.exec(line);
-    return match ? [{ selected: !!match[1], trust: match[2] === 'Yes, I trust this folder' }] : [];
+  const options = screenLines(terminal).flatMap((line) => {
+    const match = /^\s*([❯>])?\s*(?:\d+\.\s*)?((?:Yes|No), \S.*?)\s*$/.exec(line);
+    return match ? [{ selected: !!match[1], trust: TRUST.test(match[2]!) }] : [];
   });
   if (options.length !== 2 || options.filter((option) => option.trust).length !== 1
     || options.filter((option) => option.selected).length !== 1) return null;
