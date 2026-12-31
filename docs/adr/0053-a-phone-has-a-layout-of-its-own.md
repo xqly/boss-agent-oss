@@ -4,6 +4,8 @@ status: accepted
 
 # A phone has a layout of its own
 
+> **Amended 2026-12-31.** In the menu, each Project has its own count of what waits on the Boss, and a folded Leader still shows the Projects that have one. The menu had left its interns to the list and kept the count at the Leader alone, so nothing there said which Project it meant. The Boss wrote: 「当前的app，提示的紫色信息，没显示到具体的项目」.
+
 On 2026-12-25 the Boss wrote: 「当前的 APP，它的使用体验不是特别的好。主要感觉很多重要信息没有显示完全，以及空间利用率不是特别好。所以，我希望你给我梳理并优化一下当前这个 APP 的排版和布局，使其有更好的使用体验。」
 
 The app shows HQ's own page ([ADR-0028](./0028-the-android-app-shows-the-hub-page.md)), so this is the page in a phone's browser as well. A phone had the wide screen's layout in one column. Measured on a page of 360×736 CSS pixels, with 40 interns, two requests and five reports not yet read:

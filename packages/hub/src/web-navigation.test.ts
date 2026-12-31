@@ -37,7 +37,7 @@ function page(extra: string[] = []) {
   const timers = new Map<number, () => void>();
   let timer = 0;
   const functions = [
-    'el', 'clear', 'setResult', 'waitingItems', 'visibleWaiting', 'renderNodes', 'nodeButton', 'listInterns', 'internEntries', 'selectNode', 'openProject', 'renderScope', 'clearOverviewScope',
+    'el', 'clear', 'setResult', 'waitingItems', 'visibleWaiting', 'renderNodes', 'nodeButton', 'waitingBadge', 'listInterns', 'internEntries', 'selectNode', 'openProject', 'renderScope', 'clearOverviewScope',
     'renderNavigation', 'overviewHash', 'overviewAddress', 'overviewState', 'restoreOverviewScope', 'showOverview', 'followHash', 'showView', 'setNavigationOpen',
     'openLeader', 'syncWorkspaceTab', 'navigateWorkspaceTab', 'placeOf',
     'onNavigationKey', 'onKey', 'loadOverview', 'scheduleOverview', 'rememberSessionProjects', 'visibleActivity',
@@ -268,6 +268,29 @@ describe('project navigation', () => {
     view.showOverview();
     assert.ok(!row());
     assert.equal($('node-projects-node-2').hidden, true);
+  });
+
+  // A phone's menu has no Interns under its Projects: without this, a Leader's count says only that something waits there.
+  it('counts what waits in each Project of a phone\'s menu, folded or not, and marks the open one', () => {
+    const { view, context, document, $ } = page();
+    view.state.phone = { on: true, counts() {}, bars() {} };
+    context.narrow = true;
+    view.setNavigationOpen(false);
+    const reported = (session_id: string, project: string, cwd: string) => ({
+      node: 'node-2', session_id, project, cwd, state: 'parked', runtime_state: 'settled', parked_on: [], unread_result: `r_${session_id}`, last_turn: { at: 1 },
+    });
+    // An Intern may run in a folder that is no Project, whose path is then its Project's id.
+    view.state.sessions = [reported('s_1', 'id-two', '/b/demo'), reported('s_2', '/srv/scratch', '/srv/scratch')];
+    view.state.approvals = [{ node: 'node-2', session_id: 's_1', approval_id: 'a_1', project: 'id-two', kind: 'approval', requested_at: 1, expires_at: null, stale: false }];
+    view.renderNodes();
+    const rows = () => [...$('node-projects-node-2').children].filter((item: any) => !item.hidden)
+      .map((item: any) => [item.querySelector('button').title, item.querySelector('.count')?.textContent]);
+    assert.deepEqual(rows(), [['/b/demo', '2'], ['/srv/scratch', '1']]);
+    (document.querySelector('[data-project-node="node-2"][data-project="id-two"]') as any).click();
+    assert.deepEqual(rows(), [['/a/demo', undefined], ['/b/demo', '2'], ['/srv/scratch', '1']]);
+    assert.equal((document.querySelector('#nodes [aria-current="page"]') as any).dataset.project, 'id-two');
+    (document.querySelector('[data-navigation-key="folder:node-2/%2Fsrv%2Fscratch"]') as any).click();
+    assert.deepEqual([view.state.selected, view.state.project], ['node-2', null]);
   });
 
   it('retains offline or failed project selections but falls back after confirmed removal', async () => {

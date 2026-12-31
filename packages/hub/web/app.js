@@ -147,6 +147,7 @@ import {
   t,
   tabStorage,
   terminalPromptHint,
+  waitingByProject,
   waitingCounts,
   workModeLabel,
   workspaceInterns,
@@ -1424,16 +1425,21 @@ function renderNodes() {
   clear(list);
   const now = Date.now();
   const items = waitingItems();
-  const counts = (node) => waitingCounts(node === null ? items : items.filter((item) => item.node === node), now, state.skew);
-  const all = counts(null);
+  const all = waitingCounts(items, now, state.skew);
   const listings = listInterns(items);
   list.append(nodeButton(null, t('web.nodes.all'), null, all));
   // Keep the existing connection and character order, including names with digits.
   const nodes = [...state.nodes].sort((a, b) =>
     Number(b.online) - Number(a.online) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
   );
-  // A phone's menu leads to Leaders and Projects; its Interns are the list's.
-  for (const node of nodes) list.append(nodeButton(node.name, node.name, node.online, counts(node.name), node, state.phone?.on ? undefined : listings.get(node.name)));
+  // A phone's menu leaves the Interns to its list, and gives each Project its part of its Leader's count.
+  const phone = !!state.phone?.on;
+  const placed = phone && (state.overview || state.overviewError);
+  for (const node of nodes) {
+    const own = items.filter((item) => item.node === node.name);
+    const waiting = placed ? waitingByProject(own, projectsOnNode(state.overview, node.name), now, state.skew) : null;
+    list.append(nodeButton(node.name, node.name, node.online, waitingCounts(own, now, state.skew), node, phone ? null : listings.get(node.name), waiting));
+  }
   workspaceTabs?.refresh();
   if (focused !== undefined) list.querySelector(`[data-navigation-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
   $('nodes-none').hidden = state.nodes.length > 0;
@@ -1525,7 +1531,17 @@ function renderScope() {
   if ($('shell-new').hidden) setResult($('shell-new-result'), '', '');
 }
 
-function nodeButton(name, label, online, { open, held }, node, listing) {
+/** What waits on the Boss, in violet; quiet when nothing of it can be answered now, and no badge when nothing waits. */
+function waitingBadge({ open, held }) {
+  if (open + held === 0) return [];
+  return [
+    el('span', { class: open > 0 ? 'count' : 'count quiet', 'aria-hidden': 'true' }, String(open || held)),
+    el('span', { class: 'visually-hidden' }, open > 0 ? t('web.nodes.pending', { count: open }) : t('web.waiting.countHeld', { count: held })),
+  ];
+}
+
+/** `listing` is a Leader's Interns under its Projects, and `waiting`, on a phone, what each Project has in their place. */
+function nodeButton(name, label, online, counts, node, listing, waiting) {
   const title = node
     ? [label, t(node.online ? 'web.nodes.online' : 'web.nodes.offline'),
         node.version ? t('web.nodes.version', { version: node.version }) : null,
@@ -1540,10 +1556,7 @@ function nodeButton(name, label, online, { open, held }, node, listing) {
     online === null ? icon('layers') : null,
     el('span', { class: 'name' }, label),
     online === null ? null : el('span', { class: `dot ${online ? 'online' : ''}` }),
-    open > 0 ? el('span', { class: 'count', 'aria-hidden': 'true' }, String(open)) : null,
-    open > 0 ? el('span', { class: 'visually-hidden' }, t('web.nodes.pending', { count: open })) : null,
-    open === 0 && held > 0 ? el('span', { class: 'count quiet', 'aria-hidden': 'true' }, String(held)) : null,
-    open === 0 && held > 0 ? el('span', { class: 'visually-hidden' }, t('web.waiting.countHeld', { count: held })) : null,
+    ...waitingBadge(counts),
   );
   if (!node) return el('li', {}, button);
   const expanded = state.expandedNodes.get(name) ?? state.selected === name;
@@ -1556,7 +1569,7 @@ function nodeButton(name, label, online, { open, held }, node, listing) {
       renderNodes();
     } },
   }, icon('chevron-right'));
-  // Folded, a Leader still shows each Project with Interns listed, and those Interns.
+  // Folded, a Leader still shows each Project with Interns listed, and those Interns; on a phone, each with a violet count.
   const unlessFolded = (item) => {
     item.hidden = !expanded;
     return item;
@@ -1566,18 +1579,28 @@ function nodeButton(name, label, online, { open, held }, node, listing) {
   for (const project of projects) {
     const display = projectDisplayName(project.name, project.cwd);
     const interns = listing?.byProject.get(project.name) ?? [];
+    const asked = waiting?.byProject.get(project.name) ?? { open: 0, held: 0 };
     const item = el('li', {}, el('button', {
       type: 'button', 'data-project-node': name, 'data-project': project.name,
       'data-navigation-key': `project:${enc(name)}/${enc(project.name)}`, title: project.cwd,
       on: { click: () => openProject(name, project.name) },
     }, el('span', { class: 'project-name' }, display),
       names.filter((value) => value === display).length > 1 ? el('span', { class: 'project-location' }, project.cwd) : null,
+      ...waitingBadge(asked),
     ), interns.length ? internEntries(name, interns) : null);
-    children.append(interns.length ? item : unlessFolded(item));
+    children.append(interns.length || asked.open > 0 ? item : unlessFolded(item));
   }
   // A folder that is no Project is only a heading over the Interns that run in it.
   for (const folder of listing?.folders ?? []) {
     children.append(el('li', {}, el('span', { class: 'intern-folder', title: folder.cwd }, folder.name), internEntries(name, folder.interns)));
+  }
+  // On a phone it has no Interns to head, and leads to the Leader's list, which has them first.
+  for (const { cwd, name: folder, counts: asked } of waiting?.folders ?? []) {
+    const item = el('li', {}, el('button', {
+      type: 'button', class: 'folder-entry', 'data-navigation-key': `folder:${enc(name)}/${enc(cwd)}`, title: cwd,
+      on: { click: () => openLeader(name) },
+    }, el('span', { class: 'project-name' }, folder), ...waitingBadge(asked)));
+    children.append(asked.open > 0 ? item : unlessFolded(item));
   }
   const failed = state.overviewError || state.overview?.errors?.some((error) => error.node === name);
   if (!projects.length) children.append(unlessFolded(el('li', { class: 'aside' }, t(
@@ -3710,11 +3733,12 @@ function renderNavigation() {
   const task = !$('task').hidden;
   const node = (task ? state.task?.node : state.selected) ?? '';
   const project = task ? taskSession()?.project ?? null : state.project;
-  // The open Intern's own row when it is listed, else its Project, else its Leader while folded.
+  // The open Intern's own row when it is listed, else its Project, else its Leader while folded. A phone's closed menu
+  // is hidden as a whole, which folds nothing.
   const intern = task ? [...$('nodes').querySelectorAll('button[data-intern]')]
     .find((button) => button.dataset.internNode === node && button.dataset.intern === state.task?.session_id) : null;
   const projectButton = intern ? null : [...$('nodes').querySelectorAll('button[data-project]')]
-    .find((button) => !button.closest('[hidden]') && button.dataset.projectNode === node && button.dataset.project === project);
+    .find((button) => !button.closest('#nodes [hidden]') && button.dataset.projectNode === node && button.dataset.project === project);
   const nodes = !$('overview').hidden || task;
   for (const button of $('nodes').querySelectorAll('button[data-node]')) {
     markCurrent(button, nodes && !intern && !projectButton && button.dataset.node === node);
