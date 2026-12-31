@@ -2455,13 +2455,17 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
     .file-layer .file-content { margin-top: 12px; }
     .file-markdown :is(h1, h2, h3, h4, h5, h6) { scroll-margin-top: 8px; }
 
-    #files-menu:popover-open { top: calc(var(--bar-h) + var(--line-h) - 6px); width: min(320px, calc(100vw - 24px)); max-height: calc(100dvh - var(--bar-h) - var(--line-h) - 6px); }
+    #files-menu:popover-open {
+      top: calc(var(--bar-h) + var(--line-h) - 6px); display: flex; flex-direction: column;
+      width: min(320px, calc(100vw - 24px)); max-height: calc(100dvh - var(--bar-h) - var(--line-h) - 6px);
+    }
     #files-menu button { border-color: transparent; background: none; box-shadow: none; }
     #files-menu button:disabled { display: none; }
     #files-menu .phone-icon { display: block; color: var(--muted); }
     #files-menu > .aside { order: -1; padding: 6px 8px 8px; border-bottom: 1px solid var(--line); }
     #files-menu > .aside:empty { display: none; }
-    #files-menu > .file-controls { margin: 4px 0 0; padding: 10px 0 4px; border-top: 1px solid var(--line); }
+    /* At the menu's foot whatever its height: the path is written with the keyboard over half of the screen. */
+    #files-menu > .file-controls { position: sticky; bottom: -6px; margin: 4px 0 -6px; padding: 10px 0; border-top: 1px solid var(--line); background: var(--panel); }
     #files-menu > .file-controls > select { flex: 0 0 100%; }
     #files-menu > .file-controls > input { flex: 1; }
     #files-menu > .file-controls > button { flex: none; width: auto; padding-inline: 14px; border-color: var(--line-strong); }

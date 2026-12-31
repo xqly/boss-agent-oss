@@ -35,7 +35,7 @@ The Boss answered Q19–Q22 on 2026-12-25 and took every recommendation. All of 
 ### A file
 
 - **One row stands over it:** Back, its name over its folder and Leader, Reading | Source, and ⋮.
-- **⋮ has the rest:** the file's size, Download, Copy, Refresh, Up and Home, then the Leader and the path that lead to another file. A press on a button closes the menu first.
+- **⋮ has the rest:** the file's size, Download, Copy, Refresh, Up and Home, then the Leader and the path that lead to another file. Those two stay at the menu's foot when the keyboard leaves it less room. A press on a button closes the menu first.
 - **What a press did** is said over the file for four seconds. It moves nothing in it.
 - **Source** has all the room under the row, and scrolls by itself there.
 
