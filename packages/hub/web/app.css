@@ -2184,8 +2184,8 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
   .phone-row-line .tone-error { color: var(--error); }
   .phone-row-line :is(.whole, .phone-age) { white-space: nowrap; }
   /* Its dot is a letter of the line, so that its words stand on the line's own. */
-  .phone-row-line .phone-state { display: inline; }
-  .phone-row-line .phone-state::before { display: inline-block; margin-right: 5px; vertical-align: 1px; }
+  :is(.phone-row-line, .session-fact dd) .phone-state { display: inline; }
+  :is(.phone-row-line, .session-fact dd) .phone-state::before { display: inline-block; margin-right: 5px; vertical-align: 1px; }
   .sessions .phone-row .row-more { flex: none; margin-right: 4px; color: var(--muted); }
   .row-more > .icon { width: 18px; height: 18px; }
   .phone-row:is(.confirming, .unfolded, .opened) { border-bottom: 0; }
@@ -2518,7 +2518,6 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
   .app.panel-sheet:not(.side-open) :is(.fact-background, .fact-scheduled) { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .session-fact dt { font-size: 13px; line-height: 20px; }
   .session-fact dd { font-size: 14px; line-height: 20px; }
-  .session-fact dd .phone-state { gap: 6px; }
   .session-debug-id .copy-message { margin: -12px -8px -12px 0; }
   .pull-requests { gap: 9px; }
   .pull-request { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0 8px; }
