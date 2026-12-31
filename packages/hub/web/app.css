@@ -2464,8 +2464,9 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
     #files-menu .phone-icon { display: block; color: var(--muted); }
     #files-menu > .aside { order: -1; padding: 6px 8px 8px; border-bottom: 1px solid var(--line); }
     #files-menu > .aside:empty { display: none; }
-    /* At the menu's foot whatever its height: the path is written with the keyboard over half of the screen. */
-    #files-menu > .file-controls { position: sticky; bottom: -6px; margin: 4px 0 -6px; padding: 10px 0; border-top: 1px solid var(--line); background: var(--panel); }
+    #files-menu > .file-controls { margin: 4px 0 -6px; padding: 10px 0; border-top: 1px solid var(--line); background: var(--panel); }
+    /* The path is written with the keyboard over half of the screen: it stays at the menu's foot, and what is above it scrolls. */
+    #files-menu > .file-controls:focus-within { position: sticky; bottom: -6px; }
     #files-menu > .file-controls > select { flex: 0 0 100%; }
     #files-menu > .file-controls > input { flex: 1; }
     #files-menu > .file-controls > button { flex: none; width: auto; padding-inline: 14px; border-color: var(--line-strong); }
