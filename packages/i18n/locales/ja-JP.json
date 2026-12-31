@@ -363,7 +363,7 @@
       "model": "モデル",
       "modelDefault": "{model} · 既定",
       "key": "キー",
-      "keySaved": "{tail} · {time} に保存",
+      "keySaved": "{time} に保存",
       "keyPlaceholder": "DeepSeek のキー",
       "save": "保存",
       "cancel": "キャンセル",
@@ -538,6 +538,8 @@
     "sessions": {
       "title": "インターン",
       "empty": "インターンはいません。",
+      "nobody": "インターンなし",
+      "ofThem": "{interns}（{detail}）",
       "noMatch": "この条件に一致するタスクはありません。",
       "node": "リーダー",
       "place": "プロジェクト・リーダー",
@@ -1321,6 +1323,8 @@
     "updates": {
       "update": "更新",
       "current": "本部と一致しています",
+      "upToDate": "最新",
+      "available": "更新あり",
       "unsupported": "このリーダーを一度手動で更新すると、リモート更新を利用できます。",
       "noBuild": "リーダーの更新には、コミットが判明していてローカル変更のない本部ビルドが必要です。",
       "confirm": "{node} を {current} から {target} に更新しますか？",
@@ -1688,6 +1692,11 @@
         "update": "{agent} {version} · 更新あり",
         "off": "{agent} {version} · オフ",
         "version": "{agent} {version}"
+      },
+      "news": {
+        "missing": "{agents} 未インストール",
+        "outdated": "{agents} 要更新",
+        "update": "{agents} 更新あり"
       },
       "signInCommand": "このリーダーで {agent} にサインインしていません。このリーダーで {command} を実行してから送り直してください。"
     }

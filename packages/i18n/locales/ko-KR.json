@@ -363,7 +363,7 @@
       "model": "모델",
       "modelDefault": "{model} · 기본값",
       "key": "키",
-      "keySaved": "{tail} · {time} 저장",
+      "keySaved": "{time} 저장",
       "keyPlaceholder": "DeepSeek 키",
       "save": "저장",
       "cancel": "취소",
@@ -538,6 +538,8 @@
     "sessions": {
       "title": "인턴",
       "empty": "인턴이 없습니다.",
+      "nobody": "인턴 없음",
+      "ofThem": "{interns} ({detail})",
       "noMatch": "이 조건에 맞는 작업이 없습니다.",
       "node": "리더",
       "place": "프로젝트·리더",
@@ -1321,6 +1323,8 @@
     "updates": {
       "update": "업데이트",
       "current": "본부와 일치함",
+      "upToDate": "최신 상태",
+      "available": "업데이트 있음",
       "unsupported": "이 리더를 한 번 수동으로 업그레이드하면 원격 업데이트를 사용할 수 있습니다.",
       "noBuild": "리더를 업데이트하려면 커밋이 알려져 있고 로컬 변경이 없는 본부 빌드가 필요합니다.",
       "confirm": "{node}을(를) {current}에서 {target}(으)로 업데이트할까요?",
@@ -1688,6 +1692,11 @@
         "update": "{agent} {version} · 업데이트 있음",
         "off": "{agent} {version} · 꺼짐",
         "version": "{agent} {version}"
+      },
+      "news": {
+        "missing": "{agents} 설치되지 않음",
+        "outdated": "{agents} 업데이트 필요",
+        "update": "{agents} 업데이트 있음"
       },
       "signInCommand": "이 리더에서 {agent}에 로그인되어 있지 않습니다. 이 리더에서 {command}을(를) 실행한 뒤 다시 보내세요."
     }

@@ -462,13 +462,13 @@ older Leaders give an upgrade hint instead of receiving unknown queries.
 
 On the page choose **Browse files** from a Leader, Project or conversation. It starts
 at the Leader account home, Project folder or conversation directory respectively.
-Use the path input, Home, Up or Refresh; hidden files and readable symbolic links
-are included. Each listing shows at most 500 entries and reports truncation;
-enter an absolute path to access other files. Every read uses the Leader service
-account's filesystem permissions. Code and UTF-8 text preview the first 1 MiB
-with a truncation notice. Images, audio and original downloads support at most
-25 MiB. HTML and SVG display as source; binary files offer downloading. Browser
-codec support determines which original audio formats play.
+Use the path input, Home, Up or Refresh (behind ⋮ on a phone); hidden files and
+readable symbolic links are included. Each listing shows at most 500 entries and
+reports truncation; enter an absolute path to access other files. Every read uses
+the Leader service account's filesystem permissions. Code and UTF-8 text preview
+the first 1 MiB with a truncation notice. Images, audio and original downloads
+support at most 25 MiB. HTML and SVG display as source; binary files offer
+downloading. Browser codec support determines which original audio formats play.
 
 Code highlighting uses locked, locally served `prismjs` assets and
 `packages/hub/web/file-highlight-worker.js`, with a budget of three seconds, or a
@@ -1781,9 +1781,9 @@ manages certificates.
    retry the same folder to recover it without duplication.
 
    **Delete a Project.** In Project management, use **Delete project** in the
-   Project's row (behind its ⋯ when the table scrolls sideways; a Repository on
-   several Leaders offers **Delete from** each Leader), then confirm its Leader,
-   name and full folder path.
+   Project's row (behind its ⋯ when the table scrolls sideways, and behind ⋮ on a
+   phone; a Repository on several Leaders offers **Delete from** each Leader), then
+   confirm its Leader, name and full folder path.
    **Keep** cancels. Only that registration is removed from the Leader's active
    configuration; the folder, running interns, pending requests and history
    remain. The save is atomic and available immediately, without restarting.
@@ -2061,8 +2061,9 @@ manages certificates.
    online Leader counts and running/bound channel counts. **Needs attention**
    groups offline Leaders, stale reports and enabled channels needing action,
    with one reason per object and links to Leader details or that channel's setup.
-   The Leaders table shows CPU, memory, home-filesystem capacity and sample time;
-   a Leader's name opens the full report, including load and uptime. Channel cards
+   The Leaders table shows CPU, memory, home-filesystem capacity and sample time
+   (a phone's rows, the percentages in use); a Leader's name opens the full
+   report, including load and uptime. Channel cards
    show receiver/binding state; **Diagnostic details** expands configuration and
    credential-check information. Unconfigured or deliberately disabled channels
    are grouped in a collapsed section. Saved credentials and a started receiver

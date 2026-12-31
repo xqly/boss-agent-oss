@@ -14,7 +14,7 @@ function page() {
   Object.defineProperty(table, 'tBodies', { get: () => table.querySelectorAll('tbody') });
   Object.defineProperty(document, 'activeElement', { get: () => document.body });
   const source = ts.createSourceFile('app.js', readFileSync(new URL('../web/app.js', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-  const names = ['el', 'clear', 'renderManage', 'confirmation', 'showQuestion', 'inQuestion', 'focusedIn', 'onceUnder', 'fillRows', 'askNode', 'settleNode', 'updateNode', 'pollNodeUpdates', 'moreButton', 'actionsOpen', 'actionsRow', 'rowControl', 'inPlace'];
+  const names = ['el', 'clear', 'renderManage', 'onPhone', 'confirmation', 'showQuestion', 'inQuestion', 'focusedIn', 'onceUnder', 'fillRows', 'askNode', 'settleNode', 'updateNode', 'pollNodeUpdates', 'moreButton', 'actionsOpen', 'actionsRow', 'rowControl', 'inPlace'];
   const functions = source.statements.filter((node) => ts.isFunctionDeclaration(node) && names.includes(node.name!.text));
   assert.equal(functions.length, names.length);
   const state: any = {
@@ -28,7 +28,7 @@ function page() {
     document, window, state, $: (id: string) => document.getElementById(id),
     t: (key: any, params?: any) => english.t(key, params), reportCells: () => [], chips: () => null,
     icon: () => document.createElement('span'), scheduleNodeLayout: () => {},
-    formatAgo: () => '', setTimeout: () => 0, CSS: { escape: (s: string) => s }, enc: encodeURIComponent,
+    formatAgo: () => '', setTimeout: () => 0, CSS: { escape: (s: string) => s }, enc: encodeURIComponent, serverHash: (node: string) => `#server=${node}`,
     openServer: () => {}, errorText: () => 'failed', scheduleRefresh: () => {}, nodeUpdateLabel: logic.nodeUpdateLabel, renderAddNode: () => {},
     updatableAgents: () => [], reveal: () => {},
     api: async (method: string) => {

@@ -56,6 +56,8 @@ The Boss answered Q1–Q22 on 2026-12-25 and took every recommendation. All of t
 - **A file's five rows of controls** become one: Back, its name, Reading | Source, and ⋯ for the rest.
 - **A line of Activity** opens its conversation, and says the intern, the category, the time and two lines of what it holds. Its label still opens the category's switches.
 
+These came on 2026-12-31 ([ADR-0057](./0057-a-phone-shows-its-tables-as-rows.md)).
+
 ## How it holds
 
 - **`packages/hub/web/phone.js`** draws what only a phone has: the rows, the bar of pages, the open conversations, the projects of a new one, the ⋯ page's facts and the box at rest. The state, the requests to HQ and the actions stay `app.js`'s. `(max-width: 760px)` decides, in the script as in the stylesheet, so turning the phone or widening a window lays the page out again.
@@ -69,7 +71,7 @@ The Boss answered Q1–Q22 on 2026-12-25 and took every recommendation. All of t
 
 - **HQ serves two new files,** so this ships with HQ's update, not with a checkout's fast-forward. The app's part of Back needs a new release of it. An app not yet updated closes what lies over a page too, but still leaves from a conversation that a notification opened.
 - **Of [ADR-0045](./0045-the-work-takes-the-room.md), a phone keeps** the bar that folds while the Boss reads. This replaces its Awaiting your call and New conversation atop the overview, its panel button, its account button, its tabs and the choices that always show under the box.
-- **Every other list stays a table** that scrolls sideways, as on every width since 2026-11-24, until the second change.
+- **Every other list stays a table** that scrolls sideways, as on every width since 2026-11-24, until the second change (ADR-0057).
 - **An intern is drawn twice,** as a table's row and as a phone's. What a row says or does is changed in both places.
 
 ## Considered

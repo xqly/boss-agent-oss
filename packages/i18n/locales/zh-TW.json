@@ -363,7 +363,7 @@
       "model": "模型",
       "modelDefault": "{model} · 預設",
       "key": "金鑰",
-      "keySaved": "{tail} · {time} 儲存",
+      "keySaved": "{time} 儲存",
       "keyPlaceholder": "DeepSeek 金鑰",
       "save": "儲存",
       "cancel": "取消",
@@ -538,6 +538,8 @@
     "sessions": {
       "title": "實習生",
       "empty": "沒有實習生。",
+      "nobody": "沒有實習生",
+      "ofThem": "{interns}（{detail}）",
       "noMatch": "沒有符合篩選條件的任務。",
       "node": "Leader",
       "place": "專案、Leader",
@@ -1321,6 +1323,8 @@
     "updates": {
       "update": "更新",
       "current": "已與總部一致",
+      "upToDate": "已是最新",
+      "available": "有新版本",
       "unsupported": "先手動升級此 Leader 一次，即可啟用遠端更新。",
       "noBuild": "總部需要提交號已知且無本機修改的建置，才能更新 Leader。",
       "confirm": "將 {node} 從 {current} 更新到 {target}？",
@@ -1688,6 +1692,11 @@
         "update": "{agent} {version} · 有更新",
         "off": "{agent} {version} · 已關閉",
         "version": "{agent} {version}"
+      },
+      "news": {
+        "missing": "{agents} 未安裝",
+        "outdated": "{agents} 需要更新",
+        "update": "{agents} 有新版本"
       },
       "signInCommand": "{agent} 在這台 Leader 上尚未登入：在這台 Leader 上執行 {command}，然後再傳一次。"
     }

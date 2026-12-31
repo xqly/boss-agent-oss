@@ -2818,35 +2818,36 @@ export function serverMetrics(info) {
 }
 
 /**
- * What a Node last said about itself, as the cells of its row: null for a Node that
- * never has, including one too old to say. `reported` is how old it is, shown when the
- * Node is offline and it may no longer be true.
- */
-/**
- * One agent in a Leader's row: its version, or what is under way or wrong. A Leader from
- * before agents were kept from HQ (ADR-0050) says only its version or why it has none.
+ * One agent in a Leader's row: its version, or what is under way or wrong, and `how` it stands. A Leader
+ * from before agents were kept from HQ (ADR-0050) says only its version or why it has none.
  */
 export function agentSummary(agent, mode = 'remind') {
   const version = /\d+(?:\.\d+)+/.exec(agent.version ?? '')?.[0] ?? agent.version ?? '';
   if (!('source' in agent)) {
     return {
+      how: agent.available ? 'version' : 'unavailable',
       text: agent.available ? `${agent.kind} ${version}`.trim()
         : t('common.node.agentMissing', { kind: agent.kind, reason: agent.error ? known(`common.agentError.${agent.error}`, {}, agent.error) : '?' }),
       title: agent.version,
     };
   }
   const name = agentLabel(agent.kind);
-  if (agent.job) return { text: t('web.agents.summary.working', { agent: name, stage: t(`web.agents.stage.${agent.job}`) }), title: agent.version };
-  if (!agent.source || !agent.available) return { text: t('web.agents.summary.missing', { agent: name }), title: agent.version };
+  if (agent.job) return { how: 'working', text: t('web.agents.summary.working', { agent: name, stage: t(`web.agents.stage.${agent.job}`) }), title: agent.version };
+  if (!agent.source || !agent.available) return { how: 'missing', text: t('web.agents.summary.missing', { agent: name }), title: agent.version };
   const latest = /^\d+\.\d+\.\d+$/.test(agent.latest ?? '') ? agent.latest : null;
   const newer = latest && /^\d+\.\d+\.\d+$/.test(version) && latest.split('.').map(Number).some((part, i, all) => {
     const mine = version.split('.').map(Number);
     return all.slice(0, i).every((before, j) => before === mine[j]) && part > mine[i];
   });
-  const key = agent.below_minimum ? 'web.agents.summary.outdated' : newer && mode !== 'off' ? 'web.agents.summary.update' : agent.enabled === false ? 'web.agents.summary.off' : 'web.agents.summary.version';
-  return { text: t(key, { agent: name, version }), title: agent.version };
+  const how = agent.below_minimum ? 'outdated' : newer && mode !== 'off' ? 'update' : agent.enabled === false ? 'off' : 'version';
+  return { how, text: t(`web.agents.summary.${how}`, { agent: name, version }), title: agent.version };
 }
 
+/**
+ * What a Node last said about itself, as the cells of its row: null for a Node that
+ * never has, including one too old to say. `reported` is how old it is, shown when the
+ * Node is offline and it may no longer be true.
+ */
 export function reportSummary(node, now, mode = 'remind') {
   const report = node.report;
   if (!report) return null;
@@ -2910,6 +2911,119 @@ export function projectRow(member, now) {
     cwd: member.cwd,
     note: member.stale && member.reported_at ? t('web.projects.lastSaid', { ago: formatAgo(now - member.reported_at) }) : null,
   };
+}
+
+/* ── a management page's rows on a phone (ADR-0057) ─────────────────────── */
+
+/** Names in the reader's language's own way of listing them: "A, B", "A、B". */
+const listing = () => new Intl.ListFormat(i18n.language, { type: 'conjunction', style: 'narrow' });
+const listed = (names) => listing().format(names);
+/** A name and its number, which stay on one line. */
+const counted = (key, count) => ({ text: t('web.status.count', { label: t(key), count }), whole: true });
+
+/** The Interns on duty, and any in trouble: a phone's row has no room for who has left. */
+const onDuty = (counts) => countChips(counts).filter(({ key, tone }) => tone === 'error' || (key !== 'exited' && CHIP_STATES.includes(key)))
+  .map((chip) => ({ ...chip, whole: true }));
+
+/** Whether a Leader runs what HQ does: its update while one is under way or has failed, else how it stands to HQ's build. */
+function leaderVersion(node, hubBuild) {
+  const label = nodeUpdateLabel(node, hubBuild);
+  if (label === 'web.updates.current') return { text: t('web.updates.upToDate') };
+  if (label !== 'web.updates.update') return { text: t(label) };
+  if (node.update?.stage === 'failed') return { text: t('web.updates.stages.failed'), tone: 'error' };
+  return hubBuild?.commit && !hubBuild.dirty ? { text: t('web.updates.available') } : null;
+}
+
+/** What a Leader's agents need, those that need the same named together; nothing of one that is as it should be. */
+function agentNews(agents, mode) {
+  const all = agents.map((agent) => ({ ...agentSummary(agent, mode), name: agentLabel(agent.kind) }));
+  return [
+    ...all.filter(({ how }) => how === 'working' || how === 'unavailable').map(({ text }) => ({ text })),
+    ...['outdated', 'update', 'missing'].flatMap((how) => {
+      const names = all.filter((agent) => agent.how === how).map(({ name }) => name);
+      return names.length > 0 ? [{ text: t(`web.agents.news.${how}`, { agents: listed(names) }) }] : [];
+    }),
+  ];
+}
+
+/** How full a Leader's machine is, by its last report. */
+function room({ resources: { cpu, memory, disk } }) {
+  const share = (key, used) => (Number.isFinite(used)
+    ? [counted(key, new Intl.NumberFormat(i18n.language, { style: 'percent', maximumFractionDigits: 0 }).format(Math.min(1, Math.max(0, used))))] : []);
+  const filled = (value, left) => (value?.total > 0 ? 1 - value[left] / value.total : null);
+  return [
+    ...share('web.server.cpu', cpu?.usage),
+    ...share('web.manage.memory', filled(memory, 'available')),
+    ...share('web.manage.disk', filled(disk, 'free')),
+  ];
+}
+
+const presence = (online) => ({ text: t(online ? 'web.nodes.online' : 'web.nodes.offline'), tone: online ? 'online' : 'offline' });
+
+/**
+ * What a Leader's row says, a line each: who is on duty there, how full the machine is, whether it and
+ * its agents are up to date, and then what is wrong. A line is its parts: each is words, at times with a
+ * tone or not to be broken (`whole`), a moment to tell the age of (`at`), or parts of its own that read as one.
+ */
+export function leaderLines(node, { now, hubBuild = null, mode = 'remind', failure = null }) {
+  const { report } = node;
+  const duty = onDuty(node.sessions);
+  const trouble = [
+    node.update?.stage === 'failed' && node.update.error_key && nodeUpdateLabel(node, hubBuild) === 'web.updates.update' ? { text: t(node.update.error_key), tone: 'error' } : null,
+    failure ? { text: failure, tone: 'error' } : null,
+    node.online && !node.update_supported ? { text: t('web.updates.unsupported') } : null,
+    !hubBuild?.commit || hubBuild.dirty ? { text: t('web.updates.noBuild') } : null,
+  ].filter(Boolean);
+  return [
+    [
+      presence(node.online),
+      ...(node.online ? [] : [{ text: t('web.nodes.lastSeen', { ago: node.last_seen_at ? formatAgo(now - node.last_seen_at) : t('web.manage.never') }) }]),
+      ...(duty.length > 0 ? duty : [{ text: t('web.sessions.nobody') }]),
+    ],
+    report ? room(report) : [{ text: t('web.manage.noReport') }],
+    [leaderVersion(node, hubBuild), ...agentNews(report?.agents ?? [], mode)].filter(Boolean),
+    ...trouble.map((part) => [part]),
+  ];
+}
+
+/** What System status says of a Leader on a phone, a line each: how full it is, and then which machine that is. */
+export function machineLines({ online, report, report_at: at }, now) {
+  return [
+    [presence(online), ...(report ? room(report) : [])],
+    report ? [
+      { text: t('web.status.hostSummary', { hostname: report.host.hostname, os: report.host.os_name ?? report.host.platform }) },
+      // Of one that is there, it is seconds old.
+      ...(online || !at ? [] : [{ text: t('web.server.sampled', { ago: formatAgo(now - at) }) }]),
+    ] : [{ text: t('web.server.noReport') }],
+  ];
+}
+
+/**
+ * What a Project's row says, a line each: its Leaders, its Interns and when they last did anything, then
+ * its Repository and branch, or its folder where it has none, and how old what a Leader said of it is.
+ * `up` says whether a Leader is online.
+ */
+export function projectLines({ group = null, entry = null, members, nodes }, { now, up }) {
+  const { sessions } = group ?? entry;
+  const count = CHIP_STATES.reduce((sum, state) => sum + (state === 'exited' ? 0 : sessions?.states?.[state] ?? 0), 0);
+  const interns = counted('web.sessions.title', count);
+  const busy = onDuty(sessions).filter(({ key }) => key !== 'settled');
+  // The words of each state keep their tone inside the brackets.
+  const [open, close] = t('web.sessions.ofThem', { interns: interns.text, detail: '\u0000' }).split('\u0000');
+  const states = listing().formatToParts(busy.map(({ text }) => text)).map(({ type, value }) => (type === 'element' ? busy.find(({ text }) => text === value) : { text: value }));
+  const own = members.map((member) => projectRow(member, now));
+  const branches = [...new Set(own.map(({ branch }) => branch).filter(Boolean))];
+  return [
+    [
+      { text: listed(nodes.map((node) => (up(node) ? node : t('web.newTask.offlineNode', { node })))) },
+      busy.length > 0 ? { parts: [{ text: open, whole: true }, ...states, { text: close }] } : count > 0 ? interns : { text: t('web.sessions.nobody') },
+      ...(Number.isFinite(group?.last_activity_at) ? [{ at: group.last_activity_at }] : []),
+    ],
+    [group?.repository ? repositoryLabel(group.repository) : members[0]?.cwd, branches.length > 0 ? listed(branches) : null]
+      .filter(Boolean).map((text) => ({ text })),
+    ...own.filter(({ note }) => note).map(({ node, note }) => [{ text: members.length > 1 ? `${node} · ${note}` : note }]),
+    ...(group && members.length === 0 ? [[{ text: t('web.projects.notProject') }]] : []),
+  ];
 }
 
 /* ── Help ───────────────────────────────────────────────────────────────── */

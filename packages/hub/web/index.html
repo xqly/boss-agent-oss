@@ -607,11 +607,15 @@
         <div class="view-head">
           <button id="files-back" type="button" class="ghost icon-button view-back"><span class="icon" data-icon="chevron-left"></span><span class="visually-hidden" data-i18n="files.back">Back</span></button>
           <h2 id="files-title" data-i18n="files.title">Files</h2>
+          <!-- On a phone the head is one row (ADR-0057): what is open and where it is, Reading and Source, and ⋮ with the rest (phone.js). -->
+          <div class="file-named"><span data-file="name" class="file-name"></span><span data-file="place" class="file-place"></span></div>
           <div class="view-actions">
-            <button data-file="home" type="button" data-i18n="files.home">Home</button>
-            <button data-file="up" type="button" data-i18n="files.up">Up</button>
-            <button data-file="refresh" type="button" data-i18n="files.refresh">Refresh</button>
+            <button data-file="home" type="button"><span class="icon phone-icon" data-icon="house"></span><span data-i18n="files.home">Home</span></button>
+            <button data-file="up" type="button"><span class="icon phone-icon" data-icon="arrow-up"></span><span data-i18n="files.up">Up</span></button>
+            <button data-file="refresh" type="button"><span class="icon phone-icon" data-icon="refresh-cw"></span><span data-i18n="files.refresh">Refresh</span></button>
           </div>
+          <button id="files-more" type="button" class="ghost icon-button file-more" popovertarget="files-menu" data-i18n-aria-label="web.sessions.actions" aria-label="Actions"><span class="icon" data-icon="ellipsis-vertical"></span></button>
+          <div id="files-menu" class="file-menu" popover></div>
         </div>
         <form data-file="form" class="file-controls">
           <select data-file="node" data-i18n-aria-label="files.chooseNode" aria-label="Choose a Leader"></select>
@@ -628,8 +632,8 @@
             <button data-file="reading" type="button" aria-pressed="true" data-i18n="files.reading">Reading</button>
             <button data-file="source" type="button" aria-pressed="false" data-i18n="files.source">Source</button>
           </div>
-          <button data-file="download" type="button" disabled data-i18n="files.download">Download original</button>
-          <button data-file="copy" type="button" disabled data-i18n="files.copy">Copy preview</button>
+          <button data-file="download" type="button" disabled><span class="icon phone-icon" data-icon="download"></span><span data-i18n="files.download">Download original</span></button>
+          <button data-file="copy" type="button" disabled><span class="icon phone-icon" data-icon="copy"></span><span data-i18n="files.copy">Copy preview</span></button>
         </div>
         <div data-file="content" class="file-content"></div>
       </section>

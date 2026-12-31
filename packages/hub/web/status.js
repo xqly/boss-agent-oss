@@ -1,4 +1,4 @@
-import { channelState, errorText, formatAgo, formatPercent, metricSeries, metricSummary, serverMetrics, statusIssues, t } from './logic.js';
+import { channelState, errorText, formatAgo, formatPercent, machineLines, metricSeries, metricSummary, serverMetrics, statusIssues, t } from './logic.js';
 
 const LABELS = { cpu: 'web.server.usage', memory: 'web.server.memory', disk: 'web.server.disk' };
 const enc = encodeURIComponent;
@@ -44,7 +44,16 @@ export function createStatusView(root, actions) {
 
   /** The User's Nodes, one row each, as every list on the page: a Node's name opens its details. */
   function machines(nodes, now) {
+    const table = el('table', { class: 'sessions machines' });
+    const phone = actions.onPhone?.(table);
     const row = (info) => {
+      if (phone) {
+        const line = actions.phoneRow({
+          key: info.name, name: info.name, href: `#server=${enc(info.name)}`, open: () => actions.details(info.name), lines: machineLines(info, now),
+        });
+        line.querySelector('a').dataset.statusControl = `node:${info.name}`;
+        return line;
+      }
       const report = info.report;
       const byKey = metricsOf(report);
       const open = (event) => {
@@ -65,14 +74,15 @@ export function createStatusView(root, actions) {
         }),
       );
     };
-    return el('div', { class: 'table-wrap' }, el('table', { class: 'sessions machines' },
+    table.append(
       el('thead', {}, el('tr', {},
         el('th', {}, t('web.sessions.node')), el('th', {}, t('web.manage.state')), el('th', {}, t('web.manage.host')),
         Object.values(LABELS).map((key) => el('th', {}, t(key))),
       )),
       el('tbody', {}, [...nodes].sort((a, b) =>
         Number(b.online) - Number(a.online) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)).map(row)),
-    ));
+    );
+    return el('div', { class: 'table-wrap' }, table);
   }
 
   /** The Admin's Hub: its readings, and its process behind a disclosure. */
@@ -137,10 +147,12 @@ export function createStatusView(root, actions) {
           d: segment.map((point, index) => `${index === 0 ? 'M' : 'L'}${point.x.toFixed(2)},${point[coordinate].toFixed(2)}`).join(' '),
           class: `trend-${name}`,
         }));
-        if (segment.length === 1) graph.append(svg('circle', { cx: segment[0].x, cy: segment[0][coordinate], r: 2.5, class: `trend-dot trend-${name}` }));
+        if (segment.length === 1) graph.append(svg('path', { d: `M${segment[0].x},${segment[0][coordinate]}h.01`, class: `trend-${name} trend-dot` }));
       }
     }
-    const marker = svg('circle', { r: 4, class: 'trend-marker', visibility: 'hidden' });
+    // The plot is stretched to its place, and a circle with it: a dot is the round end of a line, which is not.
+    const marker = svg('g', { class: 'trend-marker', visibility: 'hidden' });
+    for (const part of ['edge', 'fill']) marker.append(svg('path', { d: 'M0,0h.01', class: `trend-dot ${part}` }));
     graph.append(marker);
     const readout = el('p', { class: 'trend-reading' });
     const inspectionKey = `${target}/${history.range}/${key}`;
@@ -166,8 +178,7 @@ export function createStatusView(root, actions) {
       slider.setAttribute('aria-valuetext', text);
       marker.setAttribute('visibility', value ? 'visible' : 'hidden');
       if (value) {
-        marker.setAttribute('cx', String((point.at - history.from) / (history.to - history.from) * 640));
-        marker.setAttribute('cy', String((1 - value.mean) * 160));
+        marker.setAttribute('transform', `translate(${(point.at - history.from) / (history.to - history.from) * 640},${(1 - value.mean) * 160})`);
       }
     }
     function pointAt(event) {

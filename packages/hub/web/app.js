@@ -88,6 +88,7 @@ import {
   internLine,
   isCold,
   isArchived,
+  leaderLines,
   localise,
   modelChoices,
   modelHint,
@@ -105,6 +106,7 @@ import {
   requestLabel,
   requestsByIntern,
   parseSideChatCommand,
+  projectLines,
   projectRow,
   projectTableRows,
   projectDisplayName,
@@ -620,6 +622,8 @@ const statusActions = {
     if (kind) state.channelKind = kind;
     openPanel('channels');
   },
+  onPhone,
+  phoneRow: (row) => state.phone.row(row),
 };
 const userStatus = createStatusView($('system-content'), statusActions);
 $('system-refresh').addEventListener('click', () => {
@@ -2358,7 +2362,7 @@ function renderSessionsFilter() {
 }
 
 /**
- * A list is a table at every width: too wide for its place, it scrolls sideways with
+ * A list is a table, but on a phone (`onPhone`): too wide for its place, it scrolls sideways with
  * its name and actions pinned. While the whole table fits, a row's actions are its
  * buttons; past that, they fold into one ⋯. Measured with the buttons showing, so
  * folding them never decides the next measurement. One that is too wide even so has a
@@ -2373,7 +2377,7 @@ function watchTableFit(table) {
     frame = requestAnimationFrame(() => {
       frame = null;
       const available = wrap.clientWidth;
-      if (table.hidden || !available) return;
+      if (table.hidden || !available || table.classList.contains('phone-rows')) return;
       // The class changes happen before paint and preserve the controls' focus.
       table.classList.remove('compact-actions');
       const folds = table.scrollWidth > available + 1;
@@ -2389,6 +2393,17 @@ function watchTableFit(table) {
     schedule();
   }).observe(wrap);
   return schedule;
+}
+
+/** Whether a table's rows are drawn as a phone has them (phone.js), each with its actions behind ⋮ whatever the width. */
+function onPhone(table) {
+  const phone = state.phone?.on === true;
+  table.classList.toggle('phone-rows', phone);
+  if (phone) {
+    table.classList.add('compact-actions');
+    table.classList.remove('scrolls');
+  }
+  return phone;
 }
 
 const scheduleSessionLayout = watchTableFit($('sessions'));
@@ -3761,7 +3776,10 @@ function renderCrumbs() {
     trail = [{ label: t('web.manage.title'), open: () => openPanel('manage') }, { label: heading('server-title') }];
   } else if (view === 'agents') {
     trail = [{ label: t('web.manage.title'), open: () => openPanel('manage') }, { label: heading('agents-title') }];
-  } else trail = [{ label: view === 'system' ? t('web.status.title') : heading(view === 'activity' ? 'feed-title' : `${view}-title`) }];
+  } else {
+    trail = [{ label: view === 'system' ? t('web.status.title') : view === 'manage' && state.phone?.on ? t('web.nodes.manage')
+      : heading(view === 'activity' ? 'feed-title' : `${view}-title`) }];
+  }
   let crumbs = trail.filter((crumb) => crumb.label);
   if (fileLayerOpen()) {
     crumbs = [...crumbs.map((crumb) => (crumb.open ? crumb : { ...crumb, task: false, open: leaveFiles })), { label: state.fileViewer?.label() || t('files.title') }];
@@ -3838,6 +3856,7 @@ function openFiles() {
 function closeFiles(restore = true) {
   if (!fileLayerOpen()) return;
   filesPlace.turn('');
+  closePopover($('files-menu'));
   $('files').hidden = true;
   $('files').removeAttribute('role'); $('files').removeAttribute('aria-modal');
   $('app').classList.remove('file-open');
@@ -3866,6 +3885,8 @@ function leaveFiles() {
 
 function onFilesKey(event) {
   if (!fileLayerOpen() || event.defaultPrevented || state.navigationOpen || !escapePressed(event)) return;
+  // The menu over it goes first; the browser closes that itself.
+  if (popoverOpen($('files-menu'))) return;
   event.preventDefault();
   leaveFiles();
 }
@@ -3907,6 +3928,7 @@ function restoreOverviewScope() {
 }
 
 const taskHash = (node, sessionId) => `#task=${enc(node)}/${enc(sessionId)}`;
+const serverHash = (node) => `#server=${enc(node)}`;
 
 /** Opens, or closes, whatever view the address names: a reload, or Back and Forward. */
 function followHash() {
@@ -4781,7 +4803,7 @@ function renderFeed() {
   // Newest first, with the one line of each task that is on its way among them (ADR-0052).
   const lines = [...items, ...[...state.feed.live.values()].filter(shown)].sort((a, b) => b.line - a.line).slice(0, 150);
   // Only a line that changed is drawn again: a reply streaming in, a line just arrived.
-  drawRows(list, lines.map((item) => {
+  if (!state.phone?.activity(lines)) drawRows(list, lines.map((item) => {
     const long = item.body?.length > 4000;
     // Words being written are read at their end, whole ones from their start.
     const text = !long ? item.body : item.writing ? tail(item.body, 4000) : `${item.body.slice(0, 4000)}…`;
@@ -5282,8 +5304,7 @@ const serverReader = createServerReader(
 function openServer(node) {
   state.task = null;
   clearTimeout(state.taskTimer);
-  const hash = `#server=${enc(node)}`;
-  if (location.hash !== hash) history.pushState(overviewState(), '', hash);
+  if (location.hash !== serverHash(node)) history.pushState(overviewState(), '', serverHash(node));
   showView('server');
   serverReader.open(node, state.nodes.find((item) => item.name === node) ?? null);
   $('server-title').focus({ preventScroll: true });
@@ -5514,6 +5535,7 @@ function renderProjects() {
       ? t('web.projects.offline', { node: failure.node })
       : t('web.projects.notCurrent', { node: failure.node })));
   }
+  onPhone(table);
   const now = Date.now() + state.skew;
   const columns = columnCount(table);
   for (const row of rows) body.append(...projectTableRow(table, row, now, columns));
@@ -5538,9 +5560,11 @@ function renderProjects() {
  * line in the Leader, Branch and Directory cells, and offers a Delete for each.
  */
 function projectTableRow(table, row, now, columns) {
+  const phone = table.classList.contains('phone-rows');
   const live = row.nodes.some((node) => nodeOnline(node));
   const leaders = el('td', { class: 'node' }, row.nodes.map((node) => el('span', { class: 'line' }, el('span', { class: `dot inline ${nodeOnline(node) ? 'online' : ''}` }), node)));
   if (row.kind === 'elsewhere') {
+    if (phone) return [state.phone.row({ key: row.key, name: t('web.projects.elsewhere'), lines: projectLines(row, { now, up: nodeOnline }) })];
     return [el('tr', { class: live ? '' : 'stale', 'data-key': row.key },
       el('td', { class: 'project-name' }, el('span', { class: 'label' }, t('web.projects.elsewhere'))),
       leaders, el('td', { class: 'interns' }, chips(row.entry.sessions)),
@@ -5556,35 +5580,49 @@ function projectTableRow(table, row, now, columns) {
   const busy = state.knowledgeBusy.has(key) || entry?.state === 'running';
   const removing = state.confirmProject ? members.find((member) => projectKey(member) === projectKey(state.confirmProject)) ?? null : null;
   const reinitializing = !removing && state.knowledgeConfirm === key && online !== null;
+  const editing = state.knowledgeEdit?.key === key;
+  const profiled = !!entry?.text || entry?.state === 'failed';
   // Each place that shows the actions gets its own buttons: the row, and the ⋯ row under it.
   const buttons = () => members.length === 0 ? [] : [
+    phone && profiled ? knowledgeToggle(key, t('web.projects.knowledge')) : null,
     el('button', {
       type: 'button', 'data-role': 'knowledge-init', disabled: busy || !online,
       title: online ? undefined : t('web.projects.knowledgeOffline'), on: { click: () => askInitialize(group, online) },
     }, t(entry?.text ? 'web.projects.reinitialize' : 'web.projects.initialize')),
     el('button', {
-      type: 'button', 'data-role': 'knowledge-edit', disabled: state.knowledgeEdit?.key === key, on: { click: () => editKnowledge(group, members[0]) },
+      type: 'button', 'data-role': 'knowledge-edit', disabled: editing, on: { click: () => editKnowledge(group, members[0]) },
     }, t('web.projects.editKnowledge')),
     ...members.map((member) => removeProjectButton(member, members.length > 1)),
   ];
   const inline = buttons();
   const asking = removing !== null || reinitializing;
-  const unfolded = inline.length > 1 && actionsOpen(table, row.key) && !asking;
-  const opened = state.knowledgeEdit?.key === key || (state.knowledgeOpen === key && (!!entry?.text || entry?.state === 'failed'));
+  const unfolded = inline.length > 1 && actionsOpen(table, row.key) && !asking && !editing;
+  // On a phone the words are one of the actions, and close with them.
+  const opened = editing || (state.knowledgeOpen === key && profiled && (!phone || unfolded));
   // Why a registration cannot be deleted, beside the name rather than widening the pinned actions.
   const reasons = members.flatMap((member) => {
     const reason = removeProjectReason(member);
     return reason ? [members.length > 1 ? `${member.node} · ${reason}` : reason] : [];
   });
-  const tr = el(
+  const how = asking ? 'confirming' : unfolded ? 'unfolded' : opened ? 'opened' : '';
+  const tr = phone ? state.phone.row({
+    key: row.key, name: row.name, ...projectWay(row), how, more: inline.length > 0 ? moreButton(table, row.key, renderProjects) : null,
+    lines: [
+      ...projectLines(row, { now, up: nodeOnline }),
+      ...(entry?.state === 'running' ? [[{ text: t('web.projects.knowledge') }, { text: t('web.projects.knowledgeRunning') }]] : []),
+      ...(entry?.state === 'failed' ? [[{ text: t('web.projects.knowledge') }, { text: t('web.projects.knowledgeFailed'), tone: 'error' }]] : []),
+      ...(state.knowledgeResult?.key === key && !editing ? [[{ text: state.knowledgeResult.text, tone: 'error' }]] : []),
+      ...(unremoved ? [[{ text: projectRemovalText(removal), tone: 'error' }]] : []),
+    ],
+  }) : el(
     'tr',
-    { class: [live ? '' : 'stale', asking ? 'confirming' : unfolded ? 'unfolded' : opened ? 'opened' : ''].filter(Boolean).join(' '), 'data-key': row.key },
+    { class: [live ? '' : 'stale', how].filter(Boolean).join(' '), 'data-key': row.key },
     el('td', { class: 'project-name' },
       projectOpener(row),
       lines.filter((line) => line.note).map((line) => el('span', { class: 'last', title: line.note }, members.length > 1 ? `${line.node} · ${line.note}` : line.note)),
       members.length === 0 ? el('span', { class: 'last' }, t('web.projects.notProject')) : null,
       reasons.map((reason) => el('span', { class: 'last' }, reason)),
-      state.knowledgeResult?.key === key && state.knowledgeEdit?.key !== key ? el('span', { class: 'last error', role: 'status' }, state.knowledgeResult.text) : null,
+      state.knowledgeResult?.key === key && !editing ? el('span', { class: 'last error', role: 'status' }, state.knowledgeResult.text) : null,
       unremoved ? el('span', { class: 'row-status error', role: 'status' }, projectRemovalText(removal)) : null),
     leaders,
     el('td', { class: 'interns' }, chips(group.sessions)),
@@ -5610,29 +5648,29 @@ function projectTableRow(table, row, now, columns) {
       () => { state.knowledgeConfirm = null; renderProjects(); rowControl(table, row.key, '[data-role="knowledge-init"]')?.focus({ preventScroll: true }); });
     question.dataset.key = row.key;
     out.push(question);
-  } else if (unfolded) out.push(actionsRow(table, row.key, columns, buttons(), renderProjects));
+  } else if (unfolded) {
+    // Why a registration cannot be deleted is said by its button on a phone, whose row has other things to say.
+    out.push(actionsRow(table, row.key, columns, [...buttons(), ...(phone ? reasons.map((reason) => el('p', { class: 'aside' }, reason)) : [])], renderProjects));
+  }
   if (opened) out.push(knowledgeRow(row.key, key, entry, columns));
   return out;
 }
 
 /**
- * A row's name is the way to the interns it counts: a Project's own view, or, for a
- * Repository, which spans Leaders and has no address of its own, the interns filtered by it.
+ * A row is the way to the interns it counts: a Project's own view, or, for a Repository,
+ * which spans Leaders and has no address of its own, the interns filtered by it.
  */
-function projectOpener(row) {
-  // Long names wrap after `_`, `-` or `.`, not inside a word.
-  const name = row.name.split(/(?<=[_.-])/).flatMap((part, index) => index === 0 ? [part] : [el('wbr'), part]);
+function projectWay(row) {
   const lone = row.members[0];
-  if (!row.group.repository && lone) {
-    return el('a', {
-      class: 'label', href: projectHash(lone.node, lone.name), title: `${row.name}\n${lone.cwd}`, 'data-role': 'open',
-      on: { click: inPlace(() => openProject(lone.node, lone.name)) },
-    }, name);
-  }
-  return el('button', {
-    type: 'button', class: 'label', title: row.group.repository, 'data-role': 'open',
-    on: { click: () => showRepository(row.group.repository) },
-  }, name);
+  return !row.group.repository && lone
+    ? { href: projectHash(lone.node, lone.name), open: () => openProject(lone.node, lone.name) }
+    : { href: null, open: () => showRepository(row.group.repository) };
+}
+
+function projectOpener(row) {
+  const { href, open } = projectWay(row);
+  if (href) return el('a', { class: 'label', href, title: `${row.name}\n${row.members[0].cwd}`, 'data-role': 'open', on: { click: inPlace(open) } }, row.name);
+  return el('button', { type: 'button', class: 'label', title: row.group.repository, 'data-role': 'open', on: { click: open } }, row.name);
 }
 
 function showRepository(repository) {
@@ -5684,11 +5722,16 @@ function knowledgeState(key, entry) {
     : entry.edited_at ? 'web.projects.knowledgeEdited' : 'web.projects.knowledgeReady';
   const tone = entry.state === 'failed' ? 'error' : entry.state === 'running' ? 'busy' : '';
   if (entry.state === 'running' && !entry.text) return el('span', { class: `knowledge-state ${tone}` }, t(label));
+  return knowledgeToggle(key, t(label), `ghost knowledge-state ${tone}`);
+}
+
+/** Opens a profile's words under its row, and closes them. */
+function knowledgeToggle(key, label, className = null) {
   const open = state.knowledgeOpen === key;
   return el('button', {
-    type: 'button', class: `ghost knowledge-state ${tone}`, 'data-role': 'knowledge-open', 'aria-expanded': String(open),
+    type: 'button', class: className, 'data-role': 'knowledge-open', 'aria-expanded': String(open),
     on: { click: () => { state.knowledgeOpen = open ? null : key; renderProjects(); } },
-  }, t(label));
+  }, label);
 }
 
 /** Under its row: the profile, or the box to edit it, and why an initialization failed. */
@@ -5745,9 +5788,10 @@ function editKnowledge(group, member) {
   const key = knowledgeKey(group);
   state.knowledgeEdit = { key, node: member.node, project: member.name, text: group.knowledge?.text ?? '' };
   state.knowledgeResult = null;
-  // The editor opens under its row in place of the folded actions; once saved, the words stay open there.
+  // The editor opens under its row in place of the folded actions; once saved, the words stay open there,
+  // on a phone among the actions they belong to.
   state.knowledgeOpen = key;
-  state.openActions = null;
+  if (!$('projects-table').classList.contains('phone-rows')) state.openActions = null;
   renderProjects();
   const field = $('projects-table').querySelector('[data-role="knowledge-text"]');
   field?.focus({ preventScroll: true });
@@ -5856,6 +5900,7 @@ function renderManage() {
   const rows = [];
   $('manage-empty').hidden = state.nodes.length > 0;
   table.hidden = state.nodes.length === 0;
+  const phone = onPhone(table);
   renderAddNode();
   if (!state.nodes.some((node) => node.name === state.confirmNode?.name)) state.confirmNode = null;
   const now = Date.now();
@@ -5871,7 +5916,9 @@ function renderManage() {
     const builds = { current: commit(node.build), target: commit(state.hubBuild) };
     const behind = !!state.hubBuild?.commit && builds.current !== builds.target;
     const buttons = () => [
-      el('button', { type: 'button', 'data-role': 'update', disabled: !!updateDisabled || asking !== null, on: { click: () => askNode(node.name, 'update') } }, t(updateLabel)),
+      // A phone's row says itself that there is nothing to update to, or why it cannot be done.
+      phone && updateDisabled ? null
+        : el('button', { type: 'button', 'data-role': 'update', disabled: !!updateDisabled || asking !== null, on: { click: () => askNode(node.name, 'update') } }, t(updateLabel)),
       el('button', { type: 'button', 'data-role': 'manage-agents', disabled: asking !== null, on: { click: () => openAgents(node.name) } }, t('web.manage.agents')),
       el('button', { type: 'button', 'data-role': 'rotate', disabled: asking !== null, on: { click: () => askNode(node.name, 'rotate') } }, t('web.manage.rotate')),
       el(
@@ -5882,12 +5929,17 @@ function renderManage() {
     ];
     const unfolded = actionsOpen(table, node.name) && !asking;
     const once = onceUnder(table, node.name);
+    const how = asking ? 'confirming' : unfolded ? 'unfolded' : once ? 'opened' : '';
     rows.push(
-      el(
+      phone ? state.phone.row({
+        key: node.name, name: node.name, role: 'details', href: serverHash(node.name), open: () => openServer(node.name), how,
+        lines: leaderLines(node, { now, hubBuild: state.hubBuild, mode: state.agentUpdates, failure: state.nodeErrors.get(node.name) }),
+        more: moreButton(table, node.name, renderManage),
+      }) : el(
         'tr',
-        { class: asking ? 'confirming' : unfolded ? 'unfolded' : once ? 'opened' : '', 'data-key': node.name },
+        { class: how, 'data-key': node.name },
         el('td', { class: 'node-name' }, el('a', {
-          class: 'label', href: `#server=${enc(node.name)}`, 'data-role': 'details', on: { click: inPlace(() => openServer(node.name)) },
+          class: 'label', href: serverHash(node.name), 'data-role': 'details', on: { click: inPlace(() => openServer(node.name)) },
         }, node.name),
           // Its version once; and HQ's after it where that is another.
           el('span', { class: 'last', title: t('web.updates.build', builds) }, [node.version, behind ? `${builds.current} → ${builds.target}` : builds.current].filter(Boolean).join(' · ')),
@@ -6933,12 +6985,29 @@ function renderBarActions(view) {
   if (!any) closePopover($('view-menu'));
 }
 
-function closePopover(menu) {
+function popoverOpen(menu) {
   try {
-    if (menu.matches(':popover-open')) menu.hidePopover();
+    return menu.matches(':popover-open');
   } catch {
     // Without popover support the controls stand inline and there is nothing to close.
+    return false;
   }
+}
+
+function closePopover(menu) {
+  if (popoverOpen(menu)) menu.hidePopover();
+}
+
+/**
+ * A phone's menu, which Back closes. A press on one of its buttons closes it before the button does
+ * its work, so that a page it opens takes the menu's step in Back's order.
+ */
+function watchMenu(menu, name) {
+  menu.addEventListener('click', (event) => { if (event.target.closest('button')) closePopover(menu); }, { capture: true });
+  menu.addEventListener('beforetoggle', (event) => {
+    if (event.newState === 'open') layers.opened(name, () => closePopover(menu));
+    else layers.closed(name);
+  });
 }
 
 function animatePanels(motion) {
@@ -7162,17 +7231,15 @@ crumbsWatch.observe(document.documentElement, { attributes: true, attributeFilte
 renderCrumbs();
 // The account controls are a menu; leaving for another view closes it.
 for (const id of ['account-open', 'sign-out']) $(id).addEventListener('click', () => closePopover($('account-menu')));
-// So are a phone's view buttons: a press closes the menu before it does its work, so that a page it opens takes the menu's
-// step in Back's order; and a button that comes or goes redraws it.
-$('view-menu').addEventListener('click', (event) => { if (event.target.closest('button')) closePopover($('view-menu')); }, { capture: true });
-$('view-menu').addEventListener('beforetoggle', (event) => {
-  if (event.newState === 'open') layers.opened('actions', () => closePopover($('view-menu')));
-  else layers.closed('actions');
-});
+// So are a phone's view buttons, and what can be done with an open file. A button that comes or goes redraws the first,
+// and another Leader's files, chosen in the second, are a page as those its buttons open.
+watchMenu($('view-menu'), 'actions');
+watchMenu($('files-menu'), 'file');
+$('files-menu').addEventListener('change', (event) => { if (event.target.matches('select')) closePopover($('files-menu')); }, { capture: true });
 new MutationObserver(() => renderBarActions(fileLayerOpen() ? null : VIEWS.find((name) => !$(name).hidden)))
   .observe($('view-menu'), { attributes: true, attributeFilter: ['hidden'], subtree: true });
 phoneWide.addEventListener('change', () => renderBarActions(fileLayerOpen() ? null : VIEWS.find((name) => !$(name).hidden)));
-phoneWide.addEventListener('change', () => setNavigationOpen(false));
+phoneWide.addEventListener('change', () => { setNavigationOpen(false); closePopover($('files-menu')); });
 // A task's facts lie open in the panel beside the work, and fold away above the conversation.
 const besideWork = matchMedia('(min-width: 1280px)');
 // On a phone the bar and the box fold away while the Boss reads, and come back at the page's home end (ADR-0045).
@@ -7205,8 +7272,9 @@ readPanel();
 applyPanelWidths();
 renderWorkspace();
 renderPanel();
-// The overview shows Activity in the panel; a task, its Properties.
-new MutationObserver(renderPanel).observe($('activity'), { attributes: true, attributeFilter: ['hidden'] });
+// The overview shows Activity in the panel; a task, its Properties. A phone's Activity is a page, seen once the overview has gone.
+const panelViews = new MutationObserver(renderPanel);
+for (const name of ['overview', 'activity']) panelViews.observe($(name), { attributes: true, attributeFilter: ['hidden'] });
 panelWide.addEventListener('change', renderPanel);
 addEventListener('resize', () => {
   if (panelState.frame) return;
@@ -7296,7 +7364,8 @@ $('side-handle').addEventListener('focus', () => {
   setEdgeValue($('side-handle'), $('task-side').getBoundingClientRect().width, SIDE_MIN, panelState.room);
 });
 state.phone = createPhone({
-  $, el, icon, state, media: phoneWide, layers, isolate, keyOf, domKey, timeOf, taskHash, inPlace, openTask, taskSession, confirmation, killQuestion,
+  $, el, icon, state, media: phoneWide, layers, isolate, keyOf, domKey, timeOf, taskHash, serverHash, inPlace,
+  openTask, openServer, openCategory, taskSession, confirmation, killQuestion,
   view: () => VIEWS.find((name) => !$(name).hidden),
   known: knownSession,
   online: nodeOnline,
@@ -7321,6 +7390,7 @@ state.phone = createPhone({
     renderAll();
     renderTask();
     renderCrumbs();
+    if (!$('system').hidden) renderSystem();
   },
 });
 state.phone.arrange();

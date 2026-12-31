@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { english } from '@boss/i18n';
 
-const { phoneGroups, setTranslator } = await import(new URL('../web/logic.js', import.meta.url).href);
+const { leaderLines, phoneGroups, projectLines, setTranslator } = await import(new URL('../web/logic.js', import.meta.url).href);
 const { createLayers } = await import(new URL('../web/layers.js', import.meta.url).href);
 setTranslator(english);
 
@@ -119,6 +119,35 @@ function phone(address = '', { active = true, saved = null as any } = {}) {
     reload: () => phone('', { active, saved: { steps, at } }),
   };
 }
+
+describe("a phone's rows for Leaders and Projects", () => {
+  const counts = (states: object, details: object = {}) => ({ total: 9, states, details, stale: 0 });
+  const tones = (parts: any[]) => parts.flatMap((part) => part.parts ?? [part]).map((part) => part.tone).filter(Boolean);
+  const texts = (lines: any[]) => lines.flat().map((part) => part.text);
+  const hubBuild = { commit: 'b'.repeat(40), dirty: false };
+  const leader = (more: object) => ({ name: 'node-a', online: true, build: hubBuild, update: null, update_supported: true, report: null, sessions: counts({}), ...more });
+
+  it('say who waits on the Boss, whether the Leader is there, and why its update failed', () => {
+    const [state, , version, ...trouble] = leaderLines(leader({
+      online: false, last_seen_at: NOW - DAY, build: { commit: 'a'.repeat(40), dirty: false }, update: { stage: 'failed', error_key: 'nodeUpdate.dirty' },
+      sessions: counts({ parked: 2, working: 1, exited: 4 }, { failed: 1 }),
+    }), { now: NOW, hubBuild });
+    assert.deepEqual(tones(state), ['offline', 'attention', 'busy', 'error']);
+    assert.deepEqual([tones(version), texts(trouble)], [['error'], [english.t('nodeUpdate.dirty')]]);
+    // One update that failed is behind it once the Leader runs what HQ does.
+    const well = leaderLines(leader({ update: { stage: 'failed', error_key: 'nodeUpdate.dirty' } }), { now: NOW, hubBuild });
+    assert.deepEqual([tones(well.flat()), texts(well).includes(english.t('nodeUpdate.dirty'))], [['online'], false]);
+  });
+
+  it('say of a Repository which of its Leaders is away, and who waits on the Boss in it', () => {
+    const group = { repository: 'owner/app', sessions: counts({ parked: 1, settled: 2, exited: 3 }), last_activity_at: NOW };
+    const members = ['node-a', 'node-b'].map((node) => ({ node, name: 'app', cwd: '/srv/app', repository: 'owner/app', branch: 'main' }));
+    const [line] = projectLines({ group, members, nodes: ['node-a', 'node-b'] }, { now: NOW, up: (node: string) => node === 'node-a' });
+    assert.match(line[0].text, new RegExp(`^node-a.*${english.t('web.newTask.offlineNode', { node: 'node-b' }).replace(/[()]/g, '\\$&')}$`));
+    assert.deepEqual([tones(line), line[1].parts.map((part: any) => part.text).join('')],
+      [['attention'], english.t('web.sessions.ofThem', { interns: `${english.t('web.sessions.title')} 3`, detail: `${english.t('common.state.parked')} 1` })]);
+  });
+});
 
 describe('Back on a phone', () => {
   it('closes what lies over the page first, and then goes to the page before', async () => {
