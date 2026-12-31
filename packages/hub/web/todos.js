@@ -348,7 +348,7 @@ export function createTodos({ elements, api, t, errorText, confirmation, ago, wh
         el('div', { class: 'todo-actions' },
           plan && todo.done_at === null ? el('button', { type: 'button', class: 'ghost', 'data-role': 'plan', disabled: busy, on: { click: () => void planTodo(todo) } }, t('web.todos.plan')) : null,
           el('button', { type: 'button', class: 'ghost', 'data-role': 'edit', disabled: busy, on: { click: () => startEdit(todo) } }, t('web.todos.edit')),
-          el('button', { type: 'button', class: 'danger', 'data-role': 'delete', disabled: busy, on: { click: () => askDelete(todo) } }, t('web.todos.delete'))),
+          el('button', { type: 'button', class: 'ghost danger', 'data-role': 'delete', disabled: busy, on: { click: () => askDelete(todo) } }, t('web.todos.delete'))),
         // A phone has no room for the buttons beside the title: they open under it.
         el('button', {
           type: 'button', class: 'ghost icon-button todo-more', 'data-role': 'more', 'aria-expanded': String(unfolded),

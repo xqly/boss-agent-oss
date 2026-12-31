@@ -918,10 +918,26 @@ export function compareSessions(filter) {
 /** Whether a Session's detail is one that wants looking at: it failed, or crashed. */
 const isTrouble = (detail) => detail === 'failed' || detail === 'crashed';
 
-/** An offline Node's last status is useful, but never a live call for action. */
+/** A Session's state in full, with all else that goes on with it. */
 export function statusLabel(session, online = !session.stale) {
-  const status = currentStatusLabel(session);
-  if (online && !session.stale) return status;
+  const { words, tone, title } = stateWords(session);
+  return asLastKnown({ text: words.join(' · '), tone, title }, online && !session.stale);
+}
+
+/**
+ * The one state a table's row has room for: the one that most wants the Boss's eye. The rest is in its title.
+ * `asked` says that something of the Session's, or of a side chat's of it, waits to be answered.
+ */
+export function pressingState(session, online = !session.stale, asked = false) {
+  const { pressing, tone } = stateWords(session);
+  const alone = asked && !isArchived(session) ? { text: t('web.sessions.parked'), tone: 'waiting' } : { text: pressing, tone };
+  const whole = statusLabel(session, online);
+  return { ...asLastKnown(alone, online && !session.stale), title: [whole.text, whole.title].filter(Boolean).join('\n') };
+}
+
+/** An offline Node's last status is useful, but never a live call for action. */
+function asLastKnown(status, live) {
+  if (live) return status;
   return {
     text: t('web.sessions.lastKnown', { status: status.text }),
     tone: 'neutral',
@@ -929,17 +945,19 @@ export function statusLabel(session, online = !session.stale) {
   };
 }
 
-function currentStatusLabel(session) {
+function stateWords(session) {
   if (session.recovery) {
     const { status, reason } = session.recovery;
+    const word = t(`recovery.${status}`);
     return {
-      text: t(`recovery.${status}`),
+      words: [word], pressing: word,
       tone: { recovering: 'working', needs_confirmation: 'waiting', blocked: 'error' }[status] ?? 'neutral',
       title: t(reason.startsWith('skills.') ? reason : `recovery.${reason}`),
     };
   }
   if (isArchived(session)) {
-    return { text: t('common.state.archived'), tone: 'neutral', title: null };
+    const word = t('common.state.archived');
+    return { words: [word], pressing: word, tone: 'neutral', title: null };
   }
   // The Hub groups unread completions under Parked; unlike real requests, these need no answer.
   const runtime = sessionRuntimeState(session);
@@ -970,7 +988,11 @@ function currentStatusLabel(session) {
   else if (isTrouble(detail)) tone = 'error';
   else if (unreadOnly) tone = 'unread';
   else if (detail !== 'interrupted' && ['working', 'settled'].includes(runtime)) tone = runtime;
-  return { text: [state, ...notes].join(' · '), tone, title: null };
+  // At rest, but with work of its own still running: that is what there is to know.
+  const running = tone === 'settled' && session.background?.known ? countOf(session.background.tasks) : 0;
+  const pressing = tone === 'error' ? known(`common.detail.${detail}`, {}, detail)
+    : running > 0 ? t('web.background.running', { count: running }) : state;
+  return { words: [state, ...notes], pressing, tone, title: null };
 }
 
 const BACKGROUND_KINDS = ['shell', 'subagent', 'monitor', 'workflow', 'mcp', 'cloud', 'teammate'];
@@ -1132,6 +1154,41 @@ export const QUIET_AFTER = 3 * 86_400_000;
 
 const mostRecent = (a, b) => b.at - a.at || (a.key < b.key ? -1 : 1);
 
+/** An Intern's key in the maps below: its Node, a NUL, its id. */
+const internKey = (node, id) => `${node}\u0000${id}`;
+
+/**
+ * The requests of each Intern, by its key: a side chat's are its Intern's. What can still be answered stands
+ * for the rest, the latest of it first. `known(node, id)` is a Session the page has heard of, listed or not.
+ */
+export function requestsByIntern(requests, { now, skew = 0, known = () => undefined }) {
+  const asked = new Map();
+  for (const request of requests) {
+    const task = known(request.node, request.session_id)?.side_of;
+    const key = internKey(request.node, task && known(request.node, task) ? task : request.session_id);
+    asked.set(key, [...(asked.get(key) ?? []), request]);
+  }
+  for (const own of asked.values()) {
+    const open = (request) => Number(canAnswer(request, now, skew));
+    own.sort((a, b) => open(b) - open(a) || b.requested_at - a.requested_at);
+  }
+  return asked;
+}
+
+/** Whether a request can still be answered: its Node is there, and its time is not over. */
+export const canAnswer = (request, now, skew = 0) => !request.stale && !expired(request, now, skew);
+
+/** The newest words of each Intern that Activity has, by its key: each is an item of the feed. */
+export function newestWords(feed) {
+  const newest = new Map();
+  for (const item of [...feed.items, ...feed.live.values()]) {
+    if (!item.spoken || !item.body || !item.session) continue;
+    const key = internKey(item.node, item.session);
+    if (!(newest.get(key)?.line > item.line)) newest.set(key, item);
+  }
+  return newest;
+}
+
 /**
  * The Interns a phone lists, in groups: those waiting on the Boss, those with a new report,
  * those at work or with work in the background, those standing by, those that have not moved
@@ -1144,22 +1201,13 @@ const mostRecent = (a, b) => b.at - a.at || (a.key < b.key ? -1 : 1);
  * `{key, session, requests, mark, at}`; `mark` is the Workspace's, or null while it stands by.
  */
 export function phoneGroups(sessions, requests, { now, skew = 0, known = () => undefined }) {
-  const keyOf = (node, id) => `${node}\u0000${id}`;
-  const listed = new Map(sessions.map((session) => [keyOf(session.node, session.session_id), session]));
-  const asked = new Map();
-  for (const request of requests) {
-    const task = known(request.node, request.session_id)?.side_of;
-    const key = keyOf(request.node, task && known(request.node, task) ? task : request.session_id);
-    asked.set(key, [...(asked.get(key) ?? []), request]);
-  }
+  const listed = new Map(sessions.map((session) => [internKey(session.node, session.session_id), session]));
+  const asked = requestsByIntern(requests, { now, skew, known });
   const groups = { waiting: [], unread: [], working: [], idle: [], quiet: [], exited: [] };
   for (const [key, own] of asked) {
-    // What can still be answered stands for the rest, the latest of it first.
-    const open = (request) => (request.stale || expired(request, now, skew) ? 0 : 1);
-    own.sort((a, b) => open(b) - open(a) || b.requested_at - a.requested_at);
     const [node, id] = key.split('\u0000');
     const session = listed.get(key) ?? known(node, id) ?? { ...own[0], node, session_id: id };
-    groups.waiting.push({ key, session, requests: own, mark: internMark(session, own), at: own[0].requested_at, open: open(own[0]) });
+    groups.waiting.push({ key, session, requests: own, mark: internMark(session, own), at: own[0].requested_at, open: Number(canAnswer(own[0], now, skew)) });
   }
   for (const [key, session] of listed) {
     if (asked.has(key)) continue;
@@ -1276,8 +1324,9 @@ export function lastTurnLine(session, now) {
   const turn = session.last_turn;
   if (!turn || sessionRuntimeState(session) !== 'settled') return null;
   const how = turn.outcome === 'interrupted' ? t('web.feed.stopped') : turn.outcome === 'failed' ? t('web.feed.turnFailed') : null;
-  const tail = turn.text
-    ? ellipsise(turn.text, 240)
+  const words = plainWords(turn.text);
+  const tail = words
+    ? words
     : turn.duration_ms !== null
       ? `${how ? '' : `${t('web.feed.turnComplete')} · `}${formatDuration(turn.duration_ms)}`
       : null;
@@ -1290,6 +1339,21 @@ export function lastTurnLine(session, now) {
     text,
     title: [turn.text, when].filter(Boolean).join('\n\n'),
   };
+}
+
+/**
+ * The line under an Intern's title in the table: what it asks while something waits on the Boss, its newest words
+ * while it works, and else what it last did. `request` is the one that stands for the rest (`requestsByIntern`),
+ * and `said` its newest words, which Activity has before the list does. Null when it has not said a thing.
+ */
+export function internLine(session, now, { request = null, said = '' } = {}) {
+  const quiet = (text, title = text) => (text ? { tone: 'quiet', text, title } : null);
+  if (request && !isArchived(session)) return quiet(requestWords(request));
+  // A finished task's last words are worth a line too: that is how it is recognised.
+  if (isArchived(session) || session.state === 'exited') return lastTurnLine({ ...session, state: 'settled', runtime_state: 'settled' }, now);
+  if (sessionRuntimeState(session) === 'settled') return lastTurnLine(session, now);
+  const words = said || session.last_turn?.text;
+  return quiet(plainWords(words), words);
 }
 
 /* ── agent and mode ─────────────────────────────────────────────────────── */
@@ -2733,8 +2797,12 @@ export function serverMetrics(info) {
         row('web.server.load', resources.load?.map((number) => number.toFixed(2)).join(' / ')),
       ],
     },
-    { key: 'web.server.memory', rows: [storage('web.server.memory', resources.memory), storage('web.server.swap', resources.swap, 'free')] },
-    { key: 'web.server.disk', rows: [row('web.server.diskPath', resources.disk?.path), storage('web.server.disk', resources.disk, 'free')] },
+    {
+      key: 'web.server.storage', rows: [
+        storage('web.server.memory', resources.memory), storage('web.server.swap', resources.swap, 'free'),
+        storage('web.server.disk', resources.disk, 'free'), row('web.server.diskPath', resources.disk?.path),
+      ],
+    },
     {
       key: 'web.server.daemon', rows: [
         row('web.server.version', daemon.version),
@@ -2762,43 +2830,35 @@ export function agentSummary(agent, mode = 'remind') {
   const version = /\d+(?:\.\d+)+/.exec(agent.version ?? '')?.[0] ?? agent.version ?? '';
   if (!('source' in agent)) {
     return {
-      ok: agent.available,
       text: agent.available ? `${agent.kind} ${version}`.trim()
         : t('common.node.agentMissing', { kind: agent.kind, reason: agent.error ? known(`common.agentError.${agent.error}`, {}, agent.error) : '?' }),
       title: agent.version,
     };
   }
   const name = agentLabel(agent.kind);
-  if (agent.job) return { ok: true, text: t('web.agents.summary.working', { agent: name, stage: t(`web.agents.stage.${agent.job}`) }), title: agent.version };
-  if (!agent.source || !agent.available) return { ok: false, text: t('web.agents.summary.missing', { agent: name }), title: agent.version };
+  if (agent.job) return { text: t('web.agents.summary.working', { agent: name, stage: t(`web.agents.stage.${agent.job}`) }), title: agent.version };
+  if (!agent.source || !agent.available) return { text: t('web.agents.summary.missing', { agent: name }), title: agent.version };
   const latest = /^\d+\.\d+\.\d+$/.test(agent.latest ?? '') ? agent.latest : null;
   const newer = latest && /^\d+\.\d+\.\d+$/.test(version) && latest.split('.').map(Number).some((part, i, all) => {
     const mine = version.split('.').map(Number);
     return all.slice(0, i).every((before, j) => before === mine[j]) && part > mine[i];
   });
   const key = agent.below_minimum ? 'web.agents.summary.outdated' : newer && mode !== 'off' ? 'web.agents.summary.update' : agent.enabled === false ? 'web.agents.summary.off' : 'web.agents.summary.version';
-  return { ok: !agent.below_minimum, text: t(key, { agent: name, version }), title: agent.version };
+  return { text: t(key, { agent: name, version }), title: agent.version };
 }
 
 export function reportSummary(node, now, mode = 'remind') {
   const report = node.report;
   if (!report) return null;
   const { host, resources } = report;
-  // A line each, with how full it is for a bar where that means something: 0 empty, 1 full.
+  // A line each: its name, how full it is for a bar where that means something (0 empty, 1 full), and what is left.
+  const store = (name, free, total) => ({
+    name: t(name), text: t('web.manage.free', { free: formatBytes(free), total: formatBytes(total) }), used: total > 0 ? 1 - free / total : null,
+  });
   const room = [
-    resources.load ? { text: t('common.node.load', { load: resources.load[0].toFixed(2), cpus: resources.cpus }), used: null } : null,
-    resources.memory
-      ? {
-          text: t('common.node.memory', { free: formatBytes(resources.memory.available), total: formatBytes(resources.memory.total) }),
-          used: resources.memory.total > 0 ? 1 - resources.memory.available / resources.memory.total : null,
-        }
-      : null,
-    resources.disk
-      ? {
-          text: t('common.node.disk', { free: formatBytes(resources.disk.free), total: formatBytes(resources.disk.total) }),
-          used: resources.disk.total > 0 ? 1 - resources.disk.free / resources.disk.total : null,
-        }
-      : null,
+    resources.load ? { name: t('web.manage.load'), text: t('web.manage.cores', { load: resources.load[0].toFixed(2), cpus: resources.cpus }), used: null } : null,
+    resources.memory ? store('web.manage.memory', resources.memory.available, resources.memory.total) : null,
+    resources.disk ? store('web.manage.disk', resources.disk.free, resources.disk.total) : null,
   ].filter(Boolean);
   return {
     host: `${host.hostname} · ${host.platform} ${host.arch}`,
@@ -2809,6 +2869,9 @@ export function reportSummary(node, now, mode = 'remind') {
     reported: node.report_at ? t('web.manage.reported', { ago: formatAgo(now - node.report_at) }) : null,
   };
 }
+
+/** A Repository by its name on GitHub, where nearly every one is; one kept anywhere else says where. */
+export const repositoryLabel = (repository) => String(repository ?? '').replace(/^github\.com\//, '');
 
 /**
  * Project management's rows: one per Repository or lone Project, then one per Leader for

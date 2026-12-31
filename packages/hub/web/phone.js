@@ -10,7 +10,7 @@
 import { escapePressed } from './boxes.js';
 import { drawRows } from './threads.js';
 import {
-  agentLabel, canArchive, countdown, formatAge, formatDays, isArchived, isSideChat, modeLabel, phoneGroups, phoneLines, plainWords,
+  agentLabel, canArchive, countdown, formatAge, formatDays, isArchived, isSideChat, modeLabel, newestWords, phoneGroups, phoneLines, plainWords,
   projectDisplayName, reasoningLabel, requestWords, sessionActions, sessionTitle, shortState, t, waitingCounts, workModeLabel,
 } from './logic.js';
 
@@ -84,17 +84,6 @@ export function createPhone(app) {
     if (!text) return '';
     if (plain.get(key)?.text !== text) plain.set(key, { text, words: plainWords(text) });
     return plain.get(key).words;
-  }
-
-  /** The newest words of each Intern, by its key, from what Activity has. */
-  function spoken() {
-    const newest = new Map();
-    for (const item of [...state.feed.items, ...state.feed.live.values()]) {
-      if (!item.spoken || !item.body || !item.session) continue;
-      const key = `${item.node}\u0000${item.session}`;
-      if (!(newest.get(key)?.line > item.line)) newest.set(key, item);
-    }
-    return newest;
   }
 
   /** What an Intern's row says of it, and in which hue. */
@@ -175,7 +164,7 @@ export function createPhone(app) {
       const project = projectDisplayName(session.project, session.cwd);
       leaders.set(project, new Set([...(leaders.get(project) ?? []), session.node]));
     }
-    const context = { words: spoken(), shared: new Set([...leaders].filter(([, nodes]) => nodes.size > 1).map(([project]) => project)) };
+    const context = { words: newestWords(state.feed), shared: new Set([...leaders].filter(([, nodes]) => nodes.size > 1).map(([project]) => project)) };
     let rows;
     if (grouped) {
       rows = groups.flatMap(({ name, rows: interns }) => [{

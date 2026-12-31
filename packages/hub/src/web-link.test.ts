@@ -473,7 +473,7 @@ describe('the sign-in and what is on screen, over a line that comes and goes', (
       state, hq, createLink: (options: object) => createLink({ ...options, now: time.now, setTimeout: time.setTimeout, clearTimeout: time.clearTimeout }), backoff,
       WebSocket: class { constructor() { const socket = new Socket(); sockets.push(socket); return socket; } }, streamUrl: () => '', location: {}, document: { hidden: false },
       Date: { now: time.now }, setTimeout: time.setTimeout, clearTimeout: time.clearTimeout, LOSS_SEEN: 2_000, FIRST_LOSS_SEEN: 5_000, CATCH_UP_LIMIT: 10_000,
-      $: (id: string) => (id === 'link-line' ? line : {}), t: (_key: string, { time: at }: any = {}) => String(at), momentOf: (at: number) => at,
+      $: (id: string) => (id === 'link-line' ? line : { replaceChildren() {} }), el: () => null, t: (_key: string, { time: at }: any = {}) => String(at), momentOf: (at: number) => at,
       pageFreshness: freshness, changesHistory: () => true, assistant: { state: {}, keep: (change: () => void) => change() }, taskThread: { keep: (change: () => void) => change() },
       refreshLists: () => read('lists'), refreshAll: () => read('all'), loadTask: () => read('conversation'), todos: quiet, notifications: quiet,
       ...Object.fromEntries(['scheduleHistory', 'scheduleOverview', 'scheduleRefresh', 'scheduleFeed', 'readUnread', 'syncShells', 'addToFeed'].map((name) => [name, () => {}])),

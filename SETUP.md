@@ -322,6 +322,12 @@ One more page rule there, `boss/no-null-append`, fails a call to `append`, `prep
 value as text, and a Secretary card once showed the word "null". Each page script's
 `el()` skips them; a native call leaves one out with `...(test ? [node] : [])` or an `if`.
 
+The page's stylesheets have one rule there too ([ADR-0056](./docs/adr/0056-a-page-uses-one-set-of-sizes.md)).
+`boss/text-sizes` fails a `font-size` or `font` in `packages/hub/web/*.css` that is not 12, 13,
+14, 15, 17 or 20px, `inherit` or `var(--field-font-size)`. Inside a `max-width: 760px` media
+query, 10, 11 and 16px are allowed too. A failure is fixed by giving the text the size of what
+it stands beside.
+
 Every message a channel sends names its category, in `scripts/eslint-messages.mjs`
 ([ADR-0044](./docs/adr/0044-every-message-names-its-category.md)). Only a Connector's
 `src/outbox.ts` may call a platform's sending methods, such as Feishu's `sendCard` or
@@ -1836,20 +1842,18 @@ manages certificates.
    selected Leader, Project or Repository. The top-bar shortcut counts requests and
    unread results across all Leaders; select it to open **All Leaders** and see them.
 
-   **Web sound.** Sounds are off on first use. Choose **Enable sound** in the
-   page's top bar to hear a short preview and enable notifications for all of
-   this account's Leaders and interns, including ones outside the current filter.
+   **Web sound.** Sounds are off on first use. Tick **Sound** in **Settings** to
+   hear a short preview and enable notifications for all of this account's
+   Leaders and interns, including ones outside the current filter.
    A completed instruction plays one soft note when no further instructions are queued;
    failures and each new Approval, question or form play two short notes.
    Halts the Boss makes and repeated reminders stay silent. The browser saves
-   the preference separately for each account on this HQ. On smaller screens,
-   the toggle uses a speaker icon with the same accessible label. **Mute sound**
-   stops playback and saves the off preference, including while playback is
-   blocked. After a refresh or an audio
-   interruption, **Restore sound** means the browser needs another click;
-   clicking it previews the sound again, and an ordinary page interaction can
-   also restore playback. Historical Activity, inventory, reconnect replay and
-   events missed while muted or blocked are never replayed as sound. Each page
+   the preference separately for each account on this HQ. Clearing the box stops
+   playback and saves that, including while playback is blocked. After a refresh
+   or an audio interruption, **Restore sound** in the top bar means the browser
+   needs another click; clicking it previews the sound again, and an ordinary page
+   interaction can also restore playback. Historical Activity, inventory, reconnect
+   replay and events missed while muted or blocked are never replayed as sound. Each page
    handles its own playback and deduplication. Desktop foreground and background
    pages attempt playback; mobile backgrounding, screen lock, a muted tab or
    device settings can prevent it. This is page audio, not system push.

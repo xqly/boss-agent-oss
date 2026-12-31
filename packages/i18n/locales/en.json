@@ -345,8 +345,6 @@
       "changeAddress": "Change HQ address"
     },
     "sound": {
-      "enable": "Enable sound",
-      "disable": "Mute sound",
       "resume": "Restore sound",
       "unavailable": "Sound unavailable"
     },
@@ -399,8 +397,6 @@
       "noCost": "No price yet"
     },
     "topbar": {
-      "connecting": "connecting…",
-      "live": "live",
       "signOut": "Sign out",
       "lost": "Reconnecting… Content as of {time}"
     },
@@ -549,12 +545,13 @@
       "empty": "No interns.",
       "noMatch": "No tasks match this filter.",
       "node": "Leader",
+      "place": "Project, Leader",
       "session": "Intern",
       "state": "State",
+      "stateActive": "State, last activity",
       "origin": "Origin",
       "agent": "Agent",
       "directory": "Directory",
-      "active": "Active",
       "lastActivity": "Last activity",
       "workingDirectory": "Working directory",
       "stop": "Halt",
@@ -801,6 +798,11 @@
       "stepRestartRotated": "Then restart Boss Agent there. The Leader turns green here once it is back.",
       "host": "Host",
       "room": "Load, memory, disk",
+      "load": "Load",
+      "cores": "{load} on {cpus} CPUs",
+      "memory": "Memory",
+      "disk": "Disk",
+      "free": "{free} free of {total}",
       "agents": "Agents",
       "noReport": "Not reported yet",
       "reported": "reported {ago}"
@@ -934,7 +936,6 @@
       "collecting": "Waiting for the first resource report.",
       "reachable": "Reachable",
       "unreachable": "Connection not confirmed",
-      "version": "Version {version}",
       "lastUpdated": "Last successful connection: {time}",
       "accounts": "Accounts",
       "nodeCount": "Enrolled Leaders",
@@ -972,7 +973,6 @@
       "attention": "Needs attention",
       "noIssues": "No issues to review.",
       "ofTotal": "{count} / {total}",
-      "runningBound": "Running and bound / enabled",
       "hostSummary": "{hostname} · {os}",
       "diagnostics": "Diagnostic details",
       "noActiveChannels": "No message channels enabled.",
@@ -1278,6 +1278,7 @@
       "usage": "CPU usage",
       "cpuWait": "CPU usage is not measured yet.",
       "load": "Load average · 1 / 5 / 15 min",
+      "storage": "Memory and storage",
       "memory": "Memory",
       "available": "{available} available of {total}",
       "used": "{used} used of {total}",
@@ -1294,6 +1295,9 @@
       "rss": "Process resident memory",
       "heap": "JavaScript heap",
       "network": "Network interfaces",
+      "interface": "Interface",
+      "family": "Type",
+      "address": "Address",
       "noNetwork": "No interface addresses reported.",
       "hold": {
         "waiting": "Waiting for you",

@@ -96,8 +96,10 @@ export function createSecretarySettings({ root, api, t, errorText, confirm, zone
     if (state.key && view.model?.options?.length) nodes.push(modelRow(view.model));
     nodes.push(keyRow());
     if (state.key) nodes.push(balanceRow(view.balance));
+    const used = state.key || view.usage?.all?.turns;
+    if (used) nodes.push(pricesRow(view.usage));
     rows.replaceChildren(...nodes);
-    usageBox.replaceChildren(...(state.key || view.usage?.all?.turns ? [usageTable(view.usage)] : []));
+    usageBox.replaceChildren(...(used ? [usageTable(view.usage)] : []));
   }
 
   function modelRow(model) {
@@ -114,8 +116,8 @@ export function createSecretarySettings({ root, api, t, errorText, confirm, zone
       return el('div', { class: 'setting' }, el('span', {}, t('web.secretary.key')),
         el('span', { class: 'secretary-key' },
           el('span', { class: 'secretary-key-value' }, t('web.secretary.keySaved', { tail: state.key.tail, time: timeOf(state.key.saved_at) })),
-          el('button', { type: 'button', class: 'ghost', disabled: state.busy, on: { click: () => { state.editing = true; say(null, ''); render(); rows.querySelector('.secret-input')?.focus({ preventScroll: true }); } } }, t('web.secretary.replace')),
-          el('button', { type: 'button', class: 'ghost danger', disabled: state.busy, on: { click: askRemove } }, t('web.secretary.remove'))),
+          el('button', { type: 'button', disabled: state.busy, on: { click: () => { state.editing = true; say(null, ''); render(); rows.querySelector('.secret-input')?.focus({ preventScroll: true }); } } }, t('web.secretary.replace')),
+          el('button', { type: 'button', class: 'danger', disabled: state.busy, on: { click: askRemove } }, t('web.secretary.remove'))),
         state.confirming ? confirm(t('web.secretary.removeConfirm'), t('web.secretary.remove'), () => void removeKey(), () => { state.confirming = false; render(); }) : null);
     }
     const input = el('input', {
@@ -146,6 +148,12 @@ export function createSecretarySettings({ root, api, t, errorText, confirm, zone
     return parts.length ? parts.join(' · ') : null;
   }
 
+  /** When the prices the costs are worked out from were read. */
+  function pricesRow(usage) {
+    return el('div', { class: 'setting' }, el('span', {}, t('web.secretary.prices')),
+      el('span', {}, typeof usage?.prices_at === 'number' ? t('web.secretary.pricesAt', { date: dayOf(usage.prices_at) }) : el('span', { class: 'absent', 'aria-label': t('web.secretary.noCost') }, '—')));
+  }
+
   function usageTable(usage) {
     const priced = typeof usage?.prices_at === 'number';
     const line = (period, label) => {
@@ -159,18 +167,15 @@ export function createSecretarySettings({ root, api, t, errorText, confirm, zone
         el('td', { class: 'number' }, tokens(total.output)),
         el('td', { class: 'number' }, cost ?? el('span', { class: 'absent', 'aria-label': t('web.secretary.noCost') }, '—')));
     };
-    return el('div', {},
-      el('div', { class: 'table-wrap' }, el('table', { class: 'sessions secretary-usage-table' },
-        el('thead', {}, el('tr', {},
-          el('th', {}, t('web.secretary.usage')),
-          el('th', { class: 'number' }, t('web.secretary.turns')),
-          el('th', { class: 'number' }, t('web.secretary.input')),
-          el('th', { class: 'number' }, t('web.secretary.cacheHit')),
-          el('th', { class: 'number' }, t('web.secretary.output')),
-          el('th', { class: 'number' }, t('web.secretary.cost')))),
-        el('tbody', {}, line('today', 'web.secretary.today'), line('month', 'web.secretary.month'), line('all', 'web.secretary.all')))),
-      el('div', { class: 'setting' }, el('span', {}, t('web.secretary.prices')),
-        el('span', {}, priced ? t('web.secretary.pricesAt', { date: dayOf(usage.prices_at) }) : el('span', { class: 'absent', 'aria-label': t('web.secretary.noCost') }, '—'))));
+    return el('div', { class: 'table-wrap' }, el('table', { class: 'sessions secretary-usage-table' },
+      el('thead', {}, el('tr', {},
+        el('th', {}, t('web.secretary.usage')),
+        el('th', { class: 'number' }, t('web.secretary.turns')),
+        el('th', { class: 'number' }, t('web.secretary.input')),
+        el('th', { class: 'number' }, t('web.secretary.cacheHit')),
+        el('th', { class: 'number' }, t('web.secretary.output')),
+        el('th', { class: 'number' }, t('web.secretary.cost')))),
+      el('tbody', {}, line('today', 'web.secretary.today'), line('month', 'web.secretary.month'), line('all', 'web.secretary.all'))));
   }
 
   function askRemove() {

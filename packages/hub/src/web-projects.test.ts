@@ -101,7 +101,7 @@ function page(realOverview = false, realAgents = false) {
   const bindings = source.statements.filter((statement) => ts.isExpressionStatement(statement)
     && /^\$\('new-(work-mode|model|model-id|agent|effort)'\)\.addEventListener/.test(statement.getText(source)));
   assert.equal(bindings.length, 7);
-  const variables = ['OPTIONS_KEY', 'DRAFT_KEY', 'state', 'newProjects', 'addProjectInfo', 'directories', 'agentOptions', 'newOptionsContext', 'newOptionsDraft', 'newModelOther', 'newAgentFolder', 'projectNodeRequest', 'renderedProjectListing', 'directoryCreateRequest', 'knowledgePath', 'timeOf'];
+  const variables = ['OPTIONS_KEY', 'DRAFT_KEY', 'state', 'newProjects', 'addProjectInfo', 'directories', 'agentOptions', 'newOptionsContext', 'newOptionsDraft', 'newModelOther', 'newAgentFolder', 'projectNodeRequest', 'renderedProjectListing', 'directoryCreateRequest', 'knowledgePath', 'hasProfile', 'timeOf'];
   const declarations = source.statements.flatMap((statement) => ts.isVariableStatement(statement) ? [...statement.declarationList.declarations] : [])
     .filter((declaration) => variables.includes(declaration.name.getText(source)));
   assert.equal(declarations.length, variables.length);

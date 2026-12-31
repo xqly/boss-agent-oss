@@ -340,8 +340,6 @@
       "changeAddress": "본부 주소 변경"
     },
     "sound": {
-      "enable": "알림음 켜기",
-      "disable": "알림음 끄기",
       "resume": "알림음 재개",
       "unavailable": "알림음 사용 불가"
     },
@@ -394,8 +392,6 @@
       "noCost": "가격 없음"
     },
     "topbar": {
-      "connecting": "연결 중…",
-      "live": "실시간",
       "signOut": "로그아웃",
       "lost": "다시 연결 중… {time} 기준 내용"
     },
@@ -544,12 +540,13 @@
       "empty": "인턴이 없습니다.",
       "noMatch": "이 조건에 맞는 작업이 없습니다.",
       "node": "리더",
+      "place": "프로젝트·리더",
       "session": "인턴",
       "state": "상태",
+      "stateActive": "상태·최근 활동",
       "origin": "출처",
       "agent": "에이전트",
       "directory": "디렉터리",
-      "active": "최근 활동",
       "lastActivity": "최근 활동",
       "workingDirectory": "작업 디렉터리",
       "stop": "중지",
@@ -791,6 +788,11 @@
       "stepRestartRotated": "그다음 그 머신에서 Boss Agent를 다시 시작하세요. 리더가 다시 연결되면 여기에서 초록색으로 바뀝니다.",
       "host": "호스트",
       "room": "부하·메모리·디스크",
+      "load": "부하",
+      "cores": "{load} ({cpus}코어)",
+      "memory": "메모리",
+      "disk": "디스크",
+      "free": "여유 {free} / {total}",
       "agents": "에이전트",
       "noReport": "아직 보고 없음",
       "reported": "{ago} 보고"
@@ -924,7 +926,6 @@
       "collecting": "첫 리소스 보고서를 기다리는 중입니다.",
       "reachable": "연결 가능",
       "unreachable": "연결 확인 안 됨",
-      "version": "버전 {version}",
       "lastUpdated": "마지막 연결 성공: {time}",
       "accounts": "계정 수",
       "nodeCount": "등록된 리더",
@@ -962,7 +963,6 @@
       "attention": "확인 필요",
       "noIssues": "확인이 필요한 문제가 없습니다.",
       "ofTotal": "{count} / {total}",
-      "runningBound": "실행 및 연결 완료 / 활성화됨",
       "hostSummary": "{hostname} · {os}",
       "diagnostics": "진단 세부 정보",
       "noActiveChannels": "활성화된 메시지 채널이 없습니다.",
@@ -1268,6 +1268,7 @@
       "usage": "CPU 사용률",
       "cpuWait": "CPU 사용률은 아직 측정되지 않았습니다.",
       "load": "평균 부하 · 1 / 5 / 15분",
+      "storage": "메모리와 저장 공간",
       "memory": "메모리",
       "available": "{total} 중 {available} 사용 가능",
       "used": "{total} 중 {used} 사용 중",
@@ -1284,6 +1285,9 @@
       "rss": "프로세스 상주 메모리",
       "heap": "JavaScript 힙",
       "network": "네트워크 인터페이스",
+      "interface": "인터페이스",
+      "family": "유형",
+      "address": "주소",
       "noNetwork": "보고된 인터페이스 주소가 없습니다.",
       "hold": {
         "waiting": "내 처리 대기",

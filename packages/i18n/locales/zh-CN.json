@@ -340,8 +340,6 @@
       "changeAddress": "更改总部地址"
     },
     "sound": {
-      "enable": "开启提示音",
-      "disable": "关闭提示音",
       "resume": "恢复提示音",
       "unavailable": "提示音不可用"
     },
@@ -394,8 +392,6 @@
       "noCost": "暂无价格"
     },
     "topbar": {
-      "connecting": "连接中……",
-      "live": "已连接",
       "signOut": "退出登录",
       "lost": "正在重新连接… 内容停在 {time}"
     },
@@ -544,12 +540,13 @@
       "empty": "暂无实习生。",
       "noMatch": "没有符合筛选条件的任务。",
       "node": "Leader",
+      "place": "项目、Leader",
       "session": "实习生",
       "state": "状态",
+      "stateActive": "状态、最近活动",
       "origin": "来源",
       "agent": "智能体",
       "directory": "目录",
-      "active": "最近活动",
       "lastActivity": "最近活动",
       "workingDirectory": "工作目录",
       "stop": "叫停",
@@ -791,6 +788,11 @@
       "stepRestartRotated": "然后在那台机器上重启 Boss Agent。Leader 重新接入后会在这里变绿。",
       "host": "主机",
       "room": "负载、内存、磁盘",
+      "load": "负载",
+      "cores": "{load}（{cpus} 核）",
+      "memory": "内存",
+      "disk": "磁盘",
+      "free": "可用 {free} / {total}",
       "agents": "智能体",
       "noReport": "尚未上报",
       "reported": "{ago}上报"
@@ -924,7 +926,6 @@
       "collecting": "正在等待首次资源报告。",
       "reachable": "可以连接",
       "unreachable": "连接未确认",
-      "version": "版本 {version}",
       "lastUpdated": "上次连接成功：{time}",
       "accounts": "账户数",
       "nodeCount": "已登记 Leader",
@@ -962,7 +963,6 @@
       "attention": "需要关注",
       "noIssues": "当前没有需要关注的异常。",
       "ofTotal": "{count} / {total}",
-      "runningBound": "已运行并绑定 / 已启用",
       "hostSummary": "{hostname} · {os}",
       "diagnostics": "诊断详情",
       "noActiveChannels": "尚未启用消息渠道。",
@@ -1268,6 +1268,7 @@
       "usage": "CPU 使用率",
       "cpuWait": "尚未测得 CPU 使用率。",
       "load": "平均负载 · 1 / 5 / 15 分钟",
+      "storage": "内存和磁盘",
       "memory": "内存",
       "available": "{total} 中可用 {available}",
       "used": "{total} 中已用 {used}",
@@ -1284,6 +1285,9 @@
       "rss": "进程常驻内存",
       "heap": "JavaScript 堆内存",
       "network": "网络接口",
+      "interface": "接口",
+      "family": "类型",
+      "address": "地址",
       "noNetwork": "尚无网络地址报告。",
       "hold": {
         "waiting": "等你处理",

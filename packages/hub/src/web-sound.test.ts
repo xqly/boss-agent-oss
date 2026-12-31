@@ -300,24 +300,26 @@ describe('web sound: page integration', () => {
       hubUpdates: { close() {}, open() {} }, renderHubUpdate() {}, refreshHubPermission() {},
       pageFreshness: { check: async () => {} }, LOSS_SEEN: 2_000,
     });
+    const box = $('sound-toggle');
+    const press = () => { box.checked = !box.checked; box.dispatchEvent(new window.Event('change')); };
     page.startSound();
+    assert.equal(box.checked, false);
     page.onFrame(hello());
-    $('sound-toggle').click();
-    assert.equal($('sound-label').textContent, english.t('web.sound.disable'));
-    assert.equal($('sound-toggle').getAttribute('aria-pressed'), 'true');
+    press();
+    assert.equal(box.checked, true);
     const context = audio.contexts[0]!;
     page.onFrame(frame(11, request, 'alpha'));
     assert.equal(context.notes.length, 3, 'preview plus request from a filtered-out Node');
-    $('sound-toggle').click();
-    assert.equal($('sound-label').textContent, english.t('web.sound.enable'));
-    $('sound-toggle').click();
+    press();
+    assert.equal(box.checked, false);
+    press();
     const next = audio.contexts[1]!;
     next.change('interrupted');
     next.holdResume = true;
     assert.equal($('sound-resume').hidden, false);
-    assert.equal($('sound-toggle').getAttribute('aria-pressed'), 'true');
+    assert.equal(box.checked, true);
     const restores = next.resumes;
-    page.restoreSound({ isTrusted: true, target: $('sound-toggle') });
+    page.restoreSound({ isTrusted: true, target: box });
     page.restoreSound({ isTrusted: true, target: $('sound-resume') });
     assert.equal(next.resumes, restores, 'the toggle never restores before handling its own click');
     page.restoreSound({ isTrusted: false, target: $('task-text') });
@@ -326,10 +328,10 @@ describe('web sound: page integration', () => {
     assert.equal(next.resumes, restores + 1);
     $('sound-resume').click();
     assert.equal(next.resumes, restores + 2, 'the recovery control resumes inside its own gesture');
-    $('sound-toggle').click();
+    press();
     assert.equal($('sound-resume').hidden, true, 'even blocked sound can be muted in one click');
-    assert.equal($('sound-toggle').getAttribute('aria-pressed'), 'false');
-    $('sound-toggle').click();
+    assert.equal(box.checked, false);
+    press();
     window.dispatchEvent(new window.Event('pagehide'));
     assert.equal(next.closed, true);
     const show = new window.Event('pageshow');

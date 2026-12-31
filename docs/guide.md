@@ -348,7 +348,7 @@ The secret goes in a mode-`0600` file (or `BOSS_FEISHU_APP_SECRET` / `BOSS_DINGT
 Boss Agent speaks English, Simplified and Traditional Chinese, Japanese and Korean, on the bots, HQ's page and push notifications.
 
 - **The bot** speaks its host's `language`: the Leader's when standalone, HQ's when bound.
-- **HQ's page** follows your browser, and has a picker in the top bar that it remembers.
+- **HQ's page** follows your browser, and has a picker in **Settings** that it remembers.
 - **Push notifications** use `"language"` in `hub.json`, which is also the page's default when the browser asks for nothing HQ has.
 
 A tag with no catalog of its own finds the closest one: `zh-HK` gets Traditional Chinese and `ja` gets `ja-JP`. Anything else gets English.

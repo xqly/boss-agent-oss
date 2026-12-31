@@ -79,10 +79,10 @@
           </div>
           <div class="bar-actions" data-view="manage">
             <button id="agents-update-all" type="button" class="ghost" hidden></button>
-            <button id="add-node-open" type="button" aria-controls="add-node" aria-expanded="false" data-i18n="web.manage.add">Add Leader</button>
+            <button id="add-node-open" type="button" class="ghost" aria-controls="add-node" aria-expanded="false" data-i18n="web.manage.add">Add Leader</button>
           </div>
           <div class="bar-actions" data-view="projects">
-            <button id="projects-add" type="button" data-i18n="web.projects.add">Add project</button>
+            <button id="projects-add" type="button" class="ghost" data-i18n="web.projects.add">Add project</button>
             <button id="projects-refresh" type="button" class="ghost" data-i18n="web.history.refresh">Refresh</button>
           </div>
           <div class="bar-actions" data-view="channels">
@@ -102,7 +102,8 @@
         <div class="toolbar">
           <!-- On a phone the list's filter stands here (phone.js). -->
           <div id="phone-filter" class="phone-filter"></div>
-          <span id="link-status" class="pill" role="status" data-i18n="web.topbar.connecting">connecting…</span>
+          <!-- Says that the link is lost, and only that. -->
+          <span id="link-status" role="status"></span>
           <button id="waiting-open" type="button" class="ghost waiting-open"><span class="icon" data-icon="inbox"></span><span class="waiting-open-label" data-i18n="web.waiting.title">Awaiting your call</span><span id="waiting-global-count" class="count" aria-hidden="true"></span><span id="waiting-global-label" class="visually-hidden"></span></button>
           <button id="sound-resume" type="button" class="ghost sound-resume" hidden><span class="icon" data-icon="volume-2"></span><span class="toolbar-action-label" data-i18n="web.sound.resume">Restore sound</span></button>
           <button id="hub-reload" type="button" class="ghost hub-reload" hidden><span class="icon" data-icon="refresh-cw"></span><span class="toolbar-action-label" data-i18n="web.hubUpdate.reload">Reload for the new version</span></button>
@@ -201,7 +202,7 @@
                   <div class="session-actions">
                     <!-- A phone's bar has no room for Side chats; they open from here. -->
                     <button id="task-side-sheet" type="button" class="rail-side-open" aria-controls="task-side" hidden><span class="icon" data-icon="message-square"></span><span data-i18n="web.side.open">Side chats</span><span id="task-side-sheet-count" class="side-count"></span></button>
-                    <button id="task-files" type="button"><span class="icon" data-icon="folder-open"></span><span data-i18n="files.browse">Browse files</span></button>
+                    <button id="task-files" type="button"><span class="icon phone-icon" data-icon="folder-open"></span><span data-i18n="files.browse">Browse files</span></button>
                     <button id="task-stop" type="button" hidden><span class="icon phone-icon" data-icon="square"></span><span data-i18n="web.sessions.stop">Halt</span></button>
                     <button id="task-archive" type="button" hidden><span class="icon phone-icon" data-icon="archive"></span><span id="task-archive-label" data-i18n="web.archive.action">Archive</span></button>
                   </div>
@@ -348,7 +349,7 @@
                   <th class="node" data-i18n="web.sessions.node">Leader</th>
                   <th data-i18n="web.sessions.title">Interns</th>
                   <th data-i18n="web.sessions.lastActivity">Last activity</th>
-                  <th data-i18n="web.projects.knowledge">Profile</th>
+                  <th class="knowledge" data-i18n="web.projects.knowledge">Profile</th>
                   <th data-i18n="web.sessions.repository">Repository</th>
                   <th data-i18n="web.projects.branch">Branch</th>
                   <th data-i18n="web.sessions.directory">Directory</th>
@@ -437,13 +438,11 @@
           <p id="settings-result" class="result" role="status" data-in-sight></p>
           <div class="settings">
             <label class="setting"><span data-i18n="web.language">Language</span> <select id="language"></select></label>
-            <div class="setting"><span data-i18n="web.settings.sound">Sound</span>
-              <button id="sound-toggle" type="button" class="ghost sound-toggle" aria-pressed="false" data-i18n-aria-label="web.sound.enable" aria-label="Enable sound"><span class="icon when-off" data-icon="volume-x"></span><span class="icon when-on" data-icon="volume-2"></span><span id="sound-label" data-i18n="web.sound.enable">Enable sound</span></button>
-            </div>
+            <label id="sound-setting" class="setting"><span data-i18n="web.settings.sound">Sound</span> <input id="sound-toggle" type="checkbox"></label>
             <label class="setting send-key-setting"><span data-i18n="web.settings.sendKey">Send key</span> <select id="send-key"></select></label>
             <label class="setting"><span data-i18n="web.settings.autoUpdate">Update Leaders after HQ updates</span> <input id="auto-update" type="checkbox" disabled></label>
             <label class="setting"><span data-i18n="web.settings.agentUpdates">Agent updates</span> <select id="agent-updates" disabled><option value="off" data-i18n="web.settings.agentUpdatesOff">Off</option><option value="remind" data-i18n="web.settings.agentUpdatesRemind">Reminder</option><option value="auto" data-i18n="web.settings.agentUpdatesAuto">Automatic</option></select></label>
-            <div class="setting app-setting" hidden><span class="app-setting-name" data-i18n="web.settings.app">App</span> <span class="app-setting-value"><span class="app-setting-version version"></span> <button type="button" class="ghost app-setting-update" hidden data-i18n="web.appUpdate.update">Update app</button> <a class="app-setting-download" href="/api/v1/android/app.apk" download hidden data-i18n="web.settings.download">Download</a></span></div>
+            <div class="setting app-setting" hidden><span class="app-setting-name" data-i18n="web.settings.app">App</span> <span class="app-setting-value"><span class="app-setting-version version"></span> <button type="button" class="app-setting-update" hidden data-i18n="web.appUpdate.update">Update app</button> <a class="button app-setting-download" href="/api/v1/android/app.apk" download hidden data-i18n="web.settings.download">Download</a></span></div>
           </div>
           <p class="result app-setting-result" role="status"></p>
           <!-- The account's own Secretary (ADR-0049): its model, key, balance and usage, drawn by secretary-settings.js. -->
@@ -564,10 +563,9 @@
               <thead>
                 <tr>
                   <th data-i18n="web.sessions.session">Intern</th>
-                  <th data-i18n="web.sessions.state">State</th>
-                  <th data-i18n="web.sessions.active">Active</th>
-                  <th class="project" data-i18n="web.newTask.project">Project</th>
-                  <th class="node" data-i18n="web.sessions.node">Leader</th>
+                  <!-- Two lines a cell: the state and when it last moved, the Project and its Leader, where it started and what runs it. -->
+                  <th data-i18n="web.sessions.stateActive">State, last activity</th>
+                  <th class="project"><span class="node" data-i18n="web.sessions.place">Project, Leader</span><span class="lone" data-i18n="web.newTask.project">Project</span></th>
                   <th data-i18n="web.sessions.origin">Origin</th>
                   <th class="row-actions"><span class="visually-hidden" data-i18n="web.sessions.actions">Actions</span></th>
                 </tr>
@@ -609,20 +607,23 @@
         <div class="view-head">
           <button id="files-back" type="button" class="ghost icon-button view-back"><span class="icon" data-icon="chevron-left"></span><span class="visually-hidden" data-i18n="files.back">Back</span></button>
           <h2 id="files-title" data-i18n="files.title">Files</h2>
+          <div class="view-actions">
+            <button data-file="home" type="button" data-i18n="files.home">Home</button>
+            <button data-file="up" type="button" data-i18n="files.up">Up</button>
+            <button data-file="refresh" type="button" data-i18n="files.refresh">Refresh</button>
+          </div>
         </div>
         <form data-file="form" class="file-controls">
           <select data-file="node" data-i18n-aria-label="files.chooseNode" aria-label="Choose a Leader"></select>
           <input data-file="path" type="text" spellcheck="false" autocomplete="off" data-i18n-aria-label="files.open" aria-label="Open" />
           <button type="submit" data-i18n="files.open">Open</button>
-          <button data-file="home" type="button" data-i18n="files.home">Home</button>
-          <button data-file="up" type="button" data-i18n="files.up">Up</button>
-          <button data-file="refresh" type="button" data-i18n="files.refresh">Refresh</button>
         </form>
-        <p data-file="info" class="aside"></p>
         <p data-file="result" class="result" role="status"></p>
         <p data-file="warning" class="note" role="status"></p>
         <ul data-file="entries" class="file-entries"></ul>
-        <div class="file-actions">
+        <!-- An open file's own: a folder has none. -->
+        <div data-file="actions" class="file-actions" hidden>
+          <p data-file="info" class="aside"></p>
           <div data-file="views" class="file-views" role="group" data-i18n-aria-label="files.display" aria-label="Display" hidden>
             <button data-file="reading" type="button" aria-pressed="true" data-i18n="files.reading">Reading</button>
             <button data-file="source" type="button" aria-pressed="false" data-i18n="files.source">Source</button>
@@ -689,7 +690,7 @@
           <div class="settings">
             <label class="setting"><span data-i18n="web.language">Language</span> <select id="admin-language"></select></label>
             <label class="setting send-key-setting"><span data-i18n="web.settings.sendKey">Send key</span> <select id="admin-send-key"></select></label>
-            <div class="setting app-setting" hidden><span class="app-setting-name" data-i18n="web.settings.app">App</span> <span class="app-setting-value"><span class="app-setting-version version"></span> <button type="button" class="ghost app-setting-update" hidden data-i18n="web.appUpdate.update">Update app</button> <a class="app-setting-download" href="/api/v1/android/app.apk" download hidden data-i18n="web.settings.download">Download</a></span></div>
+            <div class="setting app-setting" hidden><span class="app-setting-name" data-i18n="web.settings.app">App</span> <span class="app-setting-value"><span class="app-setting-version version"></span> <button type="button" class="app-setting-update" hidden data-i18n="web.appUpdate.update">Update app</button> <a class="button app-setting-download" href="/api/v1/android/app.apk" download hidden data-i18n="web.settings.download">Download</a></span></div>
           </div>
           <p class="result app-setting-result" role="status"></p>
           <section id="admin-secretary-settings" class="secretary-settings" aria-labelledby="admin-secretary-settings-title" hidden>
@@ -749,6 +750,7 @@
                 <th data-i18n="web.admin.user">User</th>
                 <th data-i18n="web.nodes.title">Leaders</th>
                 <th data-i18n="web.admin.lastSignIn">Last sign-in</th>
+                <th data-i18n="web.admin.updatePermission">Allow HQ updates</th>
                 <th class="row-actions"><span class="visually-hidden" data-i18n="web.sessions.actions">Actions</span></th>
               </tr>
             </thead>

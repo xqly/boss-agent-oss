@@ -49,16 +49,17 @@ colors:
 typography:
   display:
     fontFamily: "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif"
-    fontSize: "22px"
+    fontSize: "20px"
     fontWeight: 700
   page-title:
     fontFamily: "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif"
     fontSize: "20px"
     fontWeight: 600
-  headline:
+  figure:
     fontFamily: "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif"
-    fontSize: "17px"
+    fontSize: "20px"
     fontWeight: 600
+    fontFeature: "'tnum'"
   title:
     fontFamily: "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif"
     fontSize: "15px"
@@ -77,20 +78,19 @@ typography:
     fontSize: "12px"
     fontWeight: 500
   nav-label:
-    fontFamily: "ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Monaco, Consolas, monospace"
-    fontSize: "10px"
+    fontFamily: "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif"
+    fontSize: "12px"
     fontWeight: 500
-    letterSpacing: "0.1em"
+    letterSpacing: "0.05em"
     textTransform: "uppercase"
   mono:
     fontFamily: "ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Monaco, Consolas, monospace"
-    fontSize: "12.5px"
+    fontSize: "13px"
     lineHeight: 1.5
-    fontFeature: "'tnum'"
   mono-small:
     fontFamily: "ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Monaco, Consolas, monospace"
-    fontSize: "11px"
-    fontFeature: "'tnum'"
+    fontSize: "12px"
+    lineHeight: 1.5
 rounded:
   sm: "4.8px"
   md: "6.4px"
@@ -107,7 +107,7 @@ spacing:
   section: "32px"
 layout:
   sidebar: "240px"
-  bar: "60px"
+  bar: "48px"
   rail: "320px"
 components:
   button:
@@ -148,20 +148,31 @@ components:
     backgroundColor: "{colors.panel}"
     borderColor: "{colors.border}"
     rounded: "{rounded.lg}"
-    padding: "20px"
+    padding: "16px"
   card-waiting:
     backgroundColor: "{colors.panel}"
     edgeColor: "{colors.waiting-violet}"
     rounded: "{rounded.lg}"
     padding: "16px"
+  table-head:
+    textColor: "{colors.muted}"
+    typography: "{typography.label}"
+    height: "36px"
+  row:
+    height: "48px"
+  row-two-lines:
+    height: "60px"
+  row-three-lines:
+    height: "72px"
   status-chip:
     rounded: "{rounded.full}"
     typography: "{typography.label}"
-    padding: "3px 10px"
+    padding: "1px 10px"
+    height: "22px"
   count-badge:
     backgroundColor: "{colors.waiting-violet}"
     textColor: "{colors.waiting-violet-ink}"
-    typography: "{typography.mono-small}"
+    typography: "{typography.label}"
     rounded: "{rounded.full}"
     height: "20px"
   count-badge-quiet:
@@ -178,7 +189,7 @@ components:
   nav-item-current:
     backgroundColor: "{colors.sidebar-accent}"
   breadcrumb-bar:
-    height: "60px"
+    height: "48px"
     padding: "0 24px"
     borderColor: "{colors.border}"
   rail:
@@ -229,8 +240,9 @@ Everything is served under a strict CSP. The page uses system fonts, same-origin
 - A white or near-black ground, a grey sidebar, and black or light-grey primary buttons. No brand hue outside the mark.
 - Hue means a state. Individual intern badges distinguish work in progress, work waiting for a reply and results ready to read.
 - Flat by default. A shadow is earned by waiting on the Boss, by a popover, or by the box being written in.
-- Monospace for every machine fact: ids, times, paths, versions, rules. Sentences stay in the sans.
-- One shell: a full-height sidebar, a 60px bar of breadcrumbs over the work, the work scrolling under it, and a 320px panel beside it on a wide screen.
+- One set of sizes on every page: things of one kind are one size, and what stands side by side lines up.
+- Monospace only for what is copied or typed as it stands: a path, an id, a branch, a command. All else is in the sans.
+- One shell: a full-height sidebar, a 48px bar of breadcrumbs over the work, the work scrolling under it, and a 320px panel beside it on a wide screen.
 - Motion only for things that just changed; none under reduced motion.
 
 ## Colors
@@ -274,22 +286,26 @@ Each hue has a text-safe colour and a full-strength token (`hue-*`, the same in 
 **Mono Font:** the system monospace stack (`ui-monospace, SFMono-Regular, …`).
 
 ### Hierarchy
-- **Display** (700, 22px): the wordmark on sign-in only.
-- **Page title** (600, 20px): the overview's scope, a management view's title, a task's title.
-- **Headline** (600, 17px): Awaiting your call, the one section title that outranks the rest.
-- **Title** (600, 15px): section headings and card headlines (14px on a waiting card).
-- **Body** (400, 14px, 1.5): everything read as prose, including agent text.
-- **Nav** (500, 13px): sidebar items and labels on forms.
-- **Label** (500, 12px): table headers, chips, field captions.
-- **Nav label** (500, 10px mono, uppercase, 0.1em): the sidebar's section labels. In the bar, the page's title (its last crumb) is 600, 14px, in full ink, and the steps before it 400, muted.
-- **Mono** (12.5px) and **Mono Small** (11px): intern ids, directories, times, versions, tokens, meta lines, permission rules. Tabular figures where digits change in place. A countdown is a sentence ("about 4 min left"), so it is sans.
+Text is 12, 13, 14, 15, 17 or 20px, on every page ([ADR-0056](./docs/adr/0056-a-page-uses-one-set-of-sizes.md)). A phone has three sizes more: 10 and 11px at its foot and on its badges, 16px for a page's title.
+- **Display** (700, 20px): the wordmark on sign-in only.
+- **Page title** (600, 20px): the title of a page with a row of its own for it, as a file's and the Admin's views have. In the bar, the page's title (its last crumb) is 600, 14px, in full ink, and the steps before it 400, muted.
+- **Figure** (600, 20px): a reading that stands alone, as System status's do.
+- **Title** (600, 15px): the heading of a section, a card or a chart.
+- **Body** (400, 14px, 1.5): everything read as prose, including agent text; at 500 a row's name and a button, at 600 the headline of a waiting card.
+- **Nav** (500, 13px): sidebar items and labels on forms. At 400 and muted, what goes with the body's text: the second line of a cell, a time, a fact's name.
+- **Label** (500, 12px): table headers, chips, counts, field captions.
+- **Nav label** (500, 12px, uppercase, 0.05em): the sidebar's section labels.
+- **A reply's headings** (600): 20, 17 and 15px, then the size of its text. In Activity all are 15.
+- **Mono** (13px; 12px in Properties and beside 12px text): what The Readout Rule gives it.
 
 ### Named Rules
-**The Readout Rule.** If the machine wrote it (an id, a path, a time, a count, a version) set it in mono. If a person reads it as language, set it in the sans. Never the reverse.
+**The Readout Rule.** Mono is for what a person copies, types or compares letter by letter: a path, an address, an id, a branch, a version, a permission rule, a command. It has a column or a box of its own there; within a line of words it takes the line's face. A name, a time, a count or a host is read, so it is in the sans, with tabular figures where its digits change in place or stand under one another.
+
+**The One-Size Rule.** On a page, things of one kind are one size, and what stands side by side starts, and ends, on one line. New text takes the size of what it stands beside. No text is sized in `em`: inside another size it makes one more. `pnpm lint` (`boss/text-sizes`) fails any size that is not in the set.
 
 **The No Web Fonts Rule.** The CSP names no `font-src`, so a web font will not load. Hierarchy comes from weight, size and colour within the system stack.
 
-**The Any-Script Rule.** Every string can be Chinese, Japanese or Korean. Capitals and letter-spacing appear only on the sidebar's section labels, and under `:lang(zh)`, `:lang(ja)` and `:lang(ko)` the spacing goes (and the section labels turn to an 11px sans). No fixed-width label may depend on Latin script.
+**The Any-Script Rule.** Every string can be Chinese, Japanese or Korean. Capitals and letter-spacing appear only on the sidebar's section labels, and under `:lang(zh)`, `:lang(ja)` and `:lang(ko)` the spacing goes. No fixed-width label may depend on Latin script.
 
 ## Layout
 
@@ -298,11 +314,11 @@ One shell on CSS grid, the height of the screen. Only the work scrolls.
 - **The sidebar** runs the full height on the left, 240px at first, on the sidebar fill: the mark and "Boss Agent" in a head as tall as the bar, then **Workspace** (Secretary, Todos, All Leaders, each Leader with its presence dot, its Projects and the interns at work or waiting under them) and **Management** (Projects, Leaders, Message channels, System status, Help).
   - **Desktop:** drag its right edge between 240px and 400px; on smaller desktops its maximum narrows to leave room for the work and side chats. Drag below 166px or use the workspace button to fold it to a 6px edge. Click or drag the folded edge to bring it back at its last width. The focused edge moves 16px with the arrow keys; Enter toggles it. Its width and fold are kept in this browser, independently of Activity and the phone drawer.
   - **The workspace button never moves.** It is pinned at the window's top left, its icon over the column of the sidebar's icons: at the head's start, before the mark, while Workspace is open, and at the bar's start once it is folded. The head stays while the navigation under it scrolls. Folding moves the sidebar's edge over its contents, which stay where they are, while the breadcrumbs slide to the button.
-- **The bar**, 48px (56px on a touch screen wider than a phone) with a bottom border, sits over the work only. On the left, the breadcrumbs, after the workspace button while Workspace is folded, and after them the open view's own buttons; on the right, the link pill, Awaiting your call with its count, Restore sound when it is needed, Reload for the new version once HQ serves other page files than the page came from ([ADR-0047](./docs/adr/0047-an-open-page-follows-the-files-hq-serves.md)), the account button, and, on the overview and a task, the panel button ([ADR-0045](./docs/adr/0045-the-work-takes-the-room.md)).
+- **The bar**, 48px (56px on a touch screen wider than a phone) with a bottom border, sits over the work only. On the left, the breadcrumbs, after the workspace button while Workspace is folded, and after them the open view's own buttons; on the right, the link pill while the link is lost, Awaiting your call with its count, Restore sound when it is needed, Reload for the new version once HQ serves other page files than the page came from ([ADR-0047](./docs/adr/0047-an-open-page-follows-the-files-hq-serves.md)), the account button, and, on the overview and a task, the panel button ([ADR-0045](./docs/adr/0045-the-work-takes-the-room.md)).
 - **Before HQ has answered** the page is one screen on the ground ([ADR-0054](./docs/adr/0054-the-boss-sees-what-the-connection-is-doing.md)): the mark at 56px, the state 20px under it at 16px, HQ's address 4px under that, muted at 13px. The three are in the middle of the window. Retry now, primary, and in the app Change HQ address, ghost, hang 24px below and move nothing as they come. In a window 500px tall or less it all stands 60px higher. The Android app shows the same screen, at the same sizes and places, until the page can. Nothing turns or pulses on it.
 - **One heading:** a view's title is the bar's last crumb and is not repeated in the work; its buttons are the bar's. The work starts with the view's content.
 - **Tabs**, a row under the bar while any is open: one for each intern opened, each with the bot icon, its Title cut with an ellipsis, then its state's dot while it is at work or waiting (none while it stands by), then a close button. A tab never moves or opens by itself; the current one takes the ground's fill and a 2px underline in the primary colour. When the last tab closes with its page still open, the row keeps its height until another page opens.
-- **The work** scrolls in its own column with 24px gutters and fills it. Only forms and prose keep a measure of their own.
+- **The work** scrolls in its own column with 24px gutters and fills it: every section of a page reaches from one gutter to the other. 16px stand above the first, 32 between two, 12 between a section's title and what it heads. Only forms and prose keep a measure of their own.
 - **Wide (≥1280px): a panel beside the work.** On the overview, Activity; on a task, its Properties. 320px on the panel fill with a left border and its own scroll, under a 48px sticky heading. Management views have no panel. The account, the version and Sign out are a menu from the account button at every width.
   - **Width:** its left edge drags it from 260px to as wide as the work, never wider, and the arrow keys move a focused edge 16px. The panel narrows with the window and widens back to the width it was given.
   - **Folding away:** the square panel-right button at the bar's right end folds the panel away and brings it back, as do Enter on the edge and a drag under 180px; one fold and one width serve both views. Folded, the work takes the width and the panel leaves a 6px edge behind a hairline, beside the work's scroll bar; a click or a drag on the edge brings the panel back at its last width, as does tapping a task's background count. It slides for 0.2s unless motion is reduced; a drag only follows the pointer. While the panel is folded on the overview, new Activity puts a blue dot on the button, read out as New activity, until the panel is back.
@@ -316,7 +332,7 @@ One shell on CSS grid, the height of the screen. Only the work scrolls.
   - **Back** closes what lies over the page, then goes to the page before, and leaves the app only from the whole list.
 - **A phone folds its bars while the Boss reads**, in portrait or landscape (≤760px wide, or ≤500px tall on a touch screen). The work runs under the bar and the tabs and starts below them. Scrolled by the Boss more than 40px either way, the bar folds into a 32px strip that names the page, and on a phone on its side the tabs slide away and the box to write in keeps its words and Send; upright, it is one line already. The page's own scrolling (following a reply, opening at the newest, Jump to latest) never folds them. They come back at the page's home end (a conversation's newest message, a list's top), on a tap on the strip or the box, and on another page or tab. A Terminal never folds; nothing folds under a sheet, the drawer, side chats or a file. The fold slides for 0.2s unless motion is reduced.
 - **Narrow or touch (`any-pointer: coarse`), any width:** standalone controls use the shared `--control-size` of 44px, and fields use `--field-font-size` of 16px. Desktop controls use 36px and 14px respectively. Component selectors retain these variables so they cannot undo touch sizing. Inline file references keep the surrounding sentence's metrics and wrap with it.
-- **Lists:** every list is a table with its header row, at every width; only the Interns are [rows of their own on a phone](#interns-on-a-phone-signature-component). When its columns do not fit its own container it scrolls sideways inside its panel: the name column stays pinned at the left edge and the actions at the right, each behind a hairline. Columns are never dropped and rows never stack into blocks. While the whole table fits, a row's actions are its buttons; once it would scroll, a row with more than one folds them into a ⋯. The table is measured with its buttons showing, and the viewport width alone never decides.
+- **Lists:** every list is a table with its header row, at every width; only the Interns are [rows of their own on a phone](#interns-on-a-phone-signature-component). The rows of a table are one height: 48px where a cell has one line, 60 where it has two, 72 where it has three, and 36 for the header. The second line of a cell is 13px and muted. What does not fit its line is cut with an ellipsis, and the whole of it shows on hover; on a phone the names wrap instead. When the columns do not fit the table's own container it scrolls sideways inside its panel: the name column stays pinned at the left edge and the actions at the right, each behind a hairline. A column is left out only where it says the same on every row or nothing on any, and rows never stack into blocks. While the whole table fits, a row's actions are its buttons; once it would scroll, a row with more than one folds them into a ⋯. The table is measured with its buttons showing, and the viewport width alone never decides.
 
 The overview's work runs in priority order: **Awaiting your call**, while it holds a card, then **New conversation**, then **Interns**. On a phone it is the Interns alone, those that await the Boss's call first; New conversation is ＋'s page.
 
@@ -368,35 +384,35 @@ In the markup an icon is a `<span class="icon" data-icon="name">` placeholder th
 
 ### Buttons
 Paperclip's: compact, uniform, and labelled plainly, each doing exactly one thing.
-- **Shape:** 6.4px radius, at least the shared control size, 14px at 500, 8px between an icon and its word. Text may wrap and grow the button; its maximum width stays within its container. A form's submit button aligns with the fields without stretching to include their labels.
+- **Shape:** 6.4px radius, at least the shared control size, 14px at 500, 8px between an icon and its word. In a table's row it is 13px, with 10px at its sides. Text may wrap and grow the button; its maximum width stays within its container. A form's submit button aligns with the fields without stretching to include their labels.
 - **Default (outline):** the ground with an input border and the xs shadow; night fills it with white at 4.5%. Hover fills the recess.
 - **Primary:** the primary fill with primary ink; hover lowers it to 90%. At most one per card or form, and it is the safe or expected action (Approve once, Create conversation, Sign in).
 - **Danger:** outline with stopped-red words; hover turns the border red over a red tint. Used for Reject, Decline, Skip and Let go. Never filled: a solid red Reject would outrank Approve once.
-- **Ghost:** no border or shadow; hover fills the recess. Used for chrome: back buttons, Refresh, the bar's controls.
+- **Ghost:** no border or shadow; hover fills the recess. Used for chrome: back buttons, Refresh, the bar's controls. Its words, or its icon, start and end where the rest of the page does, and its padding goes past that edge.
 - **Icon button:** a square ghost holding one icon and a hidden word, using the shared control size for both dimensions. Send, Copy and Jump to latest use the same target size.
 - **Disabled:** 50% opacity and a not-allowed cursor, still hoverable so a title can say why.
 
 ### Inputs / Fields
 - **Style:** transparent (white at 4.5% on night), input border, 6.4px radius, at least the shared control size, the xs shadow, the label above at 13px 500. Fields use the shared field font size and may shrink within their grid column; hidden model fields leave no empty label cell.
 - **Focus:** the border turns the ring with a 3px halo of the ring at 50%; no outline.
-- **Selects** keep their native arrow: a drawn one would need a `data:` image, which the CSP forbids.
-- **Checkboxes and radios:** native, tinted the primary.
+- **Selects** keep their native arrow: a drawn one would need a `data:` image, which the CSP forbids. Those of a settings page are 240px wide, each as wide as the next.
+- **Checkboxes and radios:** native, 16px, tinted the primary.
 
 ### Cards / Containers
 - **Corner style:** 8px. **Background:** the panel. **Border:** 1px border. **Shadow:** none, except a waiting card.
-- **Internal padding:** 16–20px, 14px on phones.
+- **Internal padding:** 16px, and 14px in a request's card on a phone. 16px stand between cards, and those side by side are equally tall.
 
 ### Navigation
-- **Sidebar items:** Paperclip's nav item: at least the shared control size, 6×8px padding, 8px radius, 13px at 500, an icon or presence dot in a 16px slot, ink at 80%. Hover and the current item fill with the sidebar accent in full ink. A count badge sits at the end. A Leader's Projects are listed under it behind a chevron with the same target size, indented against a thin rule, and then its Terminals, each with the terminal icon and its folder · command in mono, until it is closed.
+- **Sidebar items:** Paperclip's nav item: at least the shared control size, 6×8px padding, 8px radius, 13px at 500, an icon in a 16px slot, ink at 80%. Hover and the current item fill with the sidebar accent in full ink. A count badge sits at the end. A Leader's presence dot follows its name, so that the names of Leaders, Projects and interns start on one line. A Leader's Projects are listed under it behind a chevron, indented against a thin rule, each name 12px and muted, since it heads the interns under it. Then come its Terminals, each its folder · command with the terminal icon after it, until it is closed.
 - **Interns in Workspace:** under each Project are its interns at work or waiting, one row each; interns in no Project sit under a muted heading named for their folder, which follows the Projects and opens nothing. A row is the Title, cut first, then a 6px dot and the state's word in its hue at the row's end: what waits on the Boss (the request's kind, or a plan to review), a report not yet read (red when the Turn failed), working, then background work still running after the Turn. A Project lists them in that order, the longest wait first, and work in the order it was created, so a busy row never moves. Folded, a Leader still shows those Projects and their interns; the rest of its Projects and its Terminals wait for the chevron, and opening an intern leaves the fold as it was. The open intern's row stays in place, by its current state, until another page opens. An offline Leader's rows turn neutral and say they show the last known state. A phone's menu leaves the interns to its list.
 - **Section labels:** the nav label style, 16px apart.
 - **Breadcrumbs:** in the bar, the page's one heading. The overview reads **Workspace › its scope** (**Workspace › Leader › Project** for a Project); a task reads **Workspace › Leader › Project › Title**; a Terminal reads **Workspace › Leader › its folder · command**; a Leader's details read **Your Leaders › its details**. Every step before the last is a button to its own list: Workspace to every Leader, a Leader to its overview, a Project to its own. A task's Title opens its Properties. A management view is its one title. Crumbs are separated by a 14px chevron and cut with an ellipsis, the title last and keeping at least 10em; the current one is in full ink, 600, with `aria-current="page"`. The view's heading stays in the work for screen readers only, and takes focus when the view opens.
-- **The view's own buttons** stand in the bar after the trail, ghost at 13px (Add project and Add Leader keep their outline): Browse files and New terminal on the overview, Side chats on a task, a Terminal's state, Copy, Paste, Retry and Close terminal, Refresh and Help where a view has them. On a phone they are the ⋯ menu.
+- **The view's own buttons** stand in the bar after the trail, all ghost at 13px: Browse files and New terminal on the overview, Side chats on a task, a Terminal's state, Copy, Paste, Retry and Close terminal, Add project, Add Leader, Refresh and Help where a view has them. On a phone they are the ⋯ menu.
 - **Account controls:** the account name, the version and Sign out, in a native popover from the account button (6.4px radius, the md shadow) at every width, which Escape or a click outside closes. Without popover support they stay inline. On a phone they end the menu, under Your account.
 
 ### Waiting Card (signature component)
 The request for the Boss, and the reason the page exists.
-- A 3px violet left edge, a 14px 600 headline, a mono meta line (`laptop · app/7f3a91`, plus "in a terminal" for a Terminal-origin intern) and a countdown right-aligned in the head row. The countdown counts whole minutes, then "under a minute left"; it turns stopped red at 600 in the last two minutes.
+- A 3px violet left edge, a 14px 600 headline, a muted 12px line (`laptop · app/7f3a91`, plus "in a terminal" for a Terminal-origin intern) and a countdown right-aligned in the head row. The countdown counts whole minutes, then "under a minute left"; it turns stopped red at 600 in the last two minutes.
 - Agent text sits in recess `pre` blocks; the full tool input folds behind a `details` summary.
 - The answer row sits below a border and holds three buttons: Approve once (primary), Approve for this intern, and Reject (danger, sends no reason). The two Approve buttons stand 16px apart, so one slip cannot turn one into the other. When the agent said what approving for the whole internship would grant, a muted line names it, with the rule in mono.
 - The rarer answers fold behind "Reject with a reason, or cancel".
@@ -408,20 +424,20 @@ The request for the Boss, and the reason the page exists.
 - **Arrival:** it slides up 8px and fades in over 0.45s.
 
 ### Intern State
-- The overview and open conversation use the same chip: a dot and a written label on a tinted fill. Every state has the same type size, weight and padding. Long labels wrap.
+- The overview and open conversation use the same chip: a dot and a written label on a tinted fill. Every state has the same type size, weight and padding. In a table's row the chip is one line and says only the state that most wants the Boss's eye: that something waits on them, a side chat's request too; else a failure; else the work still running after an instruction; else where the intern stands. The rest shows on hover. In Properties it says all that goes on, on as many lines as that takes.
 - Green means working or recovering automatically. Violet asks for the Boss's action. Gold means the result is unread but needs no answer; blue means standing by. Failure is red. An offline Leader, an intern off duty for an ordinary reason, or an archived intern is neutral.
 - A hollow dot means cold, without changing the badge colour. The label, not the colour or dot, identifies the state. These colours apply only to individual interns, not the activity feed, Terminals or group counts. They also mark an intern's row in Workspace and its tab. A tab is too narrow for the label, so it shows the dot alone and gives the label to its tooltip and to screen readers; it is the one place a dot stands without its words.
 
 ### Link Pill and Count Badge
-- **Pill:** a round chip with a 7px dot. Green when connected, neutral while connecting for the first time. Lost for 2 seconds, it turns amber, its dot breathes, and it says *Reconnecting…* and the time of what the page shows, until the page has caught up.
+- **Pill:** an amber chip in the bar while the link is lost, and nothing at any other time. Once the link has been lost for 2 seconds it says *Reconnecting…* and the time of what the page shows, its dot breathing, until the page has caught up.
 - **On a phone, a line** says that instead: 29px tall, amber words centred on the amber tint, across the screen under the bar, or under the strip while the bar is folded, and at the very top over a file. It takes its own room, and what is being read stays where it is on the screen as it comes and goes. Connected, nothing shows.
-- **Count badge:** a violet capsule with mono digits beside Awaiting your call and on a Leader's row, hidden when empty. It counts only what can be answered now. What cannot (on an offline Leader, or past its countdown) is a second, quiet badge: recess fill, muted digits, an input-border ring. The tab title and favicon follow the global violet count only.
+- **Count badge:** a violet capsule, 20px high with 12px digits, beside Awaiting your call and on a Leader's row, hidden when empty. It counts only what can be answered now. What cannot (on an offline Leader, or past its countdown) is a second, quiet badge: recess fill, muted digits, an input-border ring. The tab title and favicon follow the global violet count only.
 
 ### Activity Feed
-A plain list separated by borders, newest first, in the right panel on a wide screen. Each entry has a 6px tone dot, a mono time and place, a 500 title and a muted body capped at 18em with its own scroll. Tone colours the dot and the title. What an intern says on its way is one line per task, which its next words replace and the instruction's end removes ([ADR-0052](./docs/adr/0052-what-an-intern-says-on-its-way-is-not-its-result.md)). While it is being written it is a **draft**: a hollow blue dot that breathes, an italic muted title, and its body in full ink. Whole, it has no title. It never puts the blue dot on the panel button. On a phone the list is a page of its own, for every Leader, and the dot is on the bar of pages.
+A plain list separated by borders, newest first, in the right panel on a wide screen. Each entry has a 6px tone dot, then on one line its time, its category as a grey chip and its place, both at 12px and muted, then a 500 title and a muted 13px body capped at 18em with its own scroll. Tone colours the dot and the title. What an intern says on its way is one line per task, which its next words replace and the instruction's end removes ([ADR-0052](./docs/adr/0052-what-an-intern-says-on-its-way-is-not-its-result.md)). While it is being written it is a **draft**: a hollow blue dot that breathes, an italic muted title, and its body in full ink. Whole, it has no title. It never puts the blue dot on the panel button. On a phone the list is a page of its own, for every Leader, and the dot is on the bar of pages.
 
 ### Task Summary
-A task's project, title, state chip, labelled facts and its actions (Browse files, Halt, Archive). On a wide screen it is the Properties panel: one column of rows, a 96px muted label beside each value, the working directory in a code block, then the GitHub row: each pull request the task names on its own line, `owner/repo#N` and title as one link, its state as a badge (open green, merged violet, closed red, draft and unavailable plain) ([ADR-0030](./docs/adr/0030-properties-list-the-github-prs-a-task-names.md)), the actions full width at the foot. Below that width the same rows open over the work, from the bar's panel button or the task's title, as the drawer. On a phone they are the conversation's **⋯ page**, over the whole screen under its title: a row of actions first, an icon over a word (Side chats with their count, Browse files, then Halt or Archive); then the state with the last activity, the Project and Leader, the agent with its settings, the directory, GitHub and background work; the ids last; and under a rule Let go, in red, which asks in its place. While side chats are open it is a compact card atop the conversation, scrolling away with it as Paperclip's chat header does; its facts fold behind **Properties**.
+A task's project, title, state chip, labelled facts and its actions (Browse files, Halt, Archive). On a wide screen it is the Properties panel: one column of rows, a 76px muted label beside each value, both 13px; the working directory on one line, cut with an ellipsis; then the GitHub row, where each pull request the task names is one link: `owner/repo#N` with its state as a badge at the end of that line (open green, merged violet, closed red, draft and unavailable plain), and its title muted under them on up to two ([ADR-0030](./docs/adr/0030-properties-list-the-github-prs-a-task-names.md)). The actions stand at the foot and share its width equally, words without icons. Below that width the same rows open over the work, from the bar's panel button or the task's title, as the drawer. On a phone they are the conversation's **⋯ page**, over the whole screen under its title: a row of actions first, an icon over a word (Side chats with their count, Browse files, then Halt or Archive); then the state with the last activity, the Project and Leader, the agent with its settings, the directory, GitHub and background work; the ids last; and under a rule Let go, in red, which asks in its place. While side chats are open it is a compact card atop the conversation, scrolling away with it as Paperclip's chat header does; its facts fold behind **Properties**.
 
 ### Task Conversation (signature component)
 Paperclip's chat, over an intern's instructions. The page itself does not scroll: under the bar the conversation scrolls on its own, and the dock with the box to write in stays at its foot. Both fill the work beside the Properties panel. Sentences keep a measure that follows the screen: the column's full width up to 56rem, then 60% of each further pixel, at most 100rem (about 100 CJK characters). Code blocks, tables, tool calls and event lines always use the whole width.
@@ -446,36 +462,40 @@ Below the conversation, top to bottom: the task's notes; **this task's own reque
 
 ### Side chats
 A task's side chats ([ADR-0027](./docs/adr/0027-btw-opens-a-side-chat-a-fork-of-the-task.md)) take the right panel beside it, on any screen wider than a phone: about a third of the screen (between 320px and 460px) until its left edge is dragged, from 320px to as wide as the work. The width is kept on the browser, apart from the panel's. The task's Properties return atop its conversation while the panel is open, and the conversation narrows. On a phone the panel is the whole screen, a modal over the task.
-- **Opening:** a quiet button in the bar after the task's trail, the message-square icon, "Side chats" and a mono count, shown only where the task can have one or has one; on a phone it is the first action of the conversation's ⋯ page. `/btw` or `/side`, with or without a question, does the same from the box.
+- **Opening:** a quiet button in the bar after the task's trail, the message-square icon, "Side chats" and a count, shown only where the task can have one or has one; on a phone it is the first action of the conversation's ⋯ page. `/btw` or `/side`, with or without a question, does the same from the box.
 - **Head:** the 48px heading and a close button. Under it, one row of rounded chips, one per side chat, oldest first, each a 7px state dot (green working, violet waiting, else muted) and its Title or "Side chat" and a time. The selected chip is on the recess. **New side chat** is the last chip; the row scrolls sideways and never wraps.
 - **The side chat:** its state chip, with Halt and Archive as ghost buttons where they apply. Its conversation uses the Task Conversation's lines, flush left, with **Add to task** beside an answer's copy button. Its requests are below the conversation, in the cards used everywhere else. The box at the foot is the composer card without settings: the field and the round Send.
 - **The task's own dock** holds the requests of its other side chats, named "Side chat · task".
 
 ### The Secretary
-Its conversation fills the work as a task's does ([ADR-0041](./docs/adr/0041-every-conversation-opens-at-its-newest.md)): the Boss's words in the same blue bubble, the Secretary's as unframed prose whose sentences keep the measure while code and tables take the width, its cards beside the words that made them. The box at its foot is the composer card: the field, the paperclip, and at its corner a round **Stop** (a filled square) beside **Send** while it works.
+Its conversation fills the work as a task's does ([ADR-0041](./docs/adr/0041-every-conversation-opens-at-its-newest.md)): the Boss's words in the same blue bubble, the Secretary's as unframed prose whose sentences keep the measure while code and tables take the width, its cards beside the words that made them and as wide as those, before they are answered and after. The box at its foot is the composer card: the field, the paperclip, and at its corner a round **Stop** (a filled square) beside **Send** while it works.
 
 ### Terminal view
 A Terminal fills the work like a task does, and keeps no right panel. Its name is the bar's last crumb, and the bar holds its state chip (Connecting… blue, Connected green, Reconnecting… amber, Leader offline and Ended muted, Unavailable red), then Copy, Paste where the browser lets the page read the clipboard, Retry when connecting failed for a reason that may pass, and **Close terminal**, which asks first in a confirm row over the terminal. A note under it says why a Terminal ended or cannot connect. The terminal sits in one bordered 8px-radius box filled with `--term-bg`. Each live Terminal has its own frame stacked in that box; only the current one is visible, and none is ever moved, since moving a frame reloads it. On a coarse pointer an extra-keys row follows: Esc, Tab, a sticky Ctrl (pressed while armed) and the four arrows, 44px each; pressing one leaves the keyboard in the terminal.
 
 ### Files
-A file opens over the page it was opened from ([ADR-0043](./docs/adr/0043-a-file-opens-over-its-page-and-markdown-reads-formatted.md)): on a wide screen over the work column, with Activity and Properties still beside it; on a phone over the whole screen, side chats included. The page underneath is kept as it was, out of sight. The head, Back and "Files", stays at the top while the file scrolls. Back, Escape, or the page's own step in the breadcrumb, which ends with the file's name, return to that page in one step however many files were opened since; the browser's or phone's Back steps through them one at a time.
-- **Reading | Source:** a two-part switch before Download and Copy, the pressed half on the recess in full ink. A Markdown file opens in Reading, unless a reference names a line; a text file opens in Source. Copy takes the text either way.
+A file opens over the page it was opened from ([ADR-0043](./docs/adr/0043-a-file-opens-over-its-page-and-markdown-reads-formatted.md)): on a wide screen over the work column, with Activity and Properties still beside it; on a phone over the whole screen, side chats included. The page underneath is kept as it was, out of sight. The head stays at the top while the file scrolls: Back, "Files", and at its end Home, Up and Refresh. One row under it says where: the Leader, the path and Open. Back, Escape, or the page's own step in the breadcrumb, which ends with the file's name, return to that page in one step however many files were opened since; the browser's or phone's Back steps through them one at a time.
+- **A folder** is a bordered list with one 48px row for each entry, its icon before its name.
+- **An open file** has a row of its own over it, which a folder has not: its name and size, muted, and at the end Reading | Source, Download and Copy.
+- **Reading | Source:** a two-part switch, the pressed half on the recess in full ink. A Markdown file opens in Reading, unless a reference names a line; a text file opens in Source. Copy takes the text either way.
 - **Reading:** the conversation's Markdown at the page's width, 15px with a 1.65 line height. Front matter is a code block of at most eight lines that scrolls inside. HTML stays visible as text; comments are left out. Pictures are links, as in a reply.
 
 ### Interns Table
-A panel with a border and 8px radius; a phone has [rows of its own](#interns-on-a-phone-signature-component) instead. Headers are 12px 500 muted with no fill; rows are 10×16px (12px at the sides on a phone) with border dividers and an opaque recess tint on hover; no stripes. Interns is the overview's one list of tasks, live and finished, each task in one row. Its columns run, left to right: Intern (pinned), State, Active, Project, Leader, Origin (with the agent under it), then the actions (pinned). The Intern column holds the agent's Title in the sans as the link into its conversation (a modified click opens another tab), absorbs the spare width and wraps to two lines; it keeps at least 20rem of text, or 42% of the list on a narrow screen. The State column wraps within at least 10rem (38% on a narrow screen), so the Title and the state both show before anything scrolls. The Project and activity columns are mono.
+A panel with a border and 8px radius; a phone has [rows of its own](#interns-on-a-phone-signature-component) instead. Headers are 12px 500 muted with no fill; rows are 60px high with 16px at the sides, border dividers and an opaque recess tint on hover; no stripes. Interns is the overview's one list of tasks, live and finished, each task in one row. Its columns run, left to right: Intern (pinned), State and last activity, Project and Leader, Origin, then the actions (pinned). A cell is two lines, each on one level across the row: the state's chip over the age, the Project over its Leader, the origin over the agent and its settings. The Intern column holds the agent's Title as the link into its conversation (a modified click opens another tab), over one line of words. It takes the width the others leave, down to 200px or 42% of a narrower list, so the table stands beside an Activity panel of 530px without scrolling. A Project is its folder's name, and the path shows on hover.
 - **Show:** one picker. **Unarchived** comes first and is the default: everything not archived, off duty included. Then one state (Awaiting your call, Working, Standing by, Off duty) or residency (Warm, Cold) among those, then **Archived** and **All tasks**. The choice is kept across reloads.
 - **Order:** what awaits the Boss first, then the rest on duty, then what is off duty or archived, each most recent first. Archived on its own runs most recently archived first.
-- **Last instruction:** under the label of an intern standing by, off duty or archived, one muted line says how its last instruction ended, in the agent's own words; "Instruction failed" in stopped red.
-- **Cold rows:** muted, as are rows off duty, so Warm interns stand out.
-- **Row actions:** Archive, or Restore on an archived row, Halt where something runs, and Let go, at the shared control size. While the whole table fits they are buttons; once it scrolls, a row with more than one folds them into a ⋯ of the same size, named Actions, which opens them in a recess row under it. Escape or the ⋯ again closes that row. Let go asks in a recess row under its intern, with Let go and Keep, in place of the opened actions; left alone, it withdraws after 15 seconds. What became of a Halt or Let go, and why an Archive or Restore has not happened, shows under the Title. A row opened under an intern stays in the visible part of the table as it scrolls.
-- **Columns the scope names:** the Leader column hides on a Leader's or a Project's overview, and while the fleet has a single Leader; the Project column hides on a Project's.
+- **The line under a Title** is the first of these there is: what became of a Halt or Let go, or why an Archive or Restore has not happened; what the intern asks; the newest it has said, while it works; how its last instruction ended, in its own words, with "Instruction failed" in stopped red. It is what [a phone's row](#interns-on-a-phone-signature-component) says too.
+- **One colour a column:** the Title is in full ink and what stands beside it muted, whatever the state of the row, which its chip says; a cold intern's has a hollow dot. In the other tables a whole row recedes where what it names is away or off: a Leader, a disabled account, a Project of an offline Leader.
+- **Row actions:** Archive, or Restore on an archived row, Halt where something runs, and Let go, at the shared control size. While the whole table fits they are buttons; once it scrolls, a row with more than one folds them into a ⋯ of the same size, named Actions, which opens them in a recess row under it. Escape or the ⋯ again closes that row. Let go asks in a recess row under its intern, with Let go and Keep, in place of the opened actions; left alone, it withdraws after 15 seconds. A row opened under an intern stays in the visible part of the table as it scrolls.
+- **What the scope names** is not said again: the Leader's line goes on a Leader's overview, and while the fleet has a single Leader; the whole column goes on a Project's.
 - **No Refresh:** the list follows the stream. The Leaders are asked for finished tasks again when a task starts, ends, is archived or restored, when a Leader comes or goes, when the scope changes or Show switches to or from Archived or All tasks, and on the way back from another view.
-- **Management tables** follow the same rule. Leader management puts the Leader's name first, as the link to its details, with Update, New badge and Remove behind its ⋯; Projects put the Project first; Accounts the account. What failed is said in the row, under its name. A new badge or password opens in a recess row under the row it is for, with Copy beside each thing to copy and Done. A cell that wraps keeps a width of its own.
+- **Management tables** follow the same rule. What failed is said in the row, under its name, whole and on as many lines as that takes. A new badge or password opens in a recess row under the row it is for, with Copy beside each thing to copy and Done. A cell that wraps keeps a width of its own.
+- **Leader management** has rows of 72px. The Leader's name is the link to its details, and under it is its version, `current → new` while that is behind HQ. Then come its state over a chip for each count of interns; its host; its load, memory and storage, each a name, a 48px meter and what is left, in columns of their own; and a line for each agent. Update, Agents, New badge and Remove stand behind its ⋯.
+- **Accounts** put the account first, over its role, and have *Allow HQ updates* as a checkbox in a column of its own.
 
 ### Interns on a phone (signature component)
 The same Interns and the same Show, as rows the width of the screen, a hairline between them and no panel round them.
-- **Groups**, in this order, each a 12px 600 muted heading with its count in mono: Awaiting your call, New report, working, standing by, quiet for 3 days, off duty. An intern with only background work left is working. The most recent comes first; one at work keeps its place by when it last came to rest. Only the default Show has groups.
+- **Groups**, in this order, each a 12px 600 muted heading with its count: Awaiting your call, New report, working, standing by, quiet for 3 days, off duty. An intern with only background work left is working. The most recent comes first; one at work keeps its place by when it last came to rest. Only the default Show has groups.
 - **A row:** the Title (15px, 600; 500 once nothing in it is new) on up to two lines; its words (13px) on two, or three where it waits on the Boss or has a new report; then one 12px line: a 7px dot with the state's word, how many requests wait when there are several, the Project, the age. The Title and the words are cut with an ellipsis, never the state. The words are plain: what it asks, else the newest it has said while it works, else its last result. For a request, the time left stands in place of the state's word, and turns with the countdown.
 - **One line** for an intern quiet for three days or off duty: its Title and its age in 44px.
 - **The one button** is Archive, an 18px icon in a 44px column at the row's end, at once and without asking; Restore on an archived row. An intern that waits or works has none.
@@ -487,28 +507,32 @@ The same Interns and the same Show, as rows the width of the screen, a hairline 
 
 ### Management views
 Projects, Leader management, Message channels, Notifications, System status, Help, a Leader's details, Todos and Your account fill the work column under the bar, which holds their title and buttons.
-- **Lists** are tables, as the Interns Table says. System status lists the User's Leaders as one: the Leader's name (the link to its details), its state, its host with the time of its report, then CPU, memory and storage, each a value over a thin meter.
-- **Cards** flow into as many columns as fit, each as tall as its own content: a Leader's details (each label beside its value, in a 38% column), System status's channels, and Help's topics, in columns of about 24rem. System status's three charts sit side by side where there is room.
+- **Lists** are tables, as the Interns Table says. System status lists the User's Leaders as one: the Leader's name (the link to its details), its state, its host with the time of its report, then CPU, memory and storage, each a value over a thin meter, in columns of one width.
+- **Cards** stand side by side, as many as fit at 22rem each, those of a row equally tall: a Leader's details, System status's channels and its three charts. In a Leader's details each name is in a 112px column beside its value, on the same line in every card, and its addresses are a table of interface, type and address.
+- **Help** is prose, without cards: its topics flow into columns of about 24rem, 32px apart, each under its title.
 - **What came of a press** is said in its row, or in its form. On Settings, Notifications, Agents and Message channels one line at the view's top says it, and sticks to the top of the screen while the view is scrolled.
-- **Projects** are one table, a row per Repository or lone Project, in the sidebar's order of Leaders and then by name, so rows never move under a tap. Its columns: the name, which opens the interns its row counts (a Repository's as a filter, a Project's own view); Leader; Interns as chips; Last activity; Profile, only its state, which opens the words under the row, where Edit profile opens its box too; Repository; Branch; Directory, which takes the width the others leave; then Initialize, Edit profile and Delete as the row's actions. A cell with nothing to say is blank. A Repository on several Leaders is one row: its Leader, Branch and Directory cells hold a line for each Leader, and it has a Delete for each. One that no Leader has as a Project says so under its name and has no actions. A Leader's interns in no Project or Repository share one *Elsewhere* row after its Projects. The Leader column hides while the fleet has a single Leader.
-- **Message channels:** each channel's button writes its state beside its light. The editor's cards sit side by side in reading order, in columns of at least 22rem; once a channel is set up and its QR card is gone, its status runs along one line across the top.
+- **Projects** are one table, a row per Repository or lone Project, in the sidebar's order of Leaders and then by name, so rows never move under a tap. Its columns: the name, which opens the interns its row counts (a Repository's as a filter, a Project's own view); Leader; Interns as chips; Last activity; Profile, only its state, which opens the words under the row, where Edit profile opens its box too, and which is left out while no Project has one; Repository, without `github.com/`; Branch; Directory, which takes the width the others leave; then Initialize, Edit profile and Delete as the row's actions. A cell with nothing to say is blank. A Repository on several Leaders is one row: its Leader, Branch and Directory cells hold a line for each Leader, and it has a Delete for each. One that no Leader has as a Project says so under its name and has no actions. A Leader's interns in no Project or Repository share one *Elsewhere* row after its Projects. The Leader column hides while the fleet has a single Leader.
+- **Message channels:** each channel's button writes its state beside its light, which is hollow while there is nothing to run, green while it runs and amber where something is missing. The editor's cards sit side by side in reading order, in columns of at least 22rem; once a channel is set up and its QR card is gone, its status runs along one line across the top.
 - **Forms** are as wide as what they ask for: Add Leader and Create account hold one name field beside their button, and Add project is one column: the Leader, then its folders under the path box, which names the folder to add until another path is typed. Add Leader opens from the bar's **Add Leader**, as Add project does from **Add project**, and stands open while there is no Leader yet.
-- **Notifications** (推送) is Management's item after Message channels: its title and Help in the bar, then its four groups, each a heading over its own table of *Category*, *Activity* and *Channels*. A row is the category's name and a native checkbox for each surface; a change saves at once and is announced. A category that cannot be switched off says *Always* instead, and one that never appears on a surface has a dash there. What each category holds is Help's to say, not the view's.
+- **Settings** are rows of 48px with a hairline under each: the choice's name in a 224px column, then its select, its checkbox or its button. The Secretary's follow under a heading of their own, and end with a table of what it used.
+- **A Leader's agents** are one bordered row each, 8px apart: a 28px tile, the name over its version and state, and at the end its buttons and its switch.
+- **Notifications** (推送) is Management's item after Message channels: its title and Help in the bar, then its four groups, each a heading over its own table of *Category*, *Activity* and *Channels*, which stand at the same places in all four. A row is the category's name and a native checkbox for each surface; a change saves at once and is announced. A category that cannot be switched off says *Always* instead, and one that never appears on a surface has a dash there. What each category holds is Help's to say, not the view's.
 
 ### Todos
 The User's own list, a management view with no panel: under the bar, one row to add by (the field, named *New todo*, and the primary **Add**), and the open Todos, newest first, in a bordered list with border dividers.
-- **A row:** a native checkbox named by the Todo's title, inside a label with the shared control target size; the title in 14px, with up to three lines of its notes muted under it; its age in mono, the full time on hover. **Plan** and **Edit** (ghost) and **Delete** (danger) stand at the end of the title's line, after the age, at the shared control size. On a phone they fold behind a ⋯ (named Actions) that opens them under the words, and the age moves below the title. Each conversation a Todo started shows its prompt on one line.
+- **A row:** a native checkbox named by the Todo's title, inside a label with the shared control target size; the title in 14px, with up to three lines of its notes muted under it; its age, the full time on hover. **Plan**, **Edit** and **Delete**, all ghost and Delete in red, stand at the end of the title's line, after the age, at the shared control size. On a phone they fold behind a ⋯ (named Actions) that opens them under the words, and the age moves below the title. Each conversation a Todo started shows its prompt on one line.
 - **Ticking** moves the Todo at once, and focus stays where it stood in the list it left. Done Todos fold under **Done** and their count, the most recently done first, struck through and muted.
 - **Edit** turns the row into its form: Title, Notes, **Save** (primary) and Cancel; Escape cancels. Another device's change redraws around an open form, never through it, so its words, caret and input method stay put.
 - **Delete** asks in a recess row under it, with Delete and Keep; left alone, it withdraws after 15 seconds.
-- **In the navigation**, Todos follows the Secretary at the top of Workspace, with the number still open in muted mono digits. It is a tally, not a call: never the violet badge, the tab title or the favicon.
+- **In the navigation**, Todos follows the Secretary at the top of Workspace, with the number still open in muted digits. It is a tally, not a call: never the violet badge, the tab title or the favicon.
 
 ## Do's and Don'ts
 
 ### Do:
 - **Do** keep hue for states and use the same badge wherever an individual intern appears.
 - **Do** use the radius scale: 6.4px for controls, 8px for cards and nav items, round for chips, counts, dots and icon-only buttons.
-- **Do** set every machine-produced fact in mono, and give anything that ticks tabular figures.
+- **Do** give new text, a new row or a new button the size of what it stands beside, and end it on the same line.
+- **Do** set in mono only what is copied or typed as it stands, and give what ticks, or stands under another number, tabular figures.
 - **Do** pair every state colour with a word; a dot or tint never stands alone.
 - **Do** keep Awaiting your call first in the overview's work and lift only its cards.
 - **Do** keep a task's conversation oldest first, following its end only while the Boss is there.
@@ -524,6 +548,7 @@ The User's own list, a management view with no panel: under the bar, one row to 
 - **Don't** pill-shape a button that has a word on it, or invent a radius outside the scale.
 - **Don't** capitalise or letter-space anything but the sidebar's section labels, and never in CJK.
 - **Don't** let the page scroll as a whole, or give the frame a transform.
+- **Don't** let a table's row grow with its words: cut them, and show the whole on hover. Only what failed is said whole.
 - **Don't** stack a table's rows into blocks or hide its header; let it scroll sideways with its name and actions pinned. The Interns on a phone are rows by design, not a table that gave way.
 - **Don't** animate anything that did not just change, and never loop motion except the reconnecting and draft pulses.
 - **Don't** make the primary button the risky choice. Reject and Let go are danger; Approve for this intern is never primary.
