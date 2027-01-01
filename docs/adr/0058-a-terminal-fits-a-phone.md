@@ -39,6 +39,7 @@ A fault that was on a computer too: of what a program prints fast, most never re
 ### What is typed
 
 - **It goes in as the keyboard writes it.** What the keyboard changes in a word is erased and typed again, as with Backspace. A Chinese keyboard writes a word once it is chosen, and keeps the letters until then.
+- **A command can follow another at once.** The line that ran stays in the keyboard's field. To empty it, as xterm.js does at Enter, makes the keyboard drop the letters it still holds.
 - **Nothing runs but by Enter.** Several lines at once, from a keyboard's own clipboard, are pasted.
 - **Paste reads the phone's clipboard.** A WebView never lets a page do that, so the app does. Where neither may, a box takes the paste.
 

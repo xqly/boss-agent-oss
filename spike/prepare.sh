@@ -9,6 +9,9 @@ mkdir -p spike/out spike/keys apps/android/app/src/debug/res/raw
   openssl x509 -req -in good.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out good.pem -days 30 -extfile ext 2>/dev/null )
 cp spike/keys/ca.pem apps/android/app/src/debug/res/raw/spike_ca.pem
 
+# The tests' HQ drops a page that does not answer within half a second; the real one waits for thirty.
+sed -i 's/pingIntervalMs: 500,/pingIntervalMs: 30_000,/' packages/hub/src/test-harness.ts; grep -q 'pingIntervalMs: 30_000,' packages/hub/src/test-harness.ts
+
 IMAGE='system-images;android-36;google_apis;x86_64'
 export ANDROID_AVD_HOME="$HOME/.android/avd"
 mkdir -p "$ANDROID_AVD_HOME"

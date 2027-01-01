@@ -156,7 +156,7 @@ scene('2c the first letter after a word, in the terminal and in a plain field', 
 });
 scene('2d what a lost letter met on its way', async () => {
   await there(); if (await high() > FULL) { await tap(180, 450); await until(async () => await high() < FULL); await sleep(1_200); }
-  for (let tries = 0; tries < 12; tries++) { await type('ni '); await sleep(700); const got = last(); await press('interrupt'); await until(() => last() === ''); if (/[^\x00-\x7f]/.test(got)) break; await sleep(4_000); }
+  for (let tries = 0; tries < 12; tries++) { await type('ni '); await sleep(700); const got = last(); await press('interrupt'); await until(() => last() === ''); if (/[^\x00-\x7f]/.test(got)) break; await hit('globe'); await sleep(3_000); }
   note(`  it listens: ${await page(`(() => { const w = document.querySelector('.shell-frame.current').contentWindow; const d = w.document; const field = d.querySelector('textarea'); const log = window.__log = []; const add = (what) => { log.push([Date.now(), what]); if (log.length > 400) log.shift(); };
     const is = () => JSON.stringify(own.get.call(field)) + ' ' + field.selectionStart + '-' + field.selectionEnd; const own = Object.getOwnPropertyDescriptor(w.HTMLTextAreaElement.prototype, 'value'); const pick = w.HTMLTextAreaElement.prototype.setSelectionRange;
     for (const type of ['keydown', 'keypress', 'beforeinput', 'input', 'compositionstart', 'compositionend', 'focusin', 'focusout', 'selectionchange']) w.addEventListener(type, (e) => add(type + (e.key ? ':' + e.key + '/' + e.keyCode : '') + (e.inputType ? ':' + e.inputType : '') + (e.data != null ? JSON.stringify(e.data) : '') + ' | ' + is()), true);
@@ -185,7 +185,7 @@ const plain = async (name, before, after, { kept = false, pause = 0, rounds = 20
 };
 scene('2f what Enter does to the letters after it', async () => {
   await there(); if (await high() > FULL) { await tap(180, 450); await until(async () => await high() < FULL); await sleep(1_200); }
-  for (let tries = 0; tries < 12; tries++) { await type('ni '); await sleep(700); const got = last(); await press('interrupt'); await until(() => last() === ''); if (/[^\x00-\x7f]/.test(got)) break; await sleep(4_000); }
+  for (let tries = 0; tries < 12; tries++) { await type('ni '); await sleep(700); const got = last(); await press('interrupt'); await until(() => last() === ''); if (/[^\x00-\x7f]/.test(got)) break; await hit('globe'); await sleep(3_000); }
   await plain('a plain field where Enter changes nothing', 'ls\n\n', '\n', { kept: true });
   await plain('a plain field', 'ls\n\n', '\n');
   await plain('a plain field, 0.4 s after Enter', 'ls\n\n', '\n', { pause: 0.4, rounds: 12 });
@@ -310,9 +310,8 @@ for (const file of ['/system/fonts/DroidSansMono.ttf', '/system/etc/fonts.xml'])
 note(`WebView ${(await sh('dumpsys webviewupdate')).match(/Current WebView package[^\n]*/)?.[0]}`);
 note(`screen ${await sh('wm size')}, ${await sh('wm density')}; keyboard ${await sh('settings get secure default_input_method')}`);
 await sh('input keyevent 82'); await adb('logcat', '-G', '16M');
-const only = process.env.SCENES?.split(',');
-for (const [name, run] of scenes) {
-  if (only && !only.includes(name.split(' ')[0])) continue;
+const named = (word) => scenes.find(([name]) => name.split(' ')[0] === word);
+for (const [name, run] of process.env.SCENES ? process.env.SCENES.split(',').map(named) : scenes) {
   note(`\n${name}`);
   const began = Date.now();
   try { await run(); } catch (error) { wrong++; note(`  !! ${error.stack?.split('\n').slice(0, 3).join(' | ')}`); await shot(`error-${name.split(' ')[0]}`).catch(() => {}); }

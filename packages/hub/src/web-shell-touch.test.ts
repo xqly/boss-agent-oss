@@ -79,7 +79,7 @@ function keyboard() {
   let ctrl = false;
   let value = '';
   let cursor = 0;
-  /** Letters that the keyboard holds and has not written. It drops them when the field is changed under it. */
+  /** Letters that the keyboard has not written yet. It drops them when its cursor moves by anything but its own writing. */
   let held = '';
   Object.defineProperties(field, {
     value: { get: () => value, set: (text: string) => { value = text; cursor = text.length; held = ''; } },
@@ -97,11 +97,11 @@ function keyboard() {
     field.dispatchEvent(event);
     return event;
   };
-  const become = (text: string, at: number, inputType: string, key = { key: 'Unidentified', keyCode: 229 }) => {
-    fire('keydown', key);
+  const become = (text: string, at: number, inputType: string, data: string | null = null) => {
+    fire('keydown', { key: 'Unidentified', keyCode: 229 });
     value = text;
     cursor = at;
-    fire('input', { inputType });
+    fire('input', { inputType, data });
   };
   const ran = () => value.slice(0, value.lastIndexOf('\n') + 1);
   return {
@@ -109,17 +109,19 @@ function keyboard() {
     /** The field's own words, without the lines before them. */
     get words() { return value.slice(ran().length); },
     /** What its last line becomes. */
-    writes(words: string, inputType = 'insertCompositionText') { become(ran() + words, ran().length + words.length, inputType); },
-    /** What goes in where its cursor is. */
-    puts(text: string) { become(value.slice(0, cursor) + text + value.slice(cursor), cursor + text.length, 'insertText'); },
+    writes(words: string, inputType = 'insertCompositionText') { become(ran() + words, ran().length + words.length, inputType, words); },
+    /** What goes in where its cursor is, all at once. */
+    puts(text: string) { become(value.slice(0, cursor) + text + value.slice(cursor), cursor + text.length, 'insertText', text); },
     holds(letters: string) { held += letters; },
     writesHeld() { const letters = held; held = ''; this.puts(letters); },
     enter() {
       // xterm.js empties its field for an Enter that reaches it.
       if (!fire('keydown', { key: 'Enter', keyCode: 13 }).cancelBubble) field.value = '';
+      if (fire('beforeinput', { inputType: 'insertLineBreak', data: null }).defaultPrevented) return;
       value = `${value.slice(0, cursor)}\n${value.slice(cursor)}`;
       cursor++;
-      fire('input', { inputType: 'insertLineBreak' });
+      held = '';
+      fire('input', { inputType: 'insertLineBreak', data: null });
     },
     erases(characters = 1) { become(value.slice(0, Math.max(0, cursor - characters)) + value.slice(cursor), Math.max(0, cursor - characters), 'deleteContentBackward'); },
     /** Its own cursor keys. */
@@ -165,7 +167,7 @@ describe('a phone keyboard in the terminal', () => {
   it('keeps the letters that the keyboard holds while Enter runs the line before them', () => {
     const k = keyboard();
     for (const word of ['ls', 'git status', '你好']) {
-      k.writes(word);
+      k.puts(word);
       k.holds('ec');
       k.enter();
       k.holds('ho');
@@ -173,6 +175,18 @@ describe('a phone keyboard in the terminal', () => {
       k.enter();
       assert.deepEqual(k.sent.splice(0), [word, '\r', 'echo', '\r']);
     }
+    k.erases();
+    k.erases();
+    k.puts('ls');
+    assert.deepEqual(k.sent.splice(0), ['\x7f', '\x7f', 'ls'], 'the Shell may have a line that the keyboard did not write');
+  });
+
+  it('gives a keyboard that changes its words a new line for the next one', () => {
+    const k = keyboard();
+    k.puts('你好');
+    for (const letter of 'ls') k.puts(letter);
+    k.enter();
+    assert.equal(k.words, '', 'or it would take them for one word, and put that right');
   });
 
   it('changes the open line alone, wherever the keyboard goes in those that ran', () => {
@@ -189,6 +203,6 @@ describe('a phone keyboard in the terminal', () => {
     k.sent.length = 0;
     k.erases();
     k.erases(4);
-    assert.deepEqual(k.sent, ['\x7f', '\x7f'], 'the Shell may have a line that the keyboard did not write');
+    assert.deepEqual(k.sent, ['\x7f', '\x7f']);
   });
 });
