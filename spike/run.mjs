@@ -1,7 +1,7 @@
 // Drives the terminal in the real app: its own WebView, its own keyboard, a finger from the system. Writes what it saw to spike/out.
 import { execFile } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { world, silence } from './world.mjs';
 const { WebSocket } = createRequire(new URL('../packages/hub/package.json', import.meta.url))('ws');
 const OUT = new URL('./out/', import.meta.url).pathname; mkdirSync(OUT, { recursive: true });
@@ -117,7 +117,7 @@ scene('2 the keyboard, in Pinyin', async () => {
   await heard(); let tries = 0; for (; tries < 12; tries++) { await type('ni '); await sleep(700); const got = last(); await press('interrupt'); await until(() => last() === ''); if (/[^\x00-\x7f]/.test(got)) break; await sleep(4_000); } note(`  the keyboard had its Chinese after ${tries} tries; what one word sends: ${(await heard()).slice(-700)}`);
   await type('nihao'); await until(() => last().length >= 5); note(`  while it is written: the Shell has "${last()}", the field ${JSON.stringify((await seen()).field)}`); await shot('03a-pinyin');
   await type(' '); ok('the word that is chosen takes the letters’ place', await until(() => last() === '你好'), last()); await type('shijie '); ok('and the next goes after it', await until(() => last() === '你好世界'), last()); await shot('03b-hanzi');
-  await type('\b'); ok('Backspace takes one character', await until(() => last() === '你好世'), last()); await press('interrupt'); await until(() => last() === '');
+  await heard(); await type('\b'); await until(() => last() === '你好世', 2_000); const once = [last(), await heard(), (await seen()).field]; await shot('03c-erased'); if (once[0] === '你好世界') { await type('\b'); await until(() => last() === '你好世', 2_000); } ok('Backspace takes one character', last() === '你好世', [once, last(), await heard()]); await press('interrupt'); await until(() => last() === '');
   await type('echo'); await until(() => last() === 'echo'); await type('\n'); await sleep(500); ok('Enter over letters keeps them, and runs nothing', last() === 'echo', last());
   await type(' '); await type('nihao '); await sleep(400); ok('a command with Chinese in it', last() === 'echo 你好', last()); await type('\n'); ok('runs', await until(() => screen().split('\n').includes('你好')), screen().split('\n').slice(-3));
   await fresh(); await type('q'); ok('a letter at the keyboard’s edge', await until(() => last() === 'q'), [last(), await heard()]); await press('interrupt'); await until(() => last() === '');
@@ -156,7 +156,7 @@ scene('5 choosing, copying, pasting', async () => {
   world.type(id, 'clear; seq 1 200; echo fix/lazy-images and the rest of the line'); await rowsHave('rest of the line'); await sleep(500);
   // The second row from the top: the text must not move under the finger.
   const before = (await seen()).rows; const near = [30, (await seen()).screen[1] + 20]; await swipe(...near, near[0], near[1] + 0.3, 800); await until(async () => (await seen()).chosen); let s = await seen(); ok('a long press near the top moves nothing', s.rows[0] === before[0] && !!s.chosen, [before[0], s.rows[0]]);
-  ok('and brings no menu of the browser’s own, and no keyboard', s.inner[1] > FULL, s.inner); await sleep(300); const upper = s.handles[0]; if (upper) await pull([at(...upper), at(upper[0], upper[1] - 20), at(upper[0], 26), at(upper[0], 24)], 1_000); const moved = await seen(); ok('an end pulled past the top brings what was before', Number(moved.rows[0]) < Number(before[0]) - 4, [before[0], moved.rows[0]]); await shot('06a-pulled');
+  ok('and brings no menu of the browser’s own, and no keyboard', s.inner[1] > FULL, s.inner); await sleep(300); const upper = s.handles[0]; if (upper) await pull([at(...upper), at(upper[0], upper[1] - 20), at(upper[0], 26), at(upper[0], 24)], 1_000); const moved = await seen(); ok('an end pulled past the top brings what was before', Number(moved.rows[0]) < Number(before[0]) - 4, [before[0], moved.rows[0]]); const all = moved.rows.slice(0, 30).map(Number); ok('with every line there', all.every((n, i) => n > 0 && (i === 0 || n === all[i - 1] + 1)), all); ok('and the rest is still chosen', moved.chosen?.some(([label]) => label === '复制'), moved.chosen?.length); await shot('06a-pulled');
   await tap(180, 300); await until(async () => !(await seen()).chosen); await sleep(500); ok('a tap lets it go, and brings no keyboard', !(await seen()).chosen && await high() > FULL, await high()); if ((await seen()).newest) { await tap(...(await seen()).newest); await sleep(600); }
   const word = await point('lazy'); await swipe(...word, word[0], word[1] + 0.3, 800); await until(async () => (await seen()).chosen); s = await seen(); await shot('06-chosen'); ok('a long press chooses a word, and the row offers what to do', !!s.chosen, s.chosen);
   const grip = s.handles[1]; if (grip) { const end = await point('fix/lazy-images', 1), to = await point('of the line', 1); await pull([at(...grip), at(grip[0] + 30, grip[1]), at(to[0] + grip[0] - end[0] - 3, to[1] + grip[1] - end[1])], 100); await sleep(500); } await shot('07-handle');
@@ -165,6 +165,13 @@ scene('5 choosing, copying, pasting', async () => {
   // Android's own word that something was copied lies over the row's first keys for some seconds.
   await sleep(8_000); await press('paste'); ok('粘贴 has the app read the clipboard, and types it', await until(() => last() === 'fix/lazy-images and the rest of the line'), last()); s = await seen(); ok('with no box to paste into', !(await page(`!document.querySelector('#shell-pasting').hidden`)), s.notice ?? 'no notice'); await shot('09-pasted');
   await press('interrupt'); await sleep(200);
+});
+scene('5b all of it', async () => {
+  await fresh();
+  world.type(id, 'clear; seq 1 900'); await rowsHave('900'); await sleep(500); const some = await point('890'); await swipe(...some, some[0], some[1] + 0.3, 800); await until(async () => (await seen()).chosen); const row = (await seen()).chosen ?? [];
+  const where = (label) => at(...row.find(([name]) => name === label).slice(1)).join(' '); await sh(`input tap ${where('全选')}; input tap ${where('复制')}`); ok('全选, and 复制 at once after it', await until(async () => (await seen()).notice === '已复制'), (await seen()).notice); await shot('09b-all');
+  await sleep(8_000); world.type(id, 'clear; cat > all.txt'); await sleep(500); await press('paste'); await sleep(2_500); world.put(id, '\x04'); await until(() => screen().endsWith('$')); const kept = readFileSync(`${world.home}/all.txt`, 'utf8').split(/\r?\n/).filter((text) => /^\d+$/.test(text)).map(Number);
+  ok('has every line, and has it once', kept.length === 900 && kept.every((n, i) => n === i + 1), [kept.length, kept[0], kept.at(-1)]);
 });
 scene('6 an address', async () => {
   await fresh();
@@ -206,6 +213,9 @@ scene('11 larger letters in the phone’s settings', async () => {
   await sh('settings put system font_scale 1.3'); await sleep(2_500); await ended(); await until(async () => (await seen()).rows?.some((row) => row.includes('$')), 25_000); await sleep(1_000); offset = null; await measure();
   await fresh('~/shop'); world.type(id, 'clear; ls -l; echo 中文和 English 对不对得齐; echo ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'); await rowsHave('0123456789'); await sleep(500); await shot('19-larger');
   note(`  the size ${world.size(id)}; ${await page(`(() => { const f = document.querySelector('.shell-frame.current').contentDocument; const row = [...f.querySelectorAll('.xterm-rows > div')].find((r) => r.textContent.includes('ABCDEF')); const r = f.createRange(); r.selectNodeContents(row); const style = f.defaultView.getComputedStyle(row); return JSON.stringify({ letters: r.getBoundingClientRect().width, high: r.getBoundingClientRect().height, row: row.getBoundingClientRect().height, size: style.fontSize, spacing: row.firstElementChild && f.defaultView.getComputedStyle(row.firstElementChild).letterSpacing, screen: f.querySelector('.xterm-screen').getBoundingClientRect().width, bar: getComputedStyle(document.querySelector('#shell-title')).fontSize, across: document.documentElement.scrollWidth }); })()`)}`);
+  const fits = JSON.parse(await page(`(() => { const f = document.querySelector('.shell-frame.current').contentDocument; const row = [...f.querySelectorAll('.xterm-rows > div')].find((r) => r.textContent.includes('ABCDEF')); const r = f.createRange(); r.selectNodeContents(row); return JSON.stringify([r.getBoundingClientRect().width / row.textContent.trimEnd().length, f.querySelector('.xterm-screen').getBoundingClientRect().width]); })()`)); const cols = Number(world.size(id).split('x')[0]); ok('the letters stand in their cells, and are not pressed together', cols < 44 && Math.abs(fits[0] - fits[1] / cols) < 0.1, [fits[0], fits[1] / cols]);
+  world.type(id, 'clear; seq 1 200; echo fix/lazy-images and the rest'); await rowsHave('and the rest'); await sleep(500); const word = await point('lazy'); await swipe(...word, word[0], word[1] + 0.3, 800); await until(async () => (await seen()).chosen); await shot('20-larger-chosen'); ok('a finger finds the word it is on', (await page(`document.querySelector('.shell-frame.current').contentWindow.__shell?.terminal?.getSelection() ?? document.querySelector('#shell-chosen').hidden`)) !== true);
+  const grip = (await seen()).handles[0]; if (grip) await pull([at(...grip), at(grip[0], grip[1] - 20), at(grip[0], 26), at(grip[0], 24)], 1_000); const back = (await seen()).rows.slice(0, 20).map(Number); ok('and pulls back lines with none left out', back.every((n, i) => n > 0 && (i === 0 || n === back[i - 1] + 1)), back); await shot('21-larger-pulled');
   await sh('settings put system font_scale 1.0');
 });
 

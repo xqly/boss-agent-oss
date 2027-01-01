@@ -172,6 +172,8 @@ export function createTouch({ window, box, term, cell, arrow, focus, chose, size
   let act = null;
   let choosing = false;
   let address = null;
+  /** The text is being drawn anew: what was chosen in it is gone for the moment, and not let go. */
+  let redrawn = false;
   /** The part of a row that a drag has not moved yet, and the rows that have not turned the wheel. */
   let owed = 0;
   let turned = 0;
@@ -281,6 +283,7 @@ export function createTouch({ window, box, term, cell, arrow, focus, chose, size
 
   /** The finger is done choosing: the page hears what it chose, and the ends can be moved. */
   function chosen() {
+    if (redrawn) return;
     const text = term.getSelection();
     const whole = text.trim();
     const alone = whole && trimmed(whole) === whole && whole.match(ADDRESS)?.[0] === whole;
@@ -292,6 +295,7 @@ export function createTouch({ window, box, term, cell, arrow, focus, chose, size
   function clear() {
     choosing = false;
     address = null;
+    redrawn = false;
     place();
     if (term.hasSelection()) term.clearSelection();
     chose(null);
@@ -303,6 +307,43 @@ export function createTouch({ window, box, term, cell, arrow, focus, chose, size
     if (!range) return null;
     const { start, end } = range;
     return [start, end.x > 0 ? { x: end.x - 1, y: end.y } : { x: term.cols - 1, y: end.y - 1 }];
+  }
+
+  /**
+   * All the text is about to be drawn anew, with the lines that were missing. What this gives back
+   * chooses in it what was chosen: the end that stays is as far from the newest line as it was, or
+   * further by what has been printed since.
+   */
+  function redraw() {
+    const cells = ends();
+    if (!cells) return () => {};
+    const row = (y) => term.buffer.active.getLine(y)?.translateToString(true) ?? '';
+    const { baseY, viewportY } = term.buffer.active;
+    const stays = act?.kept?.end ?? cells[1];
+    const rows = [0, 1, 2].map((up) => row(stays.y - up));
+    const there = (y, count) => rows.slice(0, count).every((text, up) => row(y - up) === text);
+    redrawn = true;
+    return () => {
+      redrawn = false;
+      if (!choosing) return;
+      let y = term.buffer.active.baseY - baseY + stays.y;
+      if (!there(y, 1)) while (y >= 0 && !there(y, rows.length)) y--;
+      if (y < 0) {
+        // It is not there any more: a finger that is still on it has nothing to move.
+        window.clearInterval(act?.edge);
+        if (act?.kept) act = null;
+        return clear();
+      }
+      const moved = (cell) => ({ ...cell, y: Math.max(0, cell.y + y - stays.y) });
+      if (viewportY < baseY) term.scrollToLine(moved({ y: viewportY }).y);
+      if (act?.kept) {
+        act.kept = { start: moved(act.kept.start), end: moved(act.kept.end) };
+        reach(act.x, act.y);
+      } else {
+        choose(moved(cells[0]), moved(cells[1]));
+        chosen();
+      }
+    };
   }
 
   /** A handle hangs from each end, or stands on it where there is no room under it, while that end is in sight. */
@@ -487,11 +528,12 @@ export function createTouch({ window, box, term, cell, arrow, focus, chose, size
   });
   // Typing, or a new size, takes the choice away.
   term.onSelectionChange(() => {
-    if (choosing && !term.hasSelection()) clear();
+    if (choosing && !redrawn && !term.hasSelection()) clear();
   });
 
   return {
     clear,
+    redraw,
     /** The text that still runs on after a drag stands still. */
     stop,
     /** What is chosen was chosen by a finger, and the page hears of it once the finger is done. */
@@ -502,6 +544,7 @@ export function createTouch({ window, box, term, cell, arrow, focus, chose, size
       let last = buffer.length - 1;
       while (last > 0 && !buffer.getLine(last)?.translateToString(true).trim()) last--;
       address = null;
+      redrawn = false;
       choose({ x: 0, y: 0 }, { x: term.cols - 1, y: last });
       chosen();
     },

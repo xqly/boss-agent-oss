@@ -365,6 +365,7 @@ export function createShellViews(options) {
         return;
       case 'selection':
         view.selection = typeof message.text === 'string' ? message.text : '';
+        view.allChosen?.();
         choose(view, message.finger === true && view.selection ? { address: webAddress(message.address) } : null);
         return;
       case 'place':
@@ -430,6 +431,8 @@ export function createShellViews(options) {
 
   async function copy() {
     const view = currentView();
+    // Select all may still wait for lines the terminal had not been sent.
+    if (view?.all) await view.all;
     if (!view?.selection) return say('web.shell.selectFirst');
     try {
       if (win.isSecureContext && win.navigator.clipboard?.writeText) await win.navigator.clipboard.writeText(view.selection);
@@ -615,7 +618,10 @@ export function createShellViews(options) {
     const view = currentView();
     if (!view || !action) return;
     if (action === 'copy') void copy();
-    else if (action === 'all') toFrame(view, 'all');
+    else if (action === 'all') {
+      view.all = new Promise((resolve) => { view.allChosen = resolve; });
+      toFrame(view, 'all');
+    }
     else letGo(view);
   });
   part('address').addEventListener('click', () => {

@@ -98,6 +98,8 @@ export function startShellFrame({ window, document, Terminal }) {
   let passed = 0;
   let base = 0;
   let asked = false;
+  /** Select all waits for the history. */
+  let everything = null;
 
   const report = (now = false) => {
     if (reportTimer) clearTimeout(reportTimer);
@@ -131,16 +133,11 @@ export function startShellFrame({ window, document, Terminal }) {
 
   /** Draws what a new connection has sent in place of everything, and stays as far from the newest line as it was. */
   const drawWhole = () => {
-    window.clearTimeout(fresh.still);
-    if (finger.choosing) {
-      // What a finger has chosen would be gone: it waits until that is let go.
-      fresh.still = window.setTimeout(drawWhole, WHOLE_MS);
-      return;
-    }
     const { chunks } = fresh;
     dropFresh();
     redrawing = true;
     const { baseY, viewportY } = term.buffer.active;
+    const chooseAgain = finger.redraw();
     // A reset in the stream, so that what is still to be drawn of the last connection goes too.
     term.write('\x1bc');
     for (const bytes of chunks) draw(bytes);
@@ -148,6 +145,8 @@ export function startShellFrame({ window, document, Terminal }) {
       if (baseY > viewportY) term.scrollLines(viewportY - baseY);
       passed = 0;
       redrawing = false;
+      if (everything) chooseAll();
+      else chooseAgain();
     });
     typing?.startOver();
   };
@@ -163,12 +162,30 @@ export function startShellFrame({ window, document, Terminal }) {
 
   /**
    * tmux draws a screen at a time: of a program that prints faster, the lines in between never
-   * come, though the Leader keeps them. Whoever scrolls back is given the history whole.
+   * come, though the Leader keeps them. Whoever scrolls back is given the history whole. What a
+   * finger has chosen is chosen again in it; what a mouse has would be gone.
    */
   const askHistory = () => {
-    if (asked || fresh || passed < term.rows || term.hasSelection()) return;
+    if (asked || fresh || passed < term.rows || (term.hasSelection() && !finger.choosing)) return;
     asked = true;
     post('history');
+  };
+
+  /** Chooses every line, once those that may be missing have come, or have not in time. */
+  const chooseAll = () => {
+    window.clearTimeout(everything);
+    everything = null;
+    if (!finger.choosing) return;
+    if (passed < term.rows) {
+      finger.all();
+      return;
+    }
+    everything = window.setTimeout(() => {
+      everything = null;
+      if (finger.choosing) finger.all();
+    }, WHOLE_LATEST_MS);
+    asked = false;
+    askHistory();
   };
 
   /** The size of one cell, as xterm.js has laid them out. */
@@ -283,6 +300,8 @@ export function startShellFrame({ window, document, Terminal }) {
       linkHandler: { activate: () => {} },
     });
     container.classList.toggle('touch', touch);
+    // A phone may draw all text larger than the page asks. xterm.js would measure its letters on a canvas, which is not told.
+    if (touch) window.OffscreenCanvas = undefined;
     term.open(container);
     // xterm.js draws no cursor before it has had the focus, or has left the other screen, and a phone gives it the focus only with a keyboard.
     if (touch) term.write(LEAVE_OTHER_SCREEN);
@@ -383,7 +402,7 @@ export function startShellFrame({ window, document, Terminal }) {
       finger.stop();
       term.scrollToBottom();
     },
-    all: () => finger.all(),
+    all: chooseAll,
     clear: () => finger.clear(),
   };
 

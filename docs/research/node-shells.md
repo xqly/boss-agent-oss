@@ -48,17 +48,22 @@ it, so the Shell view's manual checks are what confirm it. What follows them und
 
 ## On a phone
 
-xterm.js 6.0.0 in Chromium, a page of 360×736 CSS pixels with a touch screen, 2027-01-01.
+xterm.js 6.0.0 in Chromium, a page of 360×736 CSS pixels with a touch screen, 2027-01-01. What
+is said of the app, a keyboard, the clipboard and the phone's settings was seen in the app itself,
+in an emulator with Android 16, WebView 133 and Gboard.
 
 | Behaviour | Measured | Consequence |
 |---|---|---|
 | A finger | It neither scrolls nor selects. xterm.js listens to a wheel and a mouse, and the mouse events a browser makes of a tap start a selection. | `shell-touch.js` does both, and keeps those events from xterm.js. |
 | Rows under a finger | The DOM renderer puts new elements in place of a row as it draws it, and the one the finger came down on is gone: no more events come from it. | The pointer is captured by the document's body. |
 | A throw | Chromium takes a fast drag in a frame for a scroll of its own even where `touch-action: none` leaves nothing to scroll, and swallows the next second's taps on the whole page as ones that stop it. | `touchstart` is listened to without `passive`, and its default prevented. |
+| The first press | The app's page has no focus before a press that the browser takes for its own. Where `touchstart` was always prevented, the first tap in a Terminal brought no keyboard. | It is prevented only once `document.hasFocus()`. |
 | A word being composed | xterm.js sends it on `compositionend`. Until then there is a `keydown` 229 and an `input` for each change. | `shell-typing.js` mirrors the field on each `input`, and keeps those events from xterm.js. |
+| A Chinese word | Gboard's Pinyin keeps the letters in its own strip and writes the word that is chosen, in one `input`. Enter writes the letters as they stand. | Nothing of it is in the Shell before. `q` leaves `less` after an Enter, or with the keyboard in English. |
 | An empty field | Backspace changes nothing in it, so there is no `input`. | The field always holds one character that stands for what is in the Shell already. |
-| The keyboard, put away by Back | The field keeps its focus, and another `focus()` brings no keyboard. | It is blurred first. |
+| The keyboard, put away by Back | The field keeps its focus. Another `focus()` brings no keyboard, and a press anywhere else on the page does. | The field gives up its focus as the screen grows again, and before it is given it anew. |
 | The cursor | Not drawn before the first focus. `CSI ?1047l`, which leaves an alternate screen that was never entered, makes it show. | Written once, where nothing focuses the terminal. |
 | Chinese marks | Chromium's `text-spacing-trim` draws 「，」 half as wide beside another mark, or where `WidthCache` measures it, repeated. The rest of the line was 6px off its columns. | `text-spacing-trim: space-all` on the terminal: 0px. |
+| Larger text in the phone's settings | At 1.3 the WebView draws 11px as 14.3px. xterm.js measures letters on an `OffscreenCanvas`, which is not told: they lay 6.6px apart, pressed together. | The Terminal's frame has no `OffscreenCanvas`, and xterm.js measures an element of the page instead. |
 | Made narrower | bash writes its prompt again under the lines that were wrapped. | A phone opens a Shell at its own size. |
 | The clipboard | `navigator.clipboard.readText()` is refused in an Android WebView, whatever the gesture. | The app reads it. |

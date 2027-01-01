@@ -36,14 +36,14 @@ A fault that was on a computer too: of what a program prints fast, most never re
 
 ### What is typed
 
-- **It goes in as the keyboard writes it.** What the keyboard changes in a word is erased and typed again, as with Backspace.
+- **It goes in as the keyboard writes it.** What the keyboard changes in a word is erased and typed again, as with Backspace. A Chinese keyboard writes a word once it is chosen, and keeps the letters until then.
 - **Nothing runs but by Enter.** Several lines at once, from a keyboard's own clipboard, are pasted.
 - **Paste reads the phone's clipboard.** A WebView never lets a page do that, so the app does. Where neither may, a box takes the paste.
 
 ### The history is whole
 
-- **Whoever scrolls back gets what the Leader has.** tmux draws a screen at a time, and leaves out what scrolled past in between. Once a screenful has passed, the first scroll back fetches the history again, and the place is kept.
-- **A reconnect draws nothing twice.** What a new connection sends first is gathered, and takes the place of what is shown in one step. While something a finger chose is still chosen, it waits.
+- **Whoever scrolls back gets what the Leader has.** tmux draws a screen at a time, and leaves out what scrolled past in between. Once a screenful has passed, the first scroll back fetches the history again. The place is kept, and so is what a finger has chosen. Select all waits for the missing lines, and Copy for Select all.
+- **A reconnect draws nothing twice.** What a new connection sends first is gathered, and takes the place of what is shown in one step.
 
 ## How it holds
 
@@ -53,6 +53,7 @@ A fault that was on a computer too: of what a program prints fast, most never re
 - **The app answers `{"t":"clipboard"}`** with the clipboard's words, and only to HQ's own page in its top frame. It says so as it names its release, `"clipboard": true`; for an app from before, the page has the box.
 - **An address is opened only if it is `http` or `https`,** whatever a program printed.
 - **The fit is the bridge's own.** `@xterm/addon-fit` keeps room for a scrollbar that a finger has no use for, and is gone.
+- **Letters are measured on the page.** xterm.js would measure them on a canvas, which the phone's own setting for larger text does not reach.
 
 What tmux, xterm.js and a phone's browser do here is in [node-shells](../research/node-shells.md).
 
