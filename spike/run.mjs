@@ -124,6 +124,17 @@ scene('2 the keyboard, in Pinyin', async () => {
   await fresh(); await type('q'); await sleep(1_500); note(`  q, in Pinyin: ${JSON.stringify([last(), await heard()])}`); await type('\n'); ok('a letter, and Enter to choose it', await until(() => last() === 'q'), [last(), await heard()]); await press('interrupt'); await until(() => last() === '');
   world.type(id, 'clear; seq 1 500 | less'); await rowsHave('30'); await sleep(500); await heard(); await type('q'); await sleep(1_000); note(`  in less, q alone: ${JSON.stringify([last(), await heard()])}`); await type('\n'); ok('q and Enter leave less', await until(() => /\$$/.test(screen()), 4_000), [last(), (await seen()).field, await heard()]); await shot('03f-less'); await sleep(300);
 });
+scene('2a letters and Enter, again and again', async () => {
+  if (await high() > FULL) { await tap(180, 450); await until(async () => await high() < FULL); await sleep(1_200); }
+  for (let tries = 0; tries < 12; tries++) { await type('ni '); await sleep(700); const got = last(); await press('interrupt'); await until(() => last() === ''); if (/[^\x00-\x7f]/.test(got)) break; await sleep(4_000); }
+  for (let round = 1; round <= 8; round++) {
+    await fresh(); const word = ['echo', 'ls', 'git', 'pwd'][round % 4];
+    await type('nihao shijie '); await until(() => last() === '你好世界', 3_000); if (round % 2) { await type('\b'); await sleep(300); await type('\b'); await sleep(300); } await press('interrupt'); await until(() => last() === ''); if (round > 4) await sleep(800);
+    const first = await heard(); await type(word); await sleep(700); const letters = [last(), await heard()]; await type('\n'); await sleep(900); const after = [last(), await heard(), (await seen()).field];
+    ok(`round ${round}: Enter keeps ${word}`, after[0] === word, [first.slice(-160), letters, after, screen().split('\n').slice(-3)]);
+    await press('interrupt'); await sleep(200);
+  }
+});
 scene('2b the keyboard, in English', async () => {
   await fresh('~/shop'); await hit('globe'); await sleep(2_000); await shot('03c-english');
   const tall = await high(); await type('ls'); ok('each letter is in the Shell at once', await until(() => last() === 'ls'), last()); await shot('03-typed');
@@ -231,6 +242,7 @@ for (const name of ['window_animation_scale', 'transition_animation_scale']) awa
 await sh('settings put system screen_off_timeout 1800000'); await sh('settings put secure show_ime_with_hard_keyboard 1');
 await sh(`cmd locale set-app-locales ${PKG} --user 0 --locales zh-CN`).catch((error) => note(error.message));
 await sh('cmd overlay enable com.android.internal.systemui.navbar.gestural').catch(() => {});
+for (const file of ['/system/fonts/DroidSansMono.ttf', '/system/etc/fonts.xml']) await adb('pull', file, OUT).catch((error) => note(error.message));
 note(`WebView ${(await sh('dumpsys webviewupdate')).match(/Current WebView package[^\n]*/)?.[0]}`);
 note(`screen ${await sh('wm size')}, ${await sh('wm density')}; keyboard ${await sh('settings get secure default_input_method')}`);
 await sh('input keyevent 82'); await adb('logcat', '-G', '16M');

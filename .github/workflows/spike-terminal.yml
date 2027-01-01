@@ -35,7 +35,7 @@ jobs:
       - name: Build everything at once
         run: bash spike/prepare.sh
       - name: Drive
-        run: SCENES=1,2 node spike/run.mjs
+        run: SCENES=1,2a node spike/run.mjs
       - uses: actions/upload-artifact@v7
         if: always()
         with:
