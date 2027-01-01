@@ -163,15 +163,32 @@ scene('2d what a lost letter met on its way', async () => {
     Object.defineProperty(field, 'value', { configurable: true, get() { return own.get.call(this); }, set(v) { const was = is(); own.set.call(this, v); add('SET ' + was + ' to ' + is()); } });
     field.setSelectionRange = function (...a) { const was = is(); pick.apply(this, a); const now = is(); add('PICK ' + was + (was === now ? ', the same' : ' to ' + now)); };
     const sends = WebSocket.prototype.send; WebSocket.prototype.send = function (what) { add('SENT ' + JSON.stringify(typeof what === 'string' ? what.slice(0, 60) : new TextDecoder().decode(what))); return sends.call(this, what); }; return is(); })()`)}`);
-  const words = ['git', 'ls', 'echo', 'pwd']; const ROUNDS = 20;
+  const words = ['git', 'ls', 'echo', 'pwd'];
   const said = async () => JSON.parse(await page(`JSON.stringify(window.__log.splice(0))`)).map(([at, what]) => `${new Date(at).toISOString().slice(14, 23)} ${what}`);
-  const count = async (name, round) => { let whole = 0; for (let i = 0; i < ROUNDS; i++) { await said(); const began = new Date(Date.now()).toISOString().slice(11, 23); const got = await round(words[i % 4], i); const all = await said(); if (got === words[i % 4]) { whole++; if (i < 1) note(`    a whole one, for its steps:\n      ${all.join('\n      ')}`); } else note(`    round ${i}, ${words[i % 4]} became "${got}", from ${began}; the screen ${JSON.stringify(screen().split('\n').slice(-5))}\n      ${all.join('\n      ')}`); await press('interrupt'); await until(() => last() === ''); await sleep(300); } note(`  ${name}: ${whole} of ${ROUNDS} whole`); };
+  const count = async (name, round, ROUNDS = 20) => { let whole = 0; for (let i = 0; i < ROUNDS; i++) { await said(); const began = new Date(Date.now()).toISOString().slice(11, 23); const got = await round(words[i % 4], i); const all = await said(); if (got === words[i % 4]) { whole++; if (i < 1) note(`    a whole one, for its steps:\n      ${all.join('\n      ')}`); } else note(`    round ${i}, ${words[i % 4]} became "${got}", from ${began}; the screen ${JSON.stringify(screen().split('\n').slice(-5))}\n      ${all.join('\n      ')}`); await press('interrupt'); await until(() => last() === ''); await sleep(300); } note(`  ${name}: ${whole} of ${ROUNDS} whole`); };
   await fresh();
-  await count('at once, with no time between', async (word) => { await sh([...'ls\n\n', ...word].map((key) => `input tap ${keyAt(key).join(' ')}`).join('; ')); await sleep(700); await type('\n'); await sleep(900); return last(); });
+  await count('at once, with no time between', async (word) => { await sh([...'ls\n\n', ...word].map((key) => `input tap ${keyAt(key).join(' ')}`).join('; ')); await sleep(700); await type('\n'); return await until(() => last() === word, 2_500) ? word : last(); });
   await fresh();
-  await count('a command that ran, then a word', async (word) => { await type('ls\n'); await sleep(500); await type('\n'); await sleep(900); await type(word); await sleep(500); await type('\n'); await sleep(700); return last(); });
+  await count('a command that ran, then a word', async (word) => { await type('ls\n'); await sleep(500); await type('\n'); await sleep(900); await type(word); await sleep(500); await type('\n'); return await until(() => last() === word, 2_500) ? word : last(); }, 8);
   await fresh();
-  await count('a Chinese word, Ctrl+C, then a word', async (word) => { await type('nihao '); await until(() => last() === '你好', 3_000); await press('interrupt'); await until(() => last() === ''); await sleep(800); await type(word); await sleep(500); await type('\n'); await sleep(700); return last(); });
+  await count('a Chinese word, Ctrl+C, then a word', async (word) => { await type('nihao '); await until(() => last() === '你好', 3_000); await press('interrupt'); await until(() => last() === ''); await sleep(800); await type(word); await sleep(500); await type('\n'); return await until(() => last() === word, 2_500) ? word : last(); }, 8);
+  await plain('a plain field, at once, with no time between', 'ls\n\n', '\n');
+});
+/** The same keys just as fast in a field that no script touches: what the keyboard itself loses. */
+const plain = async (name, before, after) => {
+  await page(`(() => { const t = document.createElement('textarea'); t.id = 'plain'; t.style.cssText = 'position:fixed;z-index:9999;left:10px;top:70px;width:300px;height:80px;font-size:16px;background:#ffd'; for (const [k, v] of [['autocomplete', 'off'], ['autocorrect', 'off'], ['autocapitalize', 'off'], ['spellcheck', 'false']]) t.setAttribute(k, v); document.body.append(t); return true; })()`);
+  await tap(160, 110); await sleep(1_200); const value = () => page(`document.querySelector('#plain').value`); note(`  the plain field has the focus: ${await page(`document.activeElement?.id`)}, the page is ${await high()} high`);
+  const words = ['git', 'ls', 'echo', 'pwd']; const wrong = [];
+  for (let i = 0; i < 20; i++) { const word = words[i % 4]; const was = await value(); await sh([...before, ...word].map((key) => `input tap ${keyAt(key).join(' ')}`).join('; ')); await sleep(700); await type(after); await sleep(700); const got = (await value()).slice(was.length); if (got !== `ls\n${word}`) wrong.push([word, got]); await type('\n'); await sleep(300); }
+  note(`  ${name}: ${20 - wrong.length} of 20 whole${wrong.length ? `; the others ${JSON.stringify(wrong)}` : ''}`);
+  await page(`document.querySelector('#plain').remove(); true`); await tap(180, 450); await sleep(1_200);
+};
+scene('2e commands in English, one right after another', async () => {
+  await there(); if (await high() > FULL) { await tap(180, 450); await until(async () => await high() < FULL); await sleep(1_200); }
+  await fresh(); await hit('globe'); await sleep(2_500); await shot('03i-english'); const words = ['git', 'ls', 'echo', 'pwd']; const wrong = [];
+  for (let i = 0; i < 20; i++) { const word = words[i % 4]; await heard(); await sh([...'ls\n', ...word].map((key) => `input tap ${keyAt(key).join(' ')}`).join('; ')); if (!await until(() => last() === word, 2_500)) wrong.push([word, last(), (await heard()).slice(0, 400)]); await press('interrupt'); await until(() => last() === ''); await sleep(300); }
+  note(`  the terminal: ${20 - wrong.length} of 20 whole${wrong.length ? `; the others ${JSON.stringify(wrong)}` : ''}`); note(`  the field: ${JSON.stringify((await seen()).field?.slice(-60))}`);
+  await plain('a plain field', 'ls\n', ''); await hit('globe'); await sleep(2_000); await shot('03j-pinyin');
 });
 scene('2b the keyboard, in English', async () => {
   await fresh('~/shop'); await hit('globe'); await sleep(2_000); await shot('03c-english');

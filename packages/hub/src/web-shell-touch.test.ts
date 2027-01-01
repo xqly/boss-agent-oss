@@ -77,26 +77,53 @@ function keyboard() {
   const sent: string[] = [];
   const pasted: string[] = [];
   let ctrl = false;
+  let value = '';
+  let cursor = 0;
+  /** Letters that the keyboard holds and has not written. It drops them when the field is changed under it. */
+  let held = '';
+  Object.defineProperties(field, {
+    value: { get: () => value, set: (text: string) => { value = text; cursor = text.length; held = ''; } },
+    selectionStart: { get: () => cursor },
+    selectionEnd: { get: () => cursor },
+    setSelectionRange: { value: (at: number) => { cursor = at; held = ''; } },
+  });
   createTyping({
     root: document.getElementById('root'), field,
     send: (data: string) => { sent.push(data); const taken = ctrl; ctrl = false; return taken; },
     paste: (text: string) => pasted.push(text),
   });
-  const fire = (type: string, fields: Record<string, unknown> = {}) => field.dispatchEvent(Object.assign(new window.Event(type, { bubbles: true, cancelable: true }), fields));
+  const fire = (type: string, fields: Record<string, unknown> = {}) => {
+    const event = Object.assign(new window.Event(type, { bubbles: true, cancelable: true }), fields);
+    field.dispatchEvent(event);
+    return event;
+  };
+  const become = (text: string, at: number, inputType: string, key = { key: 'Unidentified', keyCode: 229 }) => {
+    fire('keydown', key);
+    value = text;
+    cursor = at;
+    fire('input', { inputType });
+  };
+  const ran = () => value.slice(0, value.lastIndexOf('\n') + 1);
   return {
     sent, pasted,
-    /** The field's own words, without what stands for all before them. */
-    get words() { return field.value.slice(1); },
-    /** What the field becomes, from the words on. */
-    writes(words: string, inputType = 'insertCompositionText') {
-      fire('keydown', { key: 'Unidentified', keyCode: 229 });
-      field.value = field.value[0] + words;
-      fire('input', { inputType });
+    /** The field's own words, without the lines before them. */
+    get words() { return value.slice(ran().length); },
+    /** What its last line becomes. */
+    writes(words: string, inputType = 'insertCompositionText') { become(ran() + words, ran().length + words.length, inputType); },
+    /** What goes in where its cursor is. */
+    puts(text: string) { become(value.slice(0, cursor) + text + value.slice(cursor), cursor + text.length, 'insertText'); },
+    holds(letters: string) { held += letters; },
+    writesHeld() { const letters = held; held = ''; this.puts(letters); },
+    enter() {
+      // xterm.js empties its field for an Enter that reaches it.
+      if (!fire('keydown', { key: 'Enter', keyCode: 13 }).cancelBubble) field.value = '';
+      value = `${value.slice(0, cursor)}\n${value.slice(cursor)}`;
+      cursor++;
+      fire('input', { inputType: 'insertLineBreak' });
     },
-    erasesAll() {
-      field.value = '';
-      fire('input', { inputType: 'deleteContentBackward' });
-    },
+    erases(characters = 1) { become(value.slice(0, Math.max(0, cursor - characters)) + value.slice(cursor), Math.max(0, cursor - characters), 'deleteContentBackward'); },
+    /** Its own cursor keys. */
+    goesTo(at: number) { cursor = at; },
     arm() { ctrl = true; },
   };
 }
@@ -109,7 +136,7 @@ describe('a phone keyboard in the terminal', () => {
     k.writes('gti');
     k.writes('git ');
     assert.deepEqual(k.sent, ['g', 'ti', '\x7f\x7f', 'it ']);
-    k.erasesAll();
+    k.erases(9);
     assert.deepEqual(k.sent.slice(4), ['\x7f'.repeat(5)], 'what was in the Shell before the word could not be erased');
     k.writes('ls');
     assert.equal(k.sent.at(-1), 'ls');
@@ -127,11 +154,41 @@ describe('a phone keyboard in the terminal', () => {
   it('runs a line only for Enter: several lines at once are pasted', () => {
     const k = keyboard();
     k.writes('ls');
-    k.writes('ls\n', 'insertLineBreak');
+    k.enter();
     assert.deepEqual([k.sent, k.pasted, k.words], [['ls', '\r'], [], '']);
     k.writes('rm -r build\nrm -r dist\n', 'insertText');
     k.writes('one line with its end\n', 'insertFromPaste');
     assert.deepEqual(k.sent.slice(2), []);
     assert.deepEqual(k.pasted, ['rm -r build\nrm -r dist\n', 'one line with its end\n']);
+  });
+
+  it('keeps the letters that the keyboard holds while Enter runs the line before them', () => {
+    const k = keyboard();
+    for (const word of ['ls', 'git status', '你好']) {
+      k.writes(word);
+      k.holds('ec');
+      k.enter();
+      k.holds('ho');
+      k.writesHeld();
+      k.enter();
+      assert.deepEqual(k.sent.splice(0), [word, '\r', 'echo', '\r']);
+    }
+  });
+
+  it('changes the open line alone, wherever the keyboard goes in those that ran', () => {
+    const k = keyboard();
+    k.writes('ls');
+    k.enter();
+    k.writes('ab');
+    k.sent.length = 0;
+    k.goesTo(2);
+    k.puts('x');
+    assert.deepEqual(k.sent.splice(0), ['x']);
+    k.writes('ls');
+    k.enter();
+    k.sent.length = 0;
+    k.erases();
+    k.erases(4);
+    assert.deepEqual(k.sent, ['\x7f', '\x7f'], 'the Shell may have a line that the keyboard did not write');
   });
 });
