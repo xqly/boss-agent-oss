@@ -3,6 +3,7 @@ package dev.bossagent.android
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
@@ -267,7 +268,7 @@ class MainActivity : ComponentActivity() {
         keepKeyboardOut(view)
         view.webViewClient = PageClient()
         view.webChromeClient = Chrome()
-        // Only HQ's own page, in its top frame, can hand over a sign-in or ask for an update.
+        // Only HQ's own page, in its top frame, can hand over a sign-in, ask for an update or read the clipboard.
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             WebViewCompat.addWebMessageListener(view, "bossApp", setOf(hub.origin)) { _, message, sourceOrigin, isMainFrame, reply ->
                 if (isMainFrame && hub.owns(sourceOrigin.toString())) fromPage(message.data, reply)
@@ -296,8 +297,9 @@ class MainActivity : ComponentActivity() {
      * The page says that it is there, `{"t":"boot"}`, and hears the same back; has the app ask
      * for another address of HQ, `{"t":"address"}`; says who is signed in,
      * `{"t":"signin","token":…}` or `{"t":"signout"}`; asks which release the app is,
-     * `{"t":"app"}`; has it update itself, `{"t":"update"}`; or says whether Back has anywhere
-     * to go in it, `{"t":"back","can":…}`.
+     * `{"t":"app"}`; has it update itself, `{"t":"update"}`; asks for the words on the clipboard,
+     * `{"t":"clipboard"}`, when the Boss presses Paste in a terminal; or says whether Back has
+     * anywhere to go in it, `{"t":"back","can":…}`.
      */
     private fun fromPage(message: String?, reply: JavaScriptReplyProxy) {
         val said = try {
@@ -322,6 +324,10 @@ class MainActivity : ComponentActivity() {
                 page = reply
                 AppUpdate.start(this, hub)
             }
+            "clipboard" -> {
+                page = reply
+                tellPage(JSONObject().put("t", "clipboard").put("text", clipboardWords()).toString())
+            }
             "signin" -> {
                 val token = said.optString("token")
                 if (token.isEmpty()) return
@@ -337,6 +343,12 @@ class MainActivity : ComponentActivity() {
                 Notices.clear(this)
             }
         }
+    }
+
+    /** A WebView never lets a page read the clipboard (ADR-0058). Empty when it holds no words, such as a picture. */
+    private fun clipboardWords(): String {
+        val clip = getSystemService(ClipboardManager::class.java).primaryClip ?: return ""
+        return if (clip.itemCount > 0) clip.getItemAt(0).text?.toString().orEmpty() else ""
     }
 
     private fun tellPage(message: String) {

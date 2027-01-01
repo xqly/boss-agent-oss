@@ -9,6 +9,7 @@
  * and no words, and every message to or from it is checked against this origin and
  * that frame.
  */
+import { touchKeyboard } from './boxes.js';
 import { backoff, closeOutcome, errorText, shellLabel, shellUrl } from './logic.js';
 
 /** Views kept connected at once; showing another lets the least recently shown go. */
@@ -20,6 +21,16 @@ const FRAME_READY_MS = 15_000;
 /** Typed or pasted bytes, in pieces well inside the Hub's 64 KiB frame. */
 const SEND_CHUNK = 32 * 1024;
 const HISTORY_LINES = 5000;
+/** Where this browser keeps how the terminals' text is shown: `{size, wrap}`. */
+const TEXT_KEY = 'boss.hub.terminalText';
+/** Its size, in pixels: a phone's is the smallest that reads well, for the columns it leaves room for. */
+const TEXT_SIZE = { phone: 11, wide: 13 };
+/** What a phone has beside a terminal's rows and columns: the bar, the extra keys and the room round the text. */
+const PHONE_ROOM = { across: 10, down: 48 + 45 + 6 };
+/** A key that is held down types again and again, as a keyboard's does. */
+const HELD_MS = 400;
+const AGAIN_MS = 60;
+const REPEATS = new Set(['up', 'down', 'left', 'right', 'pageup', 'pagedown']);
 
 const STATE_KEYS = {
   connecting: 'web.shell.state.connecting',
@@ -34,7 +45,7 @@ const STATE_TONES = { connecting: 'state-working', connected: 'state-settled', r
 
 /** The terminal's colours, from the page's own tokens in either scheme. */
 const THEME = {
-  background: '--term-bg', foreground: '--term-fg', cursor: '--term-cursor', cursorAccent: '--term-bg',
+  background: '--term-bg', foreground: '--term-fg', cursor: '--term-cursor', cursorAccent: '--term-bg', handle: '--live',
   selectionBackground: '--term-selection', selectionForeground: '--term-selection-fg',
   black: '--term-black', red: '--term-red', green: '--term-green', yellow: '--term-yellow', blue: '--term-blue', magenta: '--term-magenta', cyan: '--term-cyan', white: '--term-white',
   brightBlack: '--term-bright-black', brightRed: '--term-bright-red', brightGreen: '--term-bright-green', brightYellow: '--term-bright-yellow',
@@ -42,7 +53,7 @@ const THEME = {
 };
 
 export function createShellViews(options) {
-  const { root, t, api, getToken, confirm, onChange, onClosed, unauthorized, submissionId } = options;
+  const { root, t, api, getToken, confirm, onChange, onClosed, onLayer, unauthorized, submissionId } = options;
   const win = options.window ?? globalThis.window;
   const doc = options.document ?? root.ownerDocument;
   const WebSocketImpl = options.WebSocketImpl ?? win.WebSocket;
@@ -52,6 +63,10 @@ export function createShellViews(options) {
     frame.src = new URL('./shell.html', import.meta.url).href;
     return frame;
   });
+  const readClipboard = options.readClipboard ?? (() => win.navigator.clipboard.readText());
+  const storage = options.storage ?? win.localStorage;
+  /** The one keyboard is on the screen, and takes half of it: it opens when the Boss asks for it. */
+  const touch = touchKeyboard(win);
   const part = (name) => root.querySelector(`[data-shell="${name}"]`);
   const encoder = new TextEncoder();
   /** Each Node's Shells as it last said: `{status, shells, limit, at, error, loading}`. */
@@ -61,8 +76,60 @@ export function createShellViews(options) {
   let visible = false;
   let suspended = false;
   let confirming = false;
+  let pasting = false;
   let flash = null;
   let flashTimer = null;
+  const text = readText();
+
+  /* ── how the text is shown ─────────────────────────────────────────── */
+
+  const onPhone = () => win.matchMedia?.('(max-width: 760px)').matches === true;
+
+  function readText() {
+    let kept = null;
+    try {
+      kept = JSON.parse(storage?.getItem(TEXT_KEY) ?? 'null');
+    } catch {
+      // What cannot be read is as if it had never been kept.
+    }
+    return { size: Number.isFinite(kept?.size) ? kept.size : null, wrap: kept?.wrap !== false };
+  }
+
+  const textSize = () => text.size ?? (onPhone() ? TEXT_SIZE.phone : TEXT_SIZE.wide);
+
+  /** Every live terminal shows its text the same way, and so does the next one. */
+  function setText(change, from = null) {
+    Object.assign(text, change);
+    try {
+      storage?.setItem(TEXT_KEY, JSON.stringify(text));
+    } catch {
+      // A full or refused store keeps it for this page only.
+    }
+    for (const view of views.values()) if (view !== from && view.opened) toFrame(view, 'text', { size: textSize(), wrap: text.wrap });
+    renderText();
+  }
+
+  function renderText() {
+    part('size').textContent = String(textSize());
+    part('wrap').setAttribute('aria-pressed', String(text.wrap));
+  }
+
+  /**
+   * The size a phone shows a new terminal at, so that it prints its first lines for it. A Shell
+   * that is made narrower afterwards has its prompt twice: bash writes it again under what it wrapped over.
+   */
+  function startSize() {
+    if (!onPhone()) return {};
+    const probe = doc.createElement('span');
+    Object.assign(probe.style, { position: 'absolute', visibility: 'hidden', whiteSpace: 'pre', lineHeight: 'normal', fontFamily: font(), fontSize: `${textSize()}px` });
+    probe.textContent = 'W'.repeat(100);
+    doc.body.append(probe);
+    const { width, height } = probe.getBoundingClientRect();
+    probe.remove();
+    const cols = Math.floor((win.innerWidth - PHONE_ROOM.across) / (width / 100));
+    const rows = Math.floor((win.innerHeight - PHONE_ROOM.down) / Math.ceil(height));
+    return cols >= 20 && rows >= 5 ? { cols: Math.min(500, text.wrap ? cols : Math.max(cols, 120)), rows: Math.min(200, rows) } : {};
+  }
 
   /* ── lists ─────────────────────────────────────────────────────────── */
 
@@ -105,9 +172,9 @@ export function createShellViews(options) {
     let view = views.get(key);
     if (!view) {
       view = {
-        key, node, shellId, frame: null, socket: null, ready: false, opened: false, attached: false, everAttached: false,
+        key, node, shellId, frame: null, socket: null, refill: null, ready: false, opened: false, attached: false, everAttached: false,
         state: 'connecting', note: null, retry: false, attempt: 0, timer: null, frameTimer: null,
-        size: { cols: 120, rows: 32 }, selection: '', ctrl: false, used: 0, closing: false, error: null,
+        size: { cols: 120, rows: 32 }, selection: '', chosen: null, newest: true, ctrl: false, used: 0, closing: false, error: null,
       };
       views.set(key, view);
       mount(view);
@@ -138,11 +205,8 @@ export function createShellViews(options) {
 
   function release(view) {
     views.delete(view.key);
-    clearTimeout(view.timer);
     clearTimeout(view.frameTimer);
-    const socket = view.socket;
-    view.socket = null;
-    socket?.close(1000);
+    hangUp(view);
     view.frame?.remove();
     if (current === view.key) current = null;
   }
@@ -153,6 +217,11 @@ export function createShellViews(options) {
   function theme() {
     const style = win.getComputedStyle(doc.documentElement);
     return Object.fromEntries(Object.entries(THEME).map(([key, name]) => [key, style.getPropertyValue(name).trim()]).filter(([, value]) => value));
+  }
+
+  /** Puts the keyboard back in the terminal, where that does not bring one up over it. */
+  function refocus(view) {
+    if (!touch) toFrame(view, 'focus');
   }
 
   function font() {
@@ -178,37 +247,65 @@ export function createShellViews(options) {
     clearTimeout(view.timer);
     view.timer = null;
     if (suspended || !view.opened || view.socket || !views.has(view.key)) return;
-    const socket = new WebSocketImpl(shellUrl(location));
-    socket.binaryType = 'arraybuffer';
-    view.socket = socket;
     view.attached = false;
     view.state = view.everAttached ? 'reconnecting' : 'connecting';
     view.note = null;
     view.error = null;
     view.retry = false;
+    view.socket = dial(view);
     render();
+  }
+
+  /** The frame's history may have gaps. Another connection brings it whole, and takes over from this one. */
+  function refill(view) {
+    if (!suspended && view.attached && !view.refill) view.refill = dial(view);
+  }
+
+  function hangUp(view) {
+    clearTimeout(view.timer);
+    const sockets = [view.socket, view.refill];
+    view.socket = null;
+    view.refill = null;
+    view.attached = false;
+    for (const socket of sockets) socket?.close(1000);
+  }
+
+  function dial(view) {
+    const socket = new WebSocketImpl(shellUrl(location));
+    socket.binaryType = 'arraybuffer';
+    let size = null;
     socket.addEventListener('open', () => {
-      if (view.socket !== socket) return;
-      socket.send(JSON.stringify({ t: 'auth', token: getToken(), node: view.node, shell: view.shellId, cols: view.size.cols, rows: view.size.rows, history: HISTORY_LINES }));
+      if (view.socket !== socket && view.refill !== socket) return;
+      size = view.size;
+      socket.send(JSON.stringify({ t: 'auth', token: getToken(), node: view.node, shell: view.shellId, cols: size.cols, rows: size.rows, history: HISTORY_LINES }));
     });
     socket.addEventListener('message', (event) => {
-      if (view.socket !== socket) return;
+      if (view.socket !== socket && view.refill !== socket) return;
       if (typeof event.data === 'string') {
         let frame;
         try { frame = JSON.parse(event.data); } catch { return; }
         if (frame?.t !== 'attached') return;
+        if (view.refill === socket) {
+          const last = view.socket;
+          view.refill = null;
+          view.socket = socket;
+          last?.close(1000);
+        }
         view.attached = true;
         view.everAttached = true;
         view.attempt = 0;
         view.state = 'connected';
-        // What follows is the Shell's scrollback, then its screen: start clean.
+        // What follows is the Shell's whole scrollback, then its screen, in place of what is there.
         toFrame(view, 'reset');
+        // A keyboard may have come or gone since it was asked for.
+        if (view.size.cols !== size.cols || view.size.rows !== size.rows) socket.send(JSON.stringify({ t: 'resize', ...view.size }));
         render();
         return;
       }
-      if (event.data instanceof ArrayBuffer) toFrame(view, 'output', { data: event.data }, [event.data]);
+      if (event.data instanceof ArrayBuffer && view.socket === socket) toFrame(view, 'output', { data: event.data }, [event.data]);
     });
     socket.addEventListener('close', (event) => {
+      if (view.refill === socket) view.refill = null;
       if (view.socket !== socket) return;
       view.socket = null;
       view.attached = false;
@@ -225,6 +322,7 @@ export function createShellViews(options) {
       if (outcome.reconnect && !suspended) view.timer = setTimeout(() => connect(view), backoff(view.attempt++));
       render();
     });
+    return socket;
   }
 
   function send(view, bytes) {
@@ -243,12 +341,12 @@ export function createShellViews(options) {
       case 'ready':
         view.ready = true;
         clearTimeout(view.frameTimer);
-        toFrame(view, 'init', { theme: theme(), fontFamily: font(), fontSize: 13, label: t('web.shell.input'), visible: shows(view) });
+        toFrame(view, 'init', { theme: theme(), fontFamily: font(), fontSize: textSize(), wrap: text.wrap, label: t('web.shell.input'), visible: shows(view) });
         return;
       case 'opened':
         if (Number.isInteger(message.cols) && Number.isInteger(message.rows)) view.size = { cols: message.cols, rows: message.rows };
         view.opened = true;
-        if (shows(view)) toFrame(view, 'focus');
+        if (shows(view)) refocus(view);
         connect(view);
         return;
       case 'data':
@@ -267,6 +365,17 @@ export function createShellViews(options) {
         return;
       case 'selection':
         view.selection = typeof message.text === 'string' ? message.text : '';
+        choose(view, message.finger === true && view.selection ? { address: webAddress(message.address) } : null);
+        return;
+      case 'place':
+        view.newest = message.newest !== false;
+        render();
+        return;
+      case 'history':
+        refill(view);
+        return;
+      case 'text':
+        if (Number.isFinite(message.size) && message.size !== textSize()) setText({ size: message.size }, view);
         return;
       case 'ctrl':
         view.ctrl = message.armed === true;
@@ -295,6 +404,30 @@ export function createShellViews(options) {
     render();
   }
 
+  /** An address the page may open: a web page's, whatever the terminal says it is. */
+  function webAddress(address) {
+    try {
+      const { protocol, href, host } = new URL(address);
+      return ['http:', 'https:'].includes(protocol) ? { href, host } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** What a finger has chosen can be copied or opened from the row of keys; Back lets it go first. */
+  function choose(view, chosen) {
+    const was = !!view.chosen;
+    view.chosen = chosen;
+    if (!shows(view)) return;
+    if (!!chosen !== was) onLayer?.('shell-chosen', !!chosen, () => letGo(view));
+    render();
+  }
+
+  function letGo(view) {
+    toFrame(view, 'clear');
+    choose(view, null);
+  }
+
   async function copy() {
     const view = currentView();
     if (!view?.selection) return say('web.shell.selectFirst');
@@ -317,19 +450,36 @@ export function createShellViews(options) {
     } catch {
       say('web.once.copyFailed');
     }
-    toFrame(view, 'focus');
+    if (view.chosen) letGo(view);
+    refocus(view);
   }
 
   async function paste() {
     const view = currentView();
     if (!view) return;
     try {
-      const text = await win.navigator.clipboard.readText();
-      if (text) toFrame(view, 'paste', { text });
+      const words = await readClipboard();
+      if (words) toFrame(view, 'paste', { text: words });
+      else say('web.shell.pasteEmpty');
     } catch {
+      // The Boss can still paste into a box, and the box into the terminal.
+      if (touch) return askPaste();
       say('web.shell.pasteFailed');
     }
-    toFrame(view, 'focus');
+    refocus(view);
+  }
+
+  function askPaste(open = true) {
+    pasting = open;
+    part('pasted').value = '';
+    render();
+    if (open) part('pasted').focus({ preventScroll: true });
+  }
+
+  function pasteIn(words) {
+    const view = currentView();
+    askPaste(false);
+    if (view && words) toFrame(view, 'paste', { text: words });
   }
 
   function askClose() {
@@ -358,8 +508,17 @@ export function createShellViews(options) {
   }
 
   function renderKeys() {
-    const ctrl = part('keys')?.querySelector('[data-key="ctrl"]');
-    if (ctrl) ctrl.setAttribute('aria-pressed', String(currentView()?.ctrl === true));
+    const view = currentView();
+    part('keys').hidden = pasting || !!view?.chosen;
+    part('keys').querySelector('[data-key="ctrl"]').setAttribute('aria-pressed', String(view?.ctrl === true));
+    part('pasting').hidden = !pasting;
+    part('chosen').hidden = pasting || !view?.chosen;
+    const address = view?.chosen?.address ?? null;
+    part('address').hidden = !address;
+    if (address) {
+      part('address').href = address.href;
+      part('address').textContent = t('web.shell.openAddress', { host: address.host });
+    }
   }
 
   function render() {
@@ -373,10 +532,14 @@ export function createShellViews(options) {
     chip.className = `session-state ${STATE_TONES[view.state] ?? ''}`;
     const note = flash ? t(flash) : view.error ?? (view.note ? t(view.note) : '');
     part('note').textContent = note;
-    part('note').hidden = !note;
+    part('notice').hidden = !note;
     part('retry').hidden = !view.retry;
+    // What is typed into it now goes nowhere.
+    part('stage').classList.toggle('away', view.state !== 'connected');
+    part('newest').hidden = view.newest;
     part('close').disabled = view.closing || view.state === 'ended';
     part('paste').hidden = !(win.isSecureContext && win.navigator.clipboard?.readText);
+    renderText();
     const holder = part('confirm');
     while (holder.firstChild) holder.firstChild.remove();
     holder.hidden = !confirming;
@@ -399,21 +562,73 @@ export function createShellViews(options) {
     if (!view.opened) return render();
     connect(view);
   });
-  // A key bar button must leave the keyboard where it was: in the terminal.
-  part('keys').addEventListener('pointerdown', (event) => {
-    if (event.target.closest?.('button')) event.preventDefault();
+  part('newest').addEventListener('click', () => {
+    const view = currentView();
+    if (view) toFrame(view, 'newest');
   });
+  part('smaller').addEventListener('click', () => setText({ size: Math.max(8, textSize() - 1) }));
+  part('larger').addEventListener('click', () => setText({ size: Math.min(20, textSize() + 1) }));
+  part('wrap').addEventListener('click', () => setText({ wrap: !text.wrap }));
+
+  /* A press on the row of keys leaves the keyboard as it is: in the terminal, or put away. */
+  let held = null;
+  const lifted = () => {
+    clearTimeout(held);
+    held = null;
+  };
+  const pressed = (event) => event.target.closest?.('button[data-key]');
+  const again = (key) => {
+    const view = currentView();
+    if (view) toFrame(view, 'key', { key });
+    held = setTimeout(() => again(key), AGAIN_MS);
+  };
+  let repeated = false;
+  for (const name of ['keys', 'chosen']) {
+    part(name).addEventListener('pointerdown', (event) => { if (event.target.closest?.('button')) event.preventDefault(); });
+    part(name).addEventListener('contextmenu', (event) => { if (touch) event.preventDefault(); });
+  }
+  part('keys').addEventListener('pointerdown', (event) => {
+    const key = pressed(event)?.dataset.key;
+    lifted();
+    repeated = false;
+    if (REPEATS.has(key)) held = setTimeout(() => { repeated = true; again(key); }, HELD_MS);
+  });
+  for (const type of ['pointerup', 'pointercancel', 'pointerleave']) part('keys').addEventListener(type, lifted);
   part('keys').addEventListener('click', (event) => {
-    const button = event.target.closest?.('button[data-key]');
+    const button = pressed(event);
     const view = currentView();
     if (!button || !view) return;
-    if (button.dataset.key === 'ctrl') {
+    const { key } = button.dataset;
+    if (repeated) repeated = false;
+    else if (key === 'paste') void paste();
+    else if (key === 'ctrl') {
       view.ctrl = !view.ctrl;
       toFrame(view, 'ctrl', { armed: view.ctrl });
       renderKeys();
-    } else toFrame(view, 'key', { key: button.dataset.key });
-    toFrame(view, 'focus');
+      // The letter it goes with has to be typed.
+      if (view.ctrl) toFrame(view, 'focus');
+    } else toFrame(view, 'key', { key });
+    if (key !== 'paste') refocus(view);
   });
+  part('chosen').addEventListener('click', (event) => {
+    const action = event.target.closest?.('button[data-chosen]')?.dataset.chosen;
+    const view = currentView();
+    if (!view || !action) return;
+    if (action === 'copy') void copy();
+    else if (action === 'all') toFrame(view, 'all');
+    else letGo(view);
+  });
+  part('address').addEventListener('click', () => {
+    const view = currentView();
+    // The link's own press comes first.
+    if (view) setTimeout(() => letGo(view), 0);
+  });
+  part('pasted').addEventListener('paste', (event) => {
+    event.preventDefault();
+    pasteIn(event.clipboardData?.getData('text/plain') ?? '');
+  });
+  part('paste-in').addEventListener('click', () => pasteIn(part('pasted').value));
+  part('paste-cancel').addEventListener('click', () => askPaste(false));
 
   return {
     /** A Node's Shells as last listed, or null when never asked. */
@@ -423,7 +638,7 @@ export function createShellViews(options) {
     /** Opens a new Shell on a Node, in `cwd` or its home: `{shellId}` or `{error}`. */
     /** `login` names an agent whose own sign-in the new Shell starts with (ADR-0050). */
     async open(node, cwd = null, login = null) {
-      const response = await api('POST', `/api/v1/nodes/${encodeURIComponent(node)}/shells`, { cwd, ...(login ? { login } : {}) }, submissionId?.());
+      const response = await api('POST', `/api/v1/nodes/${encodeURIComponent(node)}/shells`, { cwd, ...startSize(), ...(login ? { login } : {}) }, submissionId?.());
       if (response.status !== 200 && response.status !== 201) return { error: response.status === 0 ? t('web.outcome.offlineNotSent') : errorText(response.status, response.body) };
       void refresh(node);
       return { shellId: response.body.shell.shell_id };
@@ -431,17 +646,23 @@ export function createShellViews(options) {
     /** Shows a Shell, attaching it if it is not live already. */
     show(node, shellId) {
       confirming = false;
+      pasting = false;
       const view = viewOf(node, shellId);
       current = view.key;
       applyVisibility();
       render();
-      if (view.ready) toFrame(view, 'focus');
+      if (view.ready) refocus(view);
       return view;
     },
     /** Whether the Shell view is on screen; its views stay connected either way. */
     visible(shown) {
+      const view = currentView();
+      if (!shown && view?.chosen) letGo(view);
       visible = shown;
-      if (!shown) confirming = false;
+      if (!shown) {
+        confirming = false;
+        pasting = false;
+      }
       applyVisibility();
     },
     get current() {
@@ -457,13 +678,7 @@ export function createShellViews(options) {
     /** The page is going into the back-forward cache, or coming back from it. */
     suspend() {
       suspended = true;
-      for (const view of views.values()) {
-        clearTimeout(view.timer);
-        const socket = view.socket;
-        view.socket = null;
-        view.attached = false;
-        socket?.close(1000);
-      }
+      for (const view of views.values()) hangUp(view);
     },
     resume() {
       suspended = false;

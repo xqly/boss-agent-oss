@@ -1226,12 +1226,38 @@ fieldset > p { margin-bottom: 4px; }
 .content:has(> #task:not([hidden])), .content:has(> #shell:not([hidden])) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
 /* A Shell fills the work: its frames stack in one place and are never moved, which would reload them. */
 .content > #shell:not([hidden]) { display: flex; flex-direction: column; flex: 1; min-height: 0; max-width: none; }
-/* Its name is the bar's last crumb, and its state and buttons stand in the bar (ADR-0045). */
-#shell > .confirm-row, #shell-confirm:not([hidden]), #shell-note:not([hidden]) { margin: 12px 20px 0; }
-.shell-frames { position: relative; flex: 1; min-height: 0; margin: 12px; border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; background: var(--term-bg); }
+/* Its name is the bar's last crumb, and its state and buttons stand in the bar (ADR-0045). What is said of it lies over it:
+   above it, a line that came and went would give the Shell another size each time. */
+.shell-stage { position: relative; flex: 1; min-height: 0; margin: 12px; border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; background: var(--term-bg); }
+.shell-frames { position: absolute; inset: 0; }
 .shell-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; visibility: hidden; }
 .shell-frame.current { visibility: visible; }
-.shell-keys { display: none; }
+/* What is typed now goes nowhere. */
+.shell-stage.away > .shell-frames { opacity: .5; }
+.shell-notice:not([hidden]) {
+  position: absolute; z-index: 2; top: 10px; left: 50%; translate: -50%; display: flex; align-items: center; gap: 4px;
+  width: max-content; max-width: calc(100% - 24px); padding: 0 14px; border: 1px solid var(--line); border-radius: var(--radius-lg);
+  background: var(--panel); box-shadow: var(--shadow-md); font-size: 13px; line-height: 20px; pointer-events: none;
+}
+.shell-notice > p { margin: 0; padding: 7px 0; }
+.shell-notice > button { margin-right: -12px; pointer-events: auto; }
+.shell-confirm:not([hidden]) { position: absolute; z-index: 3; top: 10px; left: 50%; translate: -50%; width: min(480px, calc(100% - 20px)); }
+.shell-confirm > .confirm-row { margin: 0; border: 1px solid var(--line); background: var(--panel); box-shadow: var(--shadow-md); }
+/* A phone's: its text, the keys its keyboard has not, and what a finger chose (ADR-0058). */
+.shell-size, #shell-wrap, .shell-keys, .shell-stage > .jump { display: none; }
+.shell-keys { align-items: center; gap: 4px; margin: -4px 12px 8px; overflow-x: auto; scrollbar-width: none; }
+.shell-keys > :is(button, a) {
+  position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; min-width: 34px; height: 36px; min-height: 36px; padding: 0 7px;
+  border: 0; border-radius: var(--radius-md); background: var(--sunken); box-shadow: none; color: var(--text); font-size: 13px; font-weight: 500; text-decoration: none; white-space: nowrap;
+}
+.shell-keys > [hidden] { display: none; }
+.shell-keys > :is(button, a):active { background: var(--line-strong); }
+.shell-keys > button[aria-pressed="true"] { background: var(--primary); color: var(--primary-ink); }
+/* It looks 36px high and takes the whole row. */
+.shell-keys > :is(button, a)::after { content: ''; position: absolute; inset: -4px -2px; }
+.shell-pasting:not([hidden]) { display: flex; align-items: center; gap: 4px; margin: -4px 12px 8px; }
+.shell-pasting > textarea { flex: 1; min-width: 0; height: 36px; min-height: 36px; padding: 7px 10px; resize: none; line-height: 20px; }
+.shell-pasting > button { height: 36px; min-height: 36px; }
 .node-projects .shell-entry { display: flex; align-items: center; gap: 8px; }
 .node-projects .shell-entry .icon { order: 1; color: var(--muted); }
 .node-projects .shell-entry .project-name { flex: 1; min-width: 0; font-size: 13px; }
@@ -1719,11 +1745,11 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
 }
 
 @media (any-pointer: coarse) {
-  /* A phone keyboard has no Esc, Tab, Ctrl or arrows; the Shell gets them here. */
-  .shell-keys { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 12px; }
-  .shell-keys button { min-width: 44px; justify-content: center; }
-  .shell-keys button[aria-pressed="true"] { background: var(--primary); color: var(--primary-ink); }
+  .shell-keys:not([hidden]) { display: flex; }
+  .shell-stage > .jump:not([hidden]) { display: inline-flex; left: auto; right: 12px; transform: none; }
 }
+/* Both are in the rows under the terminal. */
+@media (max-width: 760px) and (any-pointer: coarse) { #view-menu :is(#shell-copy, #shell-paste) { display: none; } }
 
 /* ── Your Nodes, your account, the Admin's page ─────────────────────────── */
 
@@ -2083,6 +2109,27 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
   .crumb-sub { font-size: 12px; }
   .app:is([data-view=task], [data-view=new], [data-view=shell]) .navigation-toggle#navigation-open, .app[data-view=new] #open-tabs-toggle { display: none; }
   .app[data-view]:not([data-view=task]) .panel-toggle { display: none !important; }
+
+  /*
+   * A terminal has the whole width (ADR-0058): each column counts. Its state stands under its name in the bar,
+   * and its text is sized from ⋮.
+   */
+  #shell:not([hidden]) { padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .shell-stage { margin: 0; border: 0; border-radius: 0; }
+  .shell-confirm:not([hidden]) { top: auto; bottom: 10px; }
+  :is(.shell-keys, .shell-pasting):not([hidden]) { height: 44px; margin: 0; padding: 0 6px; border-top: 1px solid var(--line); background: var(--bg); }
+  #view-menu #shell-state, #shell-close > .icon { display: none; }
+  .crumb-state.state-working { --sc: var(--hue-blue); }
+  .crumb-state.state-settled { --sc: var(--hue-green); }
+  .crumb-state.tone-warn { --sc: var(--hue-amber); }
+  .crumb-state.tone-error { --sc: var(--hue-red); }
+  .shell-size { display: flex; align-items: center; min-height: var(--control-size); padding-left: 8px; font-size: 13px; }
+  .shell-size > span { flex: 1; }
+  .shell-size > output { min-width: 2ch; font-variant-numeric: tabular-nums; text-align: center; }
+  #view-menu:popover-open .shell-size > button { width: var(--control-size); justify-content: center; padding: 0; }
+  #shell-wrap { display: inline-flex; }
+  #view-menu:popover-open #shell-wrap { justify-content: space-between; padding-right: 14px; }
+  #shell-wrap:not([aria-pressed="true"]) > .icon { visibility: hidden; }
   .when-more { display: block; }
   .panel-toggle .when-panel { display: none; }
   .topbar .icon-button > .icon { width: 20px; height: 20px; }

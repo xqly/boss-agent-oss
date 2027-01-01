@@ -1409,6 +1409,7 @@
       "unknown": "백그라운드 상태 확인 필요"
     },
     "shell": {
+      "title": "터미널",
       "unsupported": "터미널을 사용하려면 이 리더의 Boss Agent를 업데이트하세요.",
       "status": {
         "disabled": "이 리더의 설정에서 터미널이 꺼져 있습니다.",
@@ -1434,6 +1435,16 @@
       "selectFirst": "먼저 터미널에서 텍스트를 선택하세요.",
       "paste": "붙여넣기",
       "pasteFailed": "브라우저가 클립보드 읽기를 허용하지 않았습니다.",
+      "pasteEmpty": "클립보드에 텍스트가 없습니다.",
+      "pasteHere": "여기에 붙여넣기",
+      "chosen": "선택한 텍스트",
+      "selectAll": "모두 선택",
+      "openAddress": "{host} 열기",
+      "cancel": "취소",
+      "textSize": "글자 크기",
+      "smaller": "글자 작게",
+      "larger": "글자 크게",
+      "wrap": "자동 줄바꿈",
       "retry": "다시 시도",
       "state": {
         "connecting": "연결 중…",
@@ -1451,7 +1462,14 @@
         "left": "왼쪽 화살표",
         "up": "위쪽 화살표",
         "down": "아래쪽 화살표",
-        "right": "오른쪽 화살표"
+        "right": "오른쪽 화살표",
+        "interrupt": "Ctrl+C",
+        "return": "Enter 키",
+        "backtab": "⇧Tab",
+        "pageUp": "PgUp",
+        "pageDown": "PgDn",
+        "home": "Home",
+        "end": "End"
       }
     },
     "assistant": {

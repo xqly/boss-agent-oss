@@ -102,6 +102,8 @@ object AppUpdate {
             .put("name", info.versionName ?: "")
             // A debug build is another app beside the release one (ADR-0048): HQ's package is not its own.
             .put("updates", !debuggable(context))
+            // An app from before this leaves the page to ask for the words in a box (ADR-0058).
+            .put("clipboard", true)
             .toString()
     }
 

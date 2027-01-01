@@ -74,7 +74,14 @@
             <span id="shell-state" data-shell="state" class="session-state" role="status"></span>
             <button id="shell-copy" data-shell="copy" type="button" class="ghost"><span class="icon" data-icon="copy"></span><span data-i18n="web.once.copy">Copy</span></button>
             <button id="shell-paste" data-shell="paste" type="button" class="ghost" hidden data-i18n="web.shell.paste">Paste</button>
-            <button id="shell-retry" data-shell="retry" type="button" class="ghost" hidden data-i18n="web.shell.retry">Retry</button>
+            <!-- On a phone, whose screen is the terminal's: how its text is shown (ADR-0058). -->
+            <div class="shell-size" role="group" aria-labelledby="shell-size-label">
+              <span id="shell-size-label" data-i18n="web.shell.textSize">Text size</span>
+              <button type="button" data-shell="smaller" data-stay class="ghost icon-button" data-i18n-aria-label="web.shell.smaller" aria-label="Smaller"><span class="icon" data-icon="minus"></span></button>
+              <output data-shell="size"></output>
+              <button type="button" data-shell="larger" data-stay class="ghost icon-button" data-i18n-aria-label="web.shell.larger" aria-label="Larger"><span class="icon" data-icon="plus"></span></button>
+            </div>
+            <button id="shell-wrap" data-shell="wrap" type="button" class="ghost" aria-pressed="true"><span data-i18n="web.shell.wrap">Wrap long lines</span><span class="icon" data-icon="check"></span></button>
             <button id="shell-close" data-shell="close" type="button" class="ghost"><span class="icon" data-icon="x"></span><span data-i18n="web.shell.close">Close terminal</span></button>
           </div>
           <div class="bar-actions" data-view="manage">
@@ -486,17 +493,49 @@
             <p id="shell-node" data-shell="node"></p>
             <h2 id="shell-title" data-shell="title"></h2>
           </div>
-          <div id="shell-confirm" data-shell="confirm" hidden></div>
-          <p id="shell-note" data-shell="note" class="note" role="status" hidden></p>
-          <div id="shell-frames" data-shell="frames" class="shell-frames"></div>
+          <div id="shell-stage" data-shell="stage" class="shell-stage">
+            <div id="shell-frames" data-shell="frames" class="shell-frames"></div>
+            <!-- These lie over the terminal: what came and went above it would make it shorter and taller again. -->
+            <div id="shell-notice" data-shell="notice" class="shell-notice" hidden>
+              <p id="shell-note" data-shell="note" role="status"></p>
+              <button id="shell-retry" data-shell="retry" type="button" class="ghost" hidden data-i18n="web.shell.retry">Retry</button>
+            </div>
+            <div id="shell-confirm" data-shell="confirm" class="shell-confirm" hidden></div>
+            <button id="shell-newest" data-shell="newest" type="button" class="jump" hidden><span class="icon" data-icon="arrow-down"></span><span class="visually-hidden" data-i18n="web.task.jumpLatest">Jump to latest</span></button>
+          </div>
+          <!-- The keys a phone's keyboard has not, the ones pressed most first. -->
           <div id="shell-keys" data-shell="keys" class="shell-keys" role="toolbar" aria-label="Extra keys" data-i18n-aria-label="web.shell.keys.label">
             <button type="button" data-key="escape" data-i18n="web.shell.keys.escape">Esc</button>
             <button type="button" data-key="tab" data-i18n="web.shell.keys.tab">Tab</button>
             <button type="button" data-key="ctrl" aria-pressed="false" data-i18n="web.shell.keys.ctrl">Ctrl</button>
-            <button type="button" data-key="left" aria-label="Left arrow" data-i18n-aria-label="web.shell.keys.left"><span class="icon" data-icon="chevron-left"></span></button>
+            <button type="button" data-key="interrupt" data-i18n="web.shell.keys.interrupt">Ctrl+C</button>
+            <button type="button" data-key="paste" data-i18n="web.shell.paste">Paste</button>
             <button type="button" data-key="up" aria-label="Up arrow" data-i18n-aria-label="web.shell.keys.up"><span class="icon" data-icon="arrow-up"></span></button>
             <button type="button" data-key="down" aria-label="Down arrow" data-i18n-aria-label="web.shell.keys.down"><span class="icon" data-icon="arrow-down"></span></button>
-            <button type="button" data-key="right" aria-label="Right arrow" data-i18n-aria-label="web.shell.keys.right"><span class="icon" data-icon="chevron-right"></span></button>
+            <button type="button" data-key="return" aria-label="Enter" data-i18n-aria-label="web.shell.keys.return"><span class="icon" data-icon="corner-down-left"></span></button>
+            <button type="button" data-key="left" aria-label="Left arrow" data-i18n-aria-label="web.shell.keys.left"><span class="icon" data-icon="arrow-left"></span></button>
+            <button type="button" data-key="right" aria-label="Right arrow" data-i18n-aria-label="web.shell.keys.right"><span class="icon" data-icon="arrow-right"></span></button>
+            <button type="button" data-key="/">/</button>
+            <button type="button" data-key="-">-</button>
+            <button type="button" data-key="|">|</button>
+            <button type="button" data-key="~">~</button>
+            <button type="button" data-key="backtab" data-i18n="web.shell.keys.backtab">⇧Tab</button>
+            <button type="button" data-key="pageup" data-i18n="web.shell.keys.pageUp">PgUp</button>
+            <button type="button" data-key="pagedown" data-i18n="web.shell.keys.pageDown">PgDn</button>
+            <button type="button" data-key="home" data-i18n="web.shell.keys.home">Home</button>
+            <button type="button" data-key="end" data-i18n="web.shell.keys.end">End</button>
+          </div>
+          <!-- In their place: what can be done with the text a finger has chosen, and a box to paste into where the page may not read the clipboard. -->
+          <div id="shell-chosen" data-shell="chosen" class="shell-keys" role="toolbar" aria-label="Selected text" data-i18n-aria-label="web.shell.chosen" hidden>
+            <a data-shell="address" target="_blank" rel="noopener noreferrer" hidden></a>
+            <button type="button" data-chosen="copy" data-i18n="web.once.copy">Copy</button>
+            <button type="button" data-chosen="all" data-i18n="web.shell.selectAll">Select all</button>
+            <button type="button" data-chosen="cancel" data-i18n="web.shell.cancel">Cancel</button>
+          </div>
+          <div id="shell-pasting" data-shell="pasting" class="shell-pasting" hidden>
+            <textarea id="shell-pasted" data-shell="pasted" data-enter="newline" rows="1" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste here" data-i18n-placeholder="web.shell.pasteHere" aria-label="Paste here" data-i18n-aria-label="web.shell.pasteHere"></textarea>
+            <button type="button" data-shell="paste-in" class="primary" data-i18n="web.shell.paste">Paste</button>
+            <button type="button" data-shell="paste-cancel" class="ghost icon-button" aria-label="Cancel" data-i18n-aria-label="web.shell.cancel"><span class="icon" data-icon="x"></span></button>
           </div>
         </section>
 

@@ -766,8 +766,9 @@ function tellApp(message) {
 }
 
 /**
- * What the Android app says back (ADR-0048): which release it is, `{t:'app'}`, and where an
- * update it was asked for is, `{t:'update'}`. An app too old to say leaves `state.app` null.
+ * What the Android app says back (ADR-0048): which release it is, `{t:'app'}`, where an update
+ * it was asked for is, `{t:'update'}`, and what its clipboard holds, `{t:'clipboard'}` (ADR-0058).
+ * An app too old to say leaves `state.app` null.
  */
 function listenToApp() {
   const app = globalThis.bossApp;
@@ -780,15 +781,31 @@ function listenToApp() {
       return;
     }
     if (said?.t === 'app' && Number.isSafeInteger(said.code)) {
-      state.app = { code: said.code, name: String(said.name ?? ''), updates: said.updates === true };
+      state.app = { code: said.code, name: String(said.name ?? ''), updates: said.updates === true, clipboard: said.clipboard === true };
     } else if (said?.t === 'update' && typeof said.step === 'string') {
       state.appUpdate = { step: said.step, percent: Number(said.percent) || 0, reason: typeof said.reason === 'string' ? said.reason : null };
+    } else if (said?.t === 'clipboard') {
+      clipboardAsked?.(typeof said.text === 'string' ? said.text : '');
+      return;
     } else return;
     renderAppUpdate();
   };
   if (typeof app.addEventListener === 'function') app.addEventListener('message', hear);
   else app.onmessage = hear;
   tellApp({ t: 'app' });
+}
+
+/** Resolves the one Paste that waits for the app. */
+let clipboardAsked = null;
+
+/** What the clipboard holds. The app's WebView never lets a page read it, so there the app does. */
+function readClipboard() {
+  if (!state.app?.clipboard) return navigator.clipboard.readText();
+  return new Promise((resolve, reject) => {
+    clipboardAsked = resolve;
+    setTimeout(reject, 2_000);
+    tellApp({ t: 'clipboard' });
+  });
 }
 
 /** The release of the Android app HQ offers now, from its health (ADR-0048). */
@@ -1613,7 +1630,8 @@ function nodeButton(name, label, online, counts, node, listing, waiting) {
         : state.overview ? 'web.projects.empty' : 'web.navigation.loadingProjects',
   ))));
   else if (failed || !node.online) children.append(unlessFolded(el('li', { class: 'aside project-stale' }, t('web.navigation.cachedProjects'))));
-  if (node.shell_supported) children.append(...shellEntries(name).map(unlessFolded));
+  // A phone has no other place that shows them from every page.
+  if (node.shell_supported) children.append(...shellEntries(name).map(phoneWide.matches ? (item) => item : unlessFolded));
   children.hidden = [...children.children].every((item) => item.hidden);
   return el('li', {}, el('div', { class: 'node-row' }, toggle, button), children);
 }
@@ -1640,7 +1658,13 @@ function loadShellViews() {
       // Its state and buttons stand in the bar, its frames in the work (ADR-0045).
       root: $('app'), t, api, getToken: () => state.token, submissionId: newSubmissionId,
       confirm: (question, yes, onYes, onKeep) => confirmation(null, question, yes, onYes, onKeep),
-      onChange: () => renderNodes(),
+      onChange: () => {
+        renderNodes();
+        // A phone's list of a Leader has its terminals as well.
+        if (phoneWide.matches && !$('overview').hidden) renderSessions();
+      },
+      onLayer: (name, open, close) => (open ? layers.opened(name, close) : layers.closed(name)),
+      readClipboard,
       onClosed: (node) => {
         if ($('shell').hidden) return;
         selectNode(node);
@@ -3795,7 +3819,7 @@ function renderCrumbs() {
       { label: heading('task-project'), open: task && project ? () => openProject(task.node, project) : null },
       { label: heading('task-title'), task: true }];
   } else if (view === 'shell') {
-    trail = [workspace, leader(heading('shell-node') || null), { label: heading('shell-title') }];
+    trail = [workspace, leader(heading('shell-node') || null), { label: heading('shell-title'), shell: true }];
   } else if (view === 'server') {
     trail = [{ label: t('web.manage.title'), open: () => openPanel('manage') }, { label: heading('server-title') }];
   } else if (view === 'agents') {
@@ -3808,7 +3832,8 @@ function renderCrumbs() {
   if (fileLayerOpen()) {
     crumbs = [...crumbs.map((crumb) => (crumb.open ? crumb : { ...crumb, task: false, open: leaveFiles })), { label: state.fileViewer?.label() || t('files.title') }];
   }
-  const facts = crumbs.at(-1)?.task ? taskCrumbFacts() : null;
+  const last = crumbs.at(-1);
+  const facts = last?.task ? taskCrumbFacts() : last?.shell && phoneWide.matches ? shellCrumbFacts() : null;
   const list = $('crumbs');
   const signature = JSON.stringify([crumbs.map((crumb) => [crumb.label, !!crumb.open, !!crumb.task]), facts?.signature ?? null]);
   if (list.dataset.signature === signature) return;
@@ -3816,17 +3841,19 @@ function renderCrumbs() {
   list.classList.toggle('single', crumbs.length === 1);
   clear(list);
   crumbs.forEach((crumb, index) => {
-    const last = index === crumbs.length - 1;
-    list.append(el('li', { class: crumb.task && last ? 'task-crumb' : null },
+    const current = crumb === last;
+    list.append(el('li', { class: current && (crumb.task || facts) ? 'task-crumb' : null },
       index > 0 ? icon('chevron-right', 'crumb-separator') : null,
-      crumb.task && last
+      crumb.task && current
         ? el('button', {
           type: 'button', class: 'crumb-link crumb-current', 'aria-current': 'page', 'aria-controls': 'task-summary', title: crumb.label,
           on: { click: showTaskProperties },
         }, el('span', { class: 'crumb-title' }, crumb.label), facts?.element ?? null)
         : crumb.open
           ? el('button', { type: 'button', class: 'crumb-link', on: { click: crumb.open } }, crumb.label)
-          : el('span', { title: crumb.label, 'aria-current': last ? 'page' : null }, crumb.label)));
+          : current && facts
+            ? el('span', { class: 'crumb-current', title: crumb.label, 'aria-current': 'page' }, el('span', { class: 'crumb-title' }, crumb.label), facts.element)
+            : el('span', { title: crumb.label, 'aria-current': current ? 'page' : null }, crumb.label)));
   });
 }
 
@@ -3846,6 +3873,18 @@ function taskCrumbFacts() {
   return {
     signature: [chip.className, chip.textContent, where],
     element: el('span', { class: 'crumb-sub' }, chip, where ? el('span', { class: 'crumb-where' }, where) : null),
+  };
+}
+
+/** Under a terminal's name in a phone's bar: whether it is connected, and the Leader it runs on (ADR-0058). */
+function shellCrumbFacts() {
+  const chip = $('shell-state').cloneNode(true);
+  for (const name of ['id', 'role', 'data-shell']) chip.removeAttribute(name);
+  chip.classList.replace('session-state', 'crumb-state');
+  const where = $('shell-node').textContent;
+  return {
+    signature: [chip.className, chip.textContent, where],
+    element: el('span', { class: 'crumb-sub' }, chip, el('span', { class: 'crumb-where' }, where)),
   };
 }
 
@@ -7024,10 +7063,11 @@ function closePopover(menu) {
 
 /**
  * A phone's menu, which Back closes. A press on one of its buttons closes it before the button does
- * its work, so that a page it opens takes the menu's step in Back's order.
+ * its work, so that a page it opens takes the menu's step in Back's order; `data-stay` marks one
+ * that is pressed again and again.
  */
 function watchMenu(menu, name) {
-  menu.addEventListener('click', (event) => { if (event.target.closest('button')) closePopover(menu); }, { capture: true });
+  menu.addEventListener('click', (event) => { if (event.target.closest('button:not([data-stay])')) closePopover(menu); }, { capture: true });
   menu.addEventListener('beforetoggle', (event) => {
     if (event.newState === 'open') layers.opened(name, () => closePopover(menu));
     else layers.closed(name);
@@ -7251,6 +7291,8 @@ for (const name of [...VIEWS, 'files']) crumbsWatch.observe($(name), { attribute
 for (const id of ['overview-title', 'task-title', 'task-project', 'server-title', 'manage-title', 'projects-title', 'account-title', 'channels-title', 'settings-title', 'help-title', 'files-title', 'shell-title', 'shell-node']) {
   crumbsWatch.observe($(id), { childList: true, characterData: true, subtree: true });
 }
+// A terminal's state is words and a hue, both in the bar of a phone.
+crumbsWatch.observe($('shell-state'), { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['class'] });
 crumbsWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
 renderCrumbs();
 // The account controls are a menu; leaving for another view closes it.
@@ -7389,7 +7431,7 @@ $('side-handle').addEventListener('focus', () => {
 });
 state.phone = createPhone({
   $, el, icon, state, media: phoneWide, layers, isolate, keyOf, domKey, timeOf, taskHash, serverHash, inPlace,
-  openTask, openServer, openCategory, taskSession, confirmation, killQuestion,
+  openTask, openServer, openShell, openCategory, taskSession, confirmation, killQuestion,
   view: () => VIEWS.find((name) => !$(name).hidden),
   known: knownSession,
   online: nodeOnline,

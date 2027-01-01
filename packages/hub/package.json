@@ -23,7 +23,6 @@
     "@boss/assistant": "workspace:*",
     "@boss/i18n": "workspace:*",
     "@boss/protocol": "workspace:*",
-    "@xterm/addon-fit": "0.11.0",
     "@xterm/xterm": "6.0.0",
     "better-sqlite3": "^11.10.0",
     "marked": "18.1.2",

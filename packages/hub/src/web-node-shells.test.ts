@@ -200,6 +200,47 @@ describe('the page\'s Shells', () => {
     assert.equal(f.signedOut, 1);
   });
 
+  it('fetches the history whole over a second connection, which takes over with nothing typed lost', (t) => {
+    const f = fixture(t);
+    const { frame, socket } = f.attach(1);
+    const typed = (from: FakeSocket) => from.bytes.map((bytes) => new TextDecoder().decode(bytes)).join('');
+    f.fromFrame(frame, { type: 'history' });
+    f.fromFrame(frame, { type: 'history' });
+    assert.equal(FakeSocket.all.length, 2, 'asked twice at once');
+    const second = FakeSocket.all[1]!;
+    second.open();
+    f.fromFrame(frame, { type: 'data', data: 'a' });
+    f.fromFrame(frame, { type: 'resize', cols: 52, rows: 26 });
+    assert.deepEqual([typed(socket), socket.closedWith], ['a', null]);
+    second.receive(JSON.stringify({ t: 'attached', shell: id(1) }));
+    assert.equal(socket.closedWith, 1000);
+    assert.deepEqual(second.control.slice(1), [{ t: 'resize', cols: 52, rows: 26 }], 'it drew for a size that is gone');
+    f.fromFrame(frame, { type: 'data', data: 'b' });
+    assert.equal(typed(second), 'b');
+    const outputs = () => frame.posted.filter((message: any) => message.type === 'output').length;
+    socket.receive(new ArrayBuffer(1));
+    assert.equal(outputs(), 0, 'the last connection was drawn into the new one');
+    socket.drop(1000);
+    assert.equal(f.part('state').textContent, 'Connected');
+    // One that is refused changes nothing.
+    f.fromFrame(frame, { type: 'history' });
+    FakeSocket.all[2]!.drop(4429, 'busy');
+    assert.equal(f.part('state').textContent, 'Connected');
+    second.receive(new ArrayBuffer(1));
+    assert.equal(outputs(), 1);
+  });
+
+  it('opens a web page from the terminal, and no other kind of address', (t) => {
+    const f = fixture(t);
+    const { frame } = f.attach(1);
+    const chosen = (address: string) => {
+      f.fromFrame(frame, { type: 'selection', text: 'chosen', finger: true, address });
+      return f.part('address').hidden ? null : f.part('address').getAttribute('href');
+    };
+    for (const address of ['javascript:alert(1)', 'data:text/html,x', 'intent://x#Intent;end', 'no address']) assert.equal(chosen(address), null, address);
+    assert.equal(chosen('https://a.example/in?code=1'), 'https://a.example/in?code=1');
+  });
+
   it('keeps at most four views connected and never moves a frame', (t) => {
     const f = fixture(t);
     const first = f.attach(1);

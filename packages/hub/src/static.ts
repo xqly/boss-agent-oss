@@ -48,6 +48,9 @@ const FILES: Record<string, { file: string; type: string; headers?: Readonly<Rec
   '/shell.html': { file: 'shell.html', type: 'text/html; charset=utf-8', headers: SHELL_DOCUMENT_HEADERS },
   '/shell-frame.js': { file: 'shell-frame.js', type: 'text/javascript; charset=utf-8' },
   '/shell-bridge.js': { file: 'shell-bridge.js', type: 'text/javascript; charset=utf-8' },
+  // A finger on it, and a touch keyboard (ADR-0058).
+  '/shell-touch.js': { file: 'shell-touch.js', type: 'text/javascript; charset=utf-8' },
+  '/shell-typing.js': { file: 'shell-typing.js', type: 'text/javascript; charset=utf-8' },
   '/shell-frame.css': { file: 'shell-frame.css', type: 'text/css; charset=utf-8' },
   '/app.css': { file: 'app.css', type: 'text/css; charset=utf-8' },
   '/favicon.svg': { file: 'favicon.svg', type: 'image/svg+xml' },
@@ -68,9 +71,8 @@ const SCRIPTS: Record<string, string> = {
   '/i18n.js': fileURLToPath(import.meta.resolve('@boss/i18n/core')),
   '/marked.js': fileURLToPath(import.meta.resolve('marked')),
   '/marked-cjk.js': fileURLToPath(import.meta.resolve('marked-cjk-friendly')),
-  // ES module builds; neither package has an exports map, so the paths resolve as named.
+  // An ES module build; the package has no exports map, so the path resolves as named.
   '/xterm.js': fileURLToPath(import.meta.resolve('@xterm/xterm/lib/xterm.mjs')),
-  '/xterm-fit.js': fileURLToPath(import.meta.resolve('@xterm/addon-fit/lib/addon-fit.mjs')),
 };
 
 /** Installed stylesheets, served the same way. */
