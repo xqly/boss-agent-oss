@@ -218,6 +218,7 @@ describe('Hub server: the web page', () => {
       ['/shell-touch.js', /^text\/javascript/],
       ['/shell-typing.js', /^text\/javascript/],
       ['/shell-frame.css', /^text\/css/],
+      ['/shell-marks.woff2', /^font\/woff2/],
       ['/xterm.js', /^text\/javascript/],
       ['/xterm.css', /^text\/css/],
       ['/app.css', /^text\/css/],

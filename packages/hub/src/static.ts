@@ -52,6 +52,7 @@ const FILES: Record<string, { file: string; type: string; headers?: Readonly<Rec
   '/shell-touch.js': { file: 'shell-touch.js', type: 'text/javascript; charset=utf-8' },
   '/shell-typing.js': { file: 'shell-typing.js', type: 'text/javascript; charset=utf-8' },
   '/shell-frame.css': { file: 'shell-frame.css', type: 'text/css; charset=utf-8' },
+  '/shell-marks.woff2': { file: 'shell-marks.woff2', type: 'font/woff2' },
   '/app.css': { file: 'app.css', type: 'text/css; charset=utf-8' },
   '/favicon.svg': { file: 'favicon.svg', type: 'image/svg+xml' },
   '/favicon-lit.svg': { file: 'favicon-lit.svg', type: 'image/svg+xml' },
@@ -277,9 +278,11 @@ export async function serveStatic(req: IncomingMessage, res: ServerResponse, web
   return send(req, res, served, versioned?.[1] === page.version ? KEPT : NEVER_KEPT);
 }
 
+/** What is packed as it is. */
+const PACKED = new Set(['image/png', 'font/woff2']);
+
 async function send(req: IncomingMessage, res: ServerResponse, served: Served, cache: string): Promise<void> {
-  // A picture is packed as it is.
-  const packs = served.type !== 'image/png';
+  const packs = !PACKED.has(served.type);
   const packing = packs ? packingFor(req, served.body.length) : null;
   let body = served.body;
   if (packing) {

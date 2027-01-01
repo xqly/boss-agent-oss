@@ -68,7 +68,7 @@ const ATTACH = '"$@"; exit $?';
 const BANNER = /\[(?:exited|detached[^\]\r\n]*|server exited|lost tty|terminated)\]\r?\n?$/;
 
 /** What `list-sessions` reports of each session, `shell` naming the Shell option. */
-const listFormat = (shell: string) => ['#{session_name}', `#{${shell}}`, '#{session_created}', '#{session_activity}', '#{session_attached}', '#{pane_dead}', '#{pane_current_command}', '#{pane_current_path}'].join('\t');
+const listFormat = (shell: string) => ['#{session_name}', `#{${shell}}`, '#{session_created}', '#{session_activity}', '#{session_attached}', '#{pane_dead}', '#{pane_pid}', '#{pane_current_command}', '#{pane_current_path}'].join('\t');
 
 export interface ShellHostOptions {
   /** The terminal host's private directory, `terminalRoot(socketPath)`. */
@@ -209,7 +209,7 @@ export class ShellHost {
     }
     const shells: ShellSummary[] = [];
     for (const line of output.split('\n')) {
-      const [name, tag, created, activity, attached, dead, command, ...path] = line.split('\t');
+      const [name, tag, created, activity, attached, dead, pid, command, ...path] = line.split('\t');
       if (!validShellId(tag) || name !== shellSession(tag)) continue;
       if (dead === '1') {
         void this.tmux(['kill-session', '-t', '=' + name]).catch(() => {});
@@ -220,7 +220,7 @@ export class ShellHost {
         created_at: seconds(created) ?? 0,
         activity_at: seconds(activity),
         attached: Number.isSafeInteger(Number(attached)) ? Number(attached) : 0,
-        command: printable(command),
+        command: printable(scriptOf(pid) ?? command),
         cwd: printable(path.join('\t')),
       });
     }
@@ -639,6 +639,27 @@ function printable(value: string | undefined): string | null {
   // eslint-disable-next-line no-control-regex -- Only printable text leaves the Node.
   const text = (value ?? '').replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 4096);
   return text ? text : null;
+}
+
+/** Programs that only read a script, whose own name says what runs. */
+const READERS = /^(?:node|python[\d.]*|ruby|perl|(?:ba|da|z|k)?sh)$/;
+
+/**
+ * The script in front in a Shell, or null where a program of its own is. tmux names a script
+ * after what reads it: Codex, and Claude through Boss Agent's wrapper, were both `node`.
+ */
+function scriptOf(shellPid: string | undefined): string | null {
+  try {
+    const stat = readFileSync(`/proc/${shellPid}/stat`, 'utf8');
+    // Counted from the last `)`, since a name may hold one: the process group in front is the sixth.
+    const front = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[5];
+    const [reader, script, ...args] = readFileSync(`/proc/${front}/cmdline`, 'utf8').split('\0');
+    if (!reader || !READERS.test(basename(reader)) || !script || script.startsWith('-')) return null;
+    return args[0] === 'terminal' && args[1] === 'launch' ? 'claude' : basename(script);
+  } catch {
+    // Not Linux, or it has just ended.
+    return null;
+  }
 }
 
 /** How many bytes at the end are tmux's leaving line, or 0. */

@@ -22,6 +22,8 @@ const MIN_COLS = 20;
 const MIN_ROWS = 5;
 /** Lines that do not wrap have this many columns at least, and the screen moves along them. */
 const LONG_LINES = 120;
+/** Lines, blocks and marks that a phone's own monospace has not: a font in shell-frame.css. */
+const MARKS = "'Terminal marks'";
 /** What xterm.js's scrollbar lies over. A finger scrolls without one. */
 const SCROLLBAR = 14;
 /** The text's size, in pixels, at its smallest and largest. */
@@ -303,6 +305,8 @@ export function startShellFrame({ window, document, Terminal }) {
     // A phone may draw all text larger than the page asks. xterm.js would measure its letters on a canvas, which is not told.
     if (touch) window.OffscreenCanvas = undefined;
     term.open(container);
+    // Named once it is here: xterm.js measures each mark once, as the fonts are that it is told of.
+    if (touch) document.fonts?.load(`12px ${MARKS}`, '─').then(() => { term.options.fontFamily = `${MARKS}, ${init.fontFamily}`; }, () => {});
     // xterm.js draws no cursor before it has had the focus, or has left the other screen, and a phone gives it the focus only with a keyboard.
     if (touch) term.write(LEAVE_OTHER_SCREEN);
     paint(init.theme);

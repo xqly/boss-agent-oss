@@ -13,7 +13,8 @@ The app shows HQ's own page, so this is the page's Terminal ([ADR-0024](./0024-s
 - **A finger did nothing.** xterm.js scrolls by a wheel and selects by a mouse, so what had left the screen could not be read, and nothing could be copied.
 - **A keyboard's word went in only when it was finished.** Until the space after it, Tab had nothing to complete and Ctrl no letter to go with, and `q` did not leave `less`.
 - **Text slid off its columns** by 6px after a Chinese comma.
-- **Whether it was connected** was behind ⋮, and the way back to an open Terminal behind the menu and a folded Leader.
+- **Boxes came apart.** Android's monospace has no lines, blocks or marks. Those of other fonts are wider than a cell, so that a table's lines did not meet and a progress bar was a hatch. `⏵` was an empty square, and `⏸` an orange emoji.
+- **Whether it was connected** was behind ⋮, and the way back to an open Terminal behind the menu and a folded Leader. In a list of them Codex was called `node`, and so was Claude Code when Boss Agent's wrapper had started it.
 
 A fault that was on a computer too: of what a program prints fast, most never reached the page's history. Of `seq 1 300`, some 200 lines were missing.
 
@@ -26,13 +27,14 @@ A fault that was on a computer too: of what a program prints fast, most never re
 - **Lines that do not wrap** are for tables and logs: the Terminal has at least 120 columns, and a finger moves along them.
 - **A Leader's page lists its Terminals** before its interns, and the menu lists them under a Leader that is folded too.
 
-### With a finger, at any width
+### On a touch screen, at any width
 
 - **A drag scrolls,** and runs on when it is thrown. A program that follows the mouse gets a wheel, and a pager such as `less` its arrow keys: neither has left anything in the history. A button leads back to the newest line.
 - **A long press chooses a word,** the finger that stays down chooses on, and two handles move the ends. Copy, Select all and Cancel take the place of the row of keys meanwhile.
 - **A tap opens the keyboard.** On a web address it chooses the address, whole though it wraps or a program broke it into lines, and offers to open it: an agent's sign-in is the usual one.
 - **Two fingers size the text.**
 - **One row of keys** has what a phone's keyboard has not, the ones pressed most first: Esc, Tab, Ctrl, Ctrl+C, Paste, ↑, ↓, Enter, then the rest. It scrolls sideways. A press on it leaves the keyboard as it is, up or away.
+- **Lines, blocks and marks come from a font of HQ's own,** each as wide as its cell. Letters stay the phone's.
 
 ### What is typed
 
@@ -48,18 +50,19 @@ A fault that was on a computer too: of what a program prints fast, most never re
 ## How it holds
 
 - **`packages/hub/web/shell-touch.js`** is the finger, **`shell-typing.js`** the keyboard, both inside the Terminal's frame. `shell-bridge.js` keeps the frame's side of the connection, and `shells.js` the page's.
-- **The Leader and its protocol do not change,** so an older Leader's Terminals gain all of this.
+- **The protocol does not change,** so an older Leader's Terminals gain all of this but their names. A Leader says what runs in each, and from its next update it calls a script by the script's own name: `codex`, `claude`.
 - **The history is fetched over a second connection,** which takes over from the first once it is attached. What is typed meanwhile goes over the first.
 - **The app answers `{"t":"clipboard"}`** with the clipboard's words, and only to HQ's own page in its top frame. It says so as it names its release, `"clipboard": true`; for an app from before, the page has the box.
 - **An address is opened only if it is `http` or `https`,** whatever a program printed.
 - **The fit is the bridge's own.** `@xterm/addon-fit` keeps room for a scrollbar that a finger has no use for, and is gone.
 - **Letters are measured on the page.** xterm.js would measure them on a canvas, which the phone's own setting for larger text does not reach.
+- **The font is JuliaMono, cut down to the marks:** 48 KB, which only a touch screen asks for, and keeps. The policy of the Terminal's frame allows a font from HQ, and the page's allows none.
 
 What tmux, xterm.js and a phone's browser do here is in [node-shells](../research/node-shells.md).
 
 ## Consequences
 
-- **HQ serves two new files,** so this ships with HQ's update. Paste in the app needs a new release of it; until then it opens the box.
+- **HQ serves three new files,** so this ships with HQ's update. Paste in the app needs a new release of it; until then it opens the box.
 - **A phone and a computer on the same Terminal still share one size,** the one that typed last.
 - **Scrolling back costs a fetch** of up to 5,000 lines, once for each time there is something new to fetch.
 - **The size of the text and Wrap lines are kept by the browser,** for all its Terminals. A computer has neither control.
@@ -70,3 +73,4 @@ What tmux, xterm.js and a phone's browser do here is in [node-shells](../researc
 - **A wide Terminal scaled down to the phone,** as some phone clients do. 120 columns on 360px are letters 3px wide.
 - **A line to write in, sent when it is done,** as in a conversation. Simple for a keyboard, and useless for Tab, Ctrl, `less` and an agent's questions.
 - **The browser's own text selection.** It selects what is on the screen only, and xterm.js draws its rows anew under it.
+- **xterm.js's WebGL renderer,** which draws lines and blocks itself. It does not draw marks such as `⏵`, a browser may take its canvas away while the app is out of sight, and the phone's larger text does not reach one.

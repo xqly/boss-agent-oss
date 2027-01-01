@@ -135,6 +135,23 @@ scene('2a letters and Enter, again and again', async () => {
     await press('interrupt'); await sleep(200);
   }
 });
+scene('2c the first letter after a word, in the terminal and in a plain field', async () => {
+  if (await high() > FULL) { await tap(180, 450); await until(async () => await high() < FULL); await sleep(1_200); }
+  for (let tries = 0; tries < 12; tries++) { await type('ni '); await sleep(700); const got = last(); await press('interrupt'); await until(() => last() === ''); if (/[^\x00-\x7f]/.test(got)) break; await sleep(4_000); }
+  const ROUNDS = 12; const words = ['git', 'ls', 'echo', 'pwd'];
+  const count = async (name, round) => { const wrong = []; for (let i = 0; i < ROUNDS; i++) { const said = await round(words[i % 4], i); if (said) wrong.push(said); } note(`  ${name}: ${ROUNDS - wrong.length} of ${ROUNDS} whole${wrong.length ? `; the others ${JSON.stringify(wrong)}` : ''}`); };
+  await fresh();
+  await count('the terminal, after a Chinese word and the row’s Ctrl+C', async (word) => { await type('nihao '); await until(() => last() === '你好', 3_000); await press('interrupt'); await until(() => last() === ''); await sleep(800); await heard(); await type(word); await sleep(500); await type('\n'); await sleep(700); const got = last(); const said = got === word ? null : [word, got, (await heard()).slice(0, 200)]; await press('interrupt'); await until(() => last() === ''); await sleep(300); return said; });
+  await fresh();
+  await count('the terminal, after a command that ran', async (word) => { await type('ls\n'); await sleep(500); await type('\n'); await sleep(900); await heard(); await type(word); await sleep(500); await type('\n'); await sleep(700); const got = last(); const said = got === word ? null : [word, got, (await heard()).slice(0, 200)]; await press('interrupt'); await until(() => last() === ''); await sleep(300); return said; });
+  await page(`(() => { const t = document.createElement('textarea'); t.id = 'plain'; t.style.cssText = 'position:fixed;z-index:9999;left:10px;top:70px;width:300px;height:80px;font-size:16px;background:#ffd'; document.body.append(t); return true; })()`);
+  await tap(160, 110); await sleep(1_200); const value = () => page(`document.querySelector('#plain').value`); note(`  the plain field has the focus: ${await page(`document.activeElement?.id`)}, the page is ${await high()} high`);
+  await count('a plain field, after a Chinese word', async (word) => { const before = await value(); await type('nihao '); await sleep(900); await type(word); await sleep(500); await type('\n'); await sleep(500); const got = await value(); return got === `${before}你好${word}` ? null : [word, got.slice(before.length)]; });
+  await shot('03h-plain');
+  await count('a plain field that the page empties after a Chinese word', async (word) => { await page(`document.querySelector('#plain').value = ''; true`); await sleep(300); await type('nihao '); await sleep(700); await page(`document.querySelector('#plain').value = ''; true`); await sleep(900); await type(word); await sleep(500); await type('\n'); await sleep(500); const got = await value(); return got === word ? null : [word, got]; });
+  await count('a plain field, letters after letters', async (word) => { const before = await value(); await type(word); await sleep(500); await type('\n'); await sleep(900); const got = await value(); return got === `${before}${word}` ? null : [word, got.slice(before.length)]; });
+  await page(`document.querySelector('#plain').remove(); true`); await tap(180, 450); await sleep(800);
+});
 scene('2b the keyboard, in English', async () => {
   await fresh('~/shop'); await hit('globe'); await sleep(2_000); await shot('03c-english');
   const tall = await high(); await type('ls'); ok('each letter is in the Shell at once', await until(() => last() === 'ls'), last()); await shot('03-typed');
@@ -232,7 +249,7 @@ scene('11 larger letters in the phone’s settings', async () => {
 });
 
 scene('12 the marks that programs draw with', async () => {
-  writeFileSync(`${world.home}/marks.txt`, ['╭────────────┬────────┬────────╮', '│ 页面       │ 现在   │ 改完   │', '├────────────┼────────┼────────┤', '│ 首页 home  │ 4.1 MB │ 0.6 MB │', '│ 列表页     │ 2.3 MB │ 0.4 MB │', '╰────────────┴────────┴────────╯', '┌──┬──┐ ╔══╦══╗ ┏━━┳━━┓', '│ab│cd│ ║ab║cd║ ┃ab┃cd┃', '└──┴──┘ ╚══╩══╝ ┗━━┻━━┛', '.', '├── src', '│   ├── home.tsx', '│   └── components', '└── package.json', '* 1f2e3d4 首屏', '|\\ ', '| * 5a6b7c8 缩略图', '|/  ', '██████████▌░░░░░░░░░ 52%', '▁▂▃▄▅▆▇█ ▏▎▍▌▋▊▉█ ▖▗▘▝▞▚', '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏ working', '✻ ✳ ✶ ✢ · ● ○ ◯ ◉ ◐ ■ □ ☐ ☒ ✔ ✓ ✗ ✘', '⎿ ❯ › » → ← ↑ ↓ ⇡ ⇣ ↵ ⏎ ⌘ ⏵⏵ ⏸ ⏺ ⧉ ▸ ▾ ▶ ◀', '|0123456789|0123456789|0123456789|', '|⎿ ❯ ✻ ● ⏵ |✔ ✗ ☐ ☒ ⏸ |→ ← ↑ ↓ ⠋ |', ''].join('\n'));
+  writeFileSync(`${world.home}/marks.txt`, ['╭────────────┬────────┬────────╮', '│ 页面       │ 现在   │ 改完   │', '├────────────┼────────┼────────┤', '│ 首页 home  │ 4.1 MB │ 0.6 MB │', '│ 列表页     │ 2.3 MB │ 0.4 MB │', '╰────────────┴────────┴────────╯', '┌──┬──┐ ╔══╦══╗ ┏━━┳━━┓', '│ab│cd│ ║ab║cd║ ┃ab┃cd┃', '└──┴──┘ ╚══╩══╝ ┗━━┻━━┛', '.', '├── src', '│   ├── home.tsx', '│   └── components', '└── package.json', '* 1f2e3d4 首屏', '|\\ ', '| * 5a6b7c8 缩略图', '|/  ', '██████████▌░░░░░░░░░ 52%', '▁▂▃▄▅▆▇█ ▏▎▍▌▋▊▉█ ▖▗▘▝▞▚', '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏ working', '✻ ✳ ✶ ✢ · ● ○ ◯ ◉ ◐ ■ □ ☐ ☒ ✔ ✓ ✗ ✘', '⎿ ❯ › » → ← ↑ ↓ ⇡ ⇣ ↵ ⏎ ⌘ ⏵⏵ ⏸ ⏺ ⧉ ▸ ▾ ▶ ◀', '①②③ Ⅱ Ⅳ ⅓ 25℃ 77℉ non‑breaking ‥ ‖ ‣', '|0123456789|0123456789|0123456789|', '|⎿ ❯ ✻ ● ⏵ |✔ ✗ ☐ ☒ ⏸ |→ ← ↑ ↓ ⠋ |', ''].join('\n'));
   await fresh(); world.type(id, 'clear; cat marks.txt'); await rowsHave('⠋ |'); await sleep(900); await shot('22-marks');
   note(`  ${await page(`(() => { const f = document.querySelector('.shell-frame.current').contentDocument; const screen = f.querySelector('.xterm-screen').getBoundingClientRect(); const term = f.querySelector('.xterm-rows'); const style = f.defaultView.getComputedStyle(term); const probe = f.createElement('span'); probe.style.cssText = 'position:absolute;white-space:pre;font-family:' + style.fontFamily + ';font-size:' + style.fontSize; f.body.append(probe); const width = (c) => { probe.textContent = c.repeat(20); return Math.round(probe.getBoundingClientRect().width / 20 * 100) / 100; }; const all = {}; for (const c of 'W─│┌├┼╭═║━┃█▌░▁⠋✻●○■☐✔✗⎿❯→↑⏵⏸⏺⧉▸▶') all[c] = width(c); probe.remove(); return JSON.stringify({ family: style.fontFamily, size: style.fontSize, row: f.querySelector('.xterm-rows > div').getBoundingClientRect().height, widths: all }); })()`)}`);
 });
