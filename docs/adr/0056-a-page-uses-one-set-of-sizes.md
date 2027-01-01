@@ -24,4 +24,4 @@ So the page and the app may differ, as ADR-0053 has it. Within one page, things 
 
 - New text takes the size of what it stands beside, and a new table one of the three row heights. Only the text is checked by lint. Heights and edges are measured in a drawing of the page.
 - A long name is read whole on hover, or on the page it opens. A touch screen wider than a phone has only the second.
-- On a phone, the management tables still scroll sideways. They become rows next, in these sizes and with the phone's 44px controls.
+- On a phone, the management tables still scroll sideways. They become rows next, in these sizes and with the phone's 44px controls ([ADR-0057](./0057-a-phone-shows-its-tables-as-rows.md)).

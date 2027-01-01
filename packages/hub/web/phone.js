@@ -2,7 +2,8 @@
  * What a phone has in place of a wide screen's layout (ADR-0053): the Interns as rows in groups,
  * the pages in a bar at the screen's foot, a page for a new conversation, the open conversations
  * as a list behind their number, a conversation's ⋯ page, and its box as one line until it is
- * written in. Which it is, a phone or not, is `media`'s to say, as it is the stylesheet's.
+ * written in. Activity's lines and the rows of Management's tables are rows like the Interns'
+ * (ADR-0057). Which it is, a phone or not, is `media`'s to say, as it is the stylesheet's.
  *
  * Only what is shown is decided here. The page's state, its requests to HQ and every action are
  * `app.js`'s, handed over in `app`.
@@ -176,10 +177,19 @@ export function createPhone(app) {
       const placed = new Map(groups.flatMap(({ name, rows: interns }) => interns.map((row) => [row.key, [name, row]])));
       rows = sessions.filter((session) => placed.has(keyOf(session))).map((session) => internRow(...placed.get(keyOf(session)), context));
     }
+    drawSaid(box, rows);
+    $('sessions-empty').hidden = rows.length > 0 || !grouped;
+    return true;
+  }
+
+  /**
+   * Draws `rows` in `box`; `said` is a row's words, which are changed in place. A row drawn again under a
+   * finger would lose the press, and an Intern speaks twice a second.
+   */
+  function drawSaid(box, rows) {
     const focused = box.contains(doc.activeElement)
       ? { key: doc.activeElement.closest('[data-key]')?.dataset.key, role: doc.activeElement.dataset.role } : null;
     drawRows(box, rows);
-    // A row drawn again under a finger would lose the press, and an Intern speaks twice a second.
     const drawn = new Map([...box.children].map((node) => [node.dataset.line, node]));
     for (const { key, said } of rows) {
       const words = said && drawn.get(key).querySelector('.phone-row-words');
@@ -188,8 +198,6 @@ export function createPhone(app) {
     if (focused && !box.contains(doc.activeElement)) {
       [...box.children].find((row) => row.dataset.key === focused.key)?.querySelector(`[data-role="${focused.role}"]`)?.focus({ preventScroll: true });
     }
-    $('sessions-empty').hidden = rows.length > 0 || !grouped;
-    return true;
   }
 
   /** Something the list says has changed: it is drawn again, soon. */
@@ -199,6 +207,73 @@ export function createPhone(app) {
       wordsTimer = 0;
       if (view() === 'overview') app.redraw();
     }, ms);
+  }
+
+  /* ── Activity ─────────────────────────────────────────────────────────── */
+
+  const told = new WeakMap();
+
+  /** What a line of Activity says, in running words. A line whose words change is another item. */
+  function toldIn(item) {
+    if (!told.has(item)) {
+      const words = item.spoken ? plainWords(item.body) : item.body;
+      // The agent's words speak for themselves, unless there are none or the Turn went wrong.
+      const alone = item.spoken && words && !['error', 'info'].includes(item.tone);
+      told.set(item, alone ? words : [item.writing ? t('web.feed.writing') : item.title, words].filter(Boolean).join(' · '));
+    }
+    return told.get(item);
+  }
+
+  /** A line of Activity: who, its category and how long ago, over what was said. All but the category opens the conversation. */
+  function activityRow(item) {
+    const { node, session: id, category, at } = item;
+    const key = `line:${item.line}`;
+    const said = toldIn(item);
+    // One that has ended is in no list, and the page may still have heard its Title.
+    const title = id ? sessionTitle(known(node, id) ?? state.sessionProjects.get(keyOf({ node, session_id: id })) ?? { session_id: id }) : node;
+    return {
+      key, said, facts: ['phone', title, category, at, !!said, language()],
+      draw: () => el('li', { class: 'phone-row', 'data-line': key, 'data-key': key },
+        el('a', {
+          class: 'phone-row-title', href: id ? app.taskHash(node, id) : app.serverHash(node), 'data-role': 'open',
+          on: { click: app.inPlace(() => (id ? app.openTask(node, id) : app.openServer(node))) },
+        }, title),
+        el('button', { type: 'button', class: 'chip kind', 'data-role': 'category', on: { click: () => app.openCategory(category) } }, t(`web.notifications.categories.${category}`)),
+        age(at),
+        said ? el('span', { class: 'phone-row-words' }, said) : null),
+    };
+  }
+
+  /** Draws Activity's lines as a phone has them, and says so. */
+  function activity(items) {
+    if (media.matches) drawSaid($('feed'), items.map(activityRow));
+    return media.matches;
+  }
+
+  /* ── a management page's rows ─────────────────────────────────────────── */
+
+  /** One part of a line (`leaderLines` in logic.js): an age, which moves by itself, whether a machine is there, with its dot, or words. */
+  function part({ text, tone = null, whole = false, at, parts }) {
+    if (parts) return el('span', {}, parts.map(part));
+    if (at !== undefined) return age(at);
+    if (tone === 'online' || tone === 'offline') return stateWords({ text, tone });
+    return el('span', { class: [tone && `tone-${tone}`, whole && 'whole'].filter(Boolean).join(' ') || null }, text);
+  }
+
+  /**
+   * A table's row as a phone has it (ADR-0057): its name, then a line for each of `lines`, all of it the
+   * way in, and its ⋮ after them. `open` is what a press does, at `href` where that has an address.
+   */
+  function row({ key, name, role = 'open', href = null, open = null, lines, more = null, how = '' }) {
+    const words = [
+      el('span', { class: 'phone-row-title' }, name),
+      ...lines.filter((parts) => parts.length > 0).map((parts) => el('span', { class: 'phone-row-line' },
+        parts.flatMap((each, index) => (index > 0 ? ['\u00a0· ', part(each)] : [part(each)])))),
+    ];
+    const said = !open ? el('div', { class: 'phone-row-open' }, words)
+      : href ? el('a', { class: 'phone-row-open', href, 'data-role': role, on: { click: app.inPlace(open) } }, words)
+        : el('button', { type: 'button', class: 'phone-row-open', 'data-role': role, on: { click: open } }, words);
+    return el('tr', { class: `phone-row ${how}`.trim(), 'data-key': key }, el('td', {}, said), more ? el('td', { class: 'row-actions' }, more) : null);
   }
 
   /* ── what was just archived, and the way back ─────────────────────────── */
@@ -560,10 +635,16 @@ export function createPhone(app) {
 
   /* ── what a phone keeps elsewhere on the page ─────────────────────────── */
 
+  const ofFile = (name) => $('files').querySelector(`[data-file="${name}"]`);
   const moves = [
     [$('new-title').parentElement, $('new')],
     [$('sessions-filter'), $('phone-filter')],
     [$('account-open'), $('phone-account')], [$('sign-out'), $('phone-account')], [$('hub-version'), $('phone-account')],
+    // A file has the screen under one row: how it shows stays there, and what else can be done is behind its ⋮.
+    ...('popover' in window.HTMLElement.prototype ? [
+      [ofFile('views'), $('files').querySelector('.view-head')],
+      ...['info', 'download', 'copy', 'refresh', 'up', 'home', 'form'].map((name) => [ofFile(name), $('files-menu')]),
+    ] : []),
   ].map(([node, to]) => {
     const home = doc.createComment('');
     node.before(home);
@@ -588,7 +669,7 @@ export function createPhone(app) {
   });
 
   return {
-    arrange, archived, bars, brief, counts, created, facts, heard, lines, list, openNew, places, rest, tabs, tick, unseen,
+    activity, arrange, archived, bars, brief, counts, created, facts, heard, lines, list, openNew, places, rest, row, tabs, tick, unseen,
     get on() { return media.matches; },
   };
 }

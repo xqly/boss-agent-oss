@@ -368,7 +368,7 @@
       "model": "Model",
       "modelDefault": "{model} · default",
       "key": "Key",
-      "keySaved": "{tail} · saved {time}",
+      "keySaved": "saved {time}",
       "keyPlaceholder": "DeepSeek key",
       "save": "Save",
       "cancel": "Cancel",
@@ -543,6 +543,8 @@
     "sessions": {
       "title": "Interns",
       "empty": "No interns.",
+      "nobody": "no interns",
+      "ofThem": "{interns} ({detail})",
       "noMatch": "No tasks match this filter.",
       "node": "Leader",
       "place": "Project, Leader",
@@ -1331,6 +1333,8 @@
     "updates": {
       "update": "Update",
       "current": "Already matches HQ",
+      "upToDate": "Up to date",
+      "available": "Update available",
       "unsupported": "Upgrade this Leader once to enable remote updates.",
       "noBuild": "HQ needs a clean build with a known commit before it can update Leaders.",
       "confirm": "Update {node} from {current} to {target}?",
@@ -1702,6 +1706,11 @@
         "update": "{agent} {version} · update available",
         "off": "{agent} {version} · off",
         "version": "{agent} {version}"
+      },
+      "news": {
+        "missing": "{agents} not installed",
+        "outdated": "{agents}: update needed",
+        "update": "{agents}: update available"
       },
       "signInCommand": "{agent} is not signed in on this Leader. Run {command} there, then send again."
     }

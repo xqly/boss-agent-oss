@@ -41,6 +41,17 @@ export function createFileViewer({ root, t, icon, getToken, nodes, show, unautho
     return item;
   };
   const message = (key) => { $('result').textContent = key ? t(key) : ''; };
+  /** What a press has done, said anew each time: a phone shows it over the file, and only for a moment (app.css). */
+  const done = (key) => $('result').replaceChildren(node('span', t(key), 'file-done'));
+  /** The path's folders and its own name, without a slash at its end. */
+  const steps = () => (current?.path ?? '').replace(/(.)\/+$/, '$1').split('/');
+  /** The open file's or folder's own name. */
+  const label = () => steps().at(-1) || (current?.path ?? '');
+  /** What is open, and the folder and the Leader it is on: a phone's head says it in place of the path. */
+  function sayHead() {
+    $('name').textContent = label() || t('files.title');
+    $('place').textContent = [steps().at(-2), current?.node].filter(Boolean).join(' · ');
+  }
   const button = (label, action) => {
     const item = node('button', label);
     item.type = 'button';
@@ -233,6 +244,7 @@ export function createFileViewer({ root, t, icon, getToken, nodes, show, unautho
     $('path').value = path ?? '~';
     $('info').textContent = ''; $('warning').textContent = '';
     $('download').disabled = true; $('copy').disabled = true; $('up').disabled = true;
+    sayHead();
     show();
     if (navigate && selected) push(fileHash(selected, path ?? '~', line) + (anchor ? `&anchor=${encodeURIComponent(anchor)}` : ''));
     if (!selected) { message('files.chooseNode'); return; }
@@ -249,6 +261,7 @@ export function createFileViewer({ root, t, icon, getToken, nodes, show, unautho
       if (active.signal.aborted) return;
       if (listing) {
         current.path = listing.path; $('path').value = listing.path;
+        sayHead();
         changed();
         $('up').disabled = !listing.parent;
         $('up').onclick = () => void open(selected, listing.parent, null, true, 'directory');
@@ -261,6 +274,7 @@ export function createFileViewer({ root, t, icon, getToken, nodes, show, unautho
       if (active.signal.aborted) return;
       const file = preview.file;
       current.path = file.path; $('path').value = file.path;
+      sayHead();
       changed();
       $('actions').hidden = false;
       $('info').textContent = t('files.metadata', { name: file.name, size: file.size });
@@ -272,7 +286,7 @@ export function createFileViewer({ root, t, icon, getToken, nodes, show, unautho
       if (preview.text !== null) {
         $('copy').disabled = false;
         $('copy').onclick = async () => {
-          try { await navigator.clipboard.writeText(previewText); if (!active.signal.aborted) message('files.copied'); }
+          try { await navigator.clipboard.writeText(previewText); if (!active.signal.aborted) done('files.copied'); }
           catch { if (!active.signal.aborted) message('files.loadFailed'); }
         };
         if (preview.truncated) $('warning').textContent = t('files.textTruncated') + (file.size > 25 * 1024 * 1024 ? ' ' + t('files.limit') : '');
@@ -313,12 +327,10 @@ export function createFileViewer({ root, t, icon, getToken, nodes, show, unautho
   $('refresh').addEventListener('click', () => void open(current?.node, current?.path, current?.line, false, 'auto', { anchor: current?.anchor, view: current?.view, again: true }));
   const refresh = () => current && open(current.node, current.path, current.line, false, 'auto', { view: current.view, again: true });
   return {
-    open, close, refresh,
+    open, close, refresh, label,
     /** What HQ could not be asked for is asked for now. */
     again: () => { if (current?.unheard) void refresh(); },
     matches: (selected, path, line, anchor = null) => current?.node === selected && current?.path === path && current?.line === line && current?.anchor === anchor,
-    /** The open file's or folder's own name. */
-    label: () => (current?.path ? current.path.replace(/(.)\/+$/, '$1').split('/').at(-1) || current.path : ''),
   };
 }
 

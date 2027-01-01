@@ -227,7 +227,8 @@ export function createTodos({ elements, api, t, errorText, confirmation, ago, wh
         error ? el('span', { class: 'result error' }, failureText(error)) : null),
       el('div', { class: 'todo-actions' },
         step.session_id
-          ? el('button', { type: 'button', class: 'ghost', on: { click: () => openTask(step.node, step.session_id) } }, t('web.card.viewSession'))
+          ? el('button', { type: 'button', class: 'ghost todo-step-open', on: { click: () => openTask(step.node, step.session_id) } },
+            el('span', {}, t('web.card.viewSession')), icon ? icon('chevron-right') : null)
           : error && !step.node_removed ? el('button', { type: 'button', class: 'ghost', disabled: busy, on: { click: () => void stepChange(todo, step, 'POST', '/start') } }, t('web.todos.retry')) : null));
   }
 

@@ -108,7 +108,8 @@ export function createNotifications({ elements, api, t, errorText, announce, cha
         el('div', { class: 'table-wrap' }, el('table', { class: 'sessions notification-categories' },
           el('thead', {}, el('tr', {},
             el('th', {}, t('web.notifications.columns.category')),
-            ...SURFACES.map((surface) => el('th', { class: surface }, t(`web.notifications.columns.${surface}`))),
+            // The widest word of the column under it, for its width to be the same in every group.
+            ...SURFACES.map((surface) => el('th', { class: surface, 'data-widest': t('web.notifications.always') }, t(`web.notifications.columns.${surface}`))),
           )),
           el('tbody', {}, group.categories.map(row)),
         )),

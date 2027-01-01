@@ -265,6 +265,8 @@ Feishu, Telegram and DingTalk.
 - **The bar at the foot** leads to Interns, Activity, a new conversation (**＋**), the Secretary and Todos. **Menu**, at the top left, has your Leaders and Projects, management and your account.
 - **＋** opens a page to type in, with the Project you were looking at, or the last one you used, already chosen.
 - **In a conversation**, **⋯** or the title opens its Properties, with Side chats, Browse files, and Archive or Halt at the top and **Let go** at the end. Tap the box to see the model, effort and permissions of your next message. The number at the top opens your open conversations.
+- **In Activity**, tap a line to open its conversation, or its category to choose whether that kind shows and sends.
+- **Leaders and Projects** are a row each: tap one to open it, or **⋮** for what you can do with it. A file has **⋮** too: download, copy, refresh, the folder above, and the way to another file ([ADR-0057](./adr/0057-a-phone-shows-its-tables-as-rows.md)).
 - **Back** closes what lies over the page, then goes to the page before.
 - **While you scroll**, the top bar folds into a strip that names the page; a tap on it brings the bar back, and so does reaching the newest message or the list's top.
 

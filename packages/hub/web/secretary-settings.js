@@ -115,7 +115,8 @@ export function createSecretarySettings({ root, api, t, errorText, confirm, zone
     if (!state.editing && state.key) {
       return el('div', { class: 'setting' }, el('span', {}, t('web.secretary.key')),
         el('span', { class: 'secretary-key' },
-          el('span', { class: 'secretary-key-value' }, t('web.secretary.keySaved', { tail: state.key.tail, time: timeOf(state.key.saved_at) })),
+          el('span', { class: 'secretary-key-value' }, state.key.tail,
+            el('span', { class: 'saved' }, t('web.secretary.keySaved', { time: timeOf(state.key.saved_at) }))),
           el('button', { type: 'button', disabled: state.busy, on: { click: () => { state.editing = true; say(null, ''); render(); rows.querySelector('.secret-input')?.focus({ preventScroll: true }); } } }, t('web.secretary.replace')),
           el('button', { type: 'button', class: 'danger', disabled: state.busy, on: { click: askRemove } }, t('web.secretary.remove'))),
         state.confirming ? confirm(t('web.secretary.removeConfirm'), t('web.secretary.remove'), () => void removeKey(), () => { state.confirming = false; render(); }) : null);
@@ -156,16 +157,18 @@ export function createSecretarySettings({ root, api, t, errorText, confirm, zone
 
   function usageTable(usage) {
     const priced = typeof usage?.prices_at === 'number';
+    // On a phone each number has its column's name beside it.
+    const count = (value, label) => el('td', { class: 'number', 'data-label': t(label) }, tokens(value));
     const line = (period, label) => {
       const total = usage?.[period] ?? { turns: 0, hit: 0, miss: 0, output: 0, costs: [] };
       const cost = costText(total, usage?.currency ?? 'CNY', priced);
       return el('tr', {},
         el('th', { scope: 'row' }, t(label)),
-        el('td', { class: 'number' }, tokens(total.turns)),
-        el('td', { class: 'number' }, tokens(total.hit + total.miss)),
-        el('td', { class: 'number' }, tokens(total.hit)),
-        el('td', { class: 'number' }, tokens(total.output)),
-        el('td', { class: 'number' }, cost ?? el('span', { class: 'absent', 'aria-label': t('web.secretary.noCost') }, '—')));
+        count(total.turns, 'web.secretary.turns'),
+        count(total.hit + total.miss, 'web.secretary.input'),
+        count(total.hit, 'web.secretary.cacheHit'),
+        count(total.output, 'web.secretary.output'),
+        el('td', { class: 'number cost' }, cost ?? el('span', { class: 'absent', 'aria-label': t('web.secretary.noCost') }, '—')));
     };
     return el('div', { class: 'table-wrap' }, el('table', { class: 'sessions secretary-usage-table' },
       el('thead', {}, el('tr', {},

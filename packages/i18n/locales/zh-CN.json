@@ -363,7 +363,7 @@
       "model": "模型",
       "modelDefault": "{model} · 默认",
       "key": "密钥",
-      "keySaved": "{tail} · {time} 保存",
+      "keySaved": "{time} 保存",
       "keyPlaceholder": "DeepSeek 密钥",
       "save": "保存",
       "cancel": "取消",
@@ -538,6 +538,8 @@
     "sessions": {
       "title": "实习生",
       "empty": "暂无实习生。",
+      "nobody": "没有实习生",
+      "ofThem": "{interns}（{detail}）",
       "noMatch": "没有符合筛选条件的任务。",
       "node": "Leader",
       "place": "项目、Leader",
@@ -1321,6 +1323,8 @@
     "updates": {
       "update": "更新",
       "current": "已与总部一致",
+      "upToDate": "已是最新",
+      "available": "有新版本",
       "unsupported": "先手动升级此 Leader 一次，即可启用远程更新。",
       "noBuild": "总部需要提交号已知且无本地修改的构建，才能更新 Leader。",
       "confirm": "将 {node} 从 {current} 更新到 {target}？",
@@ -1688,6 +1692,11 @@
         "update": "{agent} {version} · 有更新",
         "off": "{agent} {version} · 已关闭",
         "version": "{agent} {version}"
+      },
+      "news": {
+        "missing": "{agents} 未安装",
+        "outdated": "{agents} 需要更新",
+        "update": "{agents} 有新版本"
       },
       "signInCommand": "{agent} 在这台 Leader 上还没登录：在这台 Leader 上运行 {command}，然后再发一次。"
     }

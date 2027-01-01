@@ -4,6 +4,10 @@ status: accepted
 
 # A file opens over its page, and Markdown reads formatted
 
+Amended by [ADR-0057](./0057-a-phone-shows-its-tables-as-rows.md) (2026-12-31): on a phone,
+one row stands over a file, with Back, its name and Reading | Source, and a menu has the rest
+of its controls.
+
 On 2026-12-17 the Boss wrote: 「当前的在线读文件的能力，如果是遇到 txt 或者 md 的文件，可以让他以 markdown 的形式展示吗？」
 During the same conversation they added: 「我每次从会话中，点进去一个文件，进行预览。回退之后就变成了其他页面，其实我更希望可以回到原来的会话，或者有什么更好的交互方式」
 
