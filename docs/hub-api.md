@@ -592,7 +592,7 @@ Asks the Leader for its Projects. Possible errors are 503 and 504.
 { "node": "edge", "projects": [ { "name": "boss-agent", "cwd": "/root/boss-agent", "agent": "claude",
                                    "repository": "github.com/acme/boss-agent", "branch": "main", … } ],
   "agents": ["claude", "codex"], "project_add": true, "project_remove": true, "session_options": true,
-  "session_attachments": true,
+  "session_attachments": true, "attachment_limit": 26214400,
   "modes": { "claude": ["acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions"],
              "codex": ["read-only", "auto", "full-access"] },
   "mode_defaults": { "claude": "auto" } }
@@ -602,8 +602,9 @@ Asks the Leader for its Projects. Possible errors are 503 and 504.
 `project_add` says this Leader supports saving Projects; `project_remove` says it
 supports deleting their registrations. Absent flags are false. `session_options` says
 per-conversation model, reasoning-effort and work-mode overrides are supported;
-`session_attachments` says a new intern's first message can carry files (below).
-HQ derives these flags from the Leader's advertised features. The page first selects
+`session_attachments` says a new intern's first message can carry files (below), and
+`attachment_limit` is the largest file the Leader takes, in bytes.
+HQ derives these from the Leader's advertised features. The page first selects
 a Leader, then one of these Projects, and submits its `name` when creating an intern.
 
 ### `POST /api/v1/nodes/:node/projects`
@@ -862,7 +863,7 @@ A terminal registration that has done no work is left out unless it is archived;
 a Leader built before 2026-12-02 still lists it under `all`.
 
 ### `GET /api/v1/nodes/:node/sessions/:sid/history`
-What happened in one intern's conversation, oldest first: `{node, session, entries, truncated, activity?, prompt_options, side_chats, attachments, session_attachments, pull_requests, background_details}`, or `404 unknown_session`. `prompt_options` is true only when the connected Leader advertises support for mode changes on follow-ups, `side_chats` only when it starts side chats (below), `attachments` only when it keeps files for messages ([Files attached to messages](#files-attached-to-messages)), `session_attachments` only when a side chat's question can carry them too, `pull_requests` only when it lists the pull requests an intern names (below), and `background_details` only when its `background` snapshots carry `details`. `entries` are the Boss's prompts, the agent's replies, how each instruction ended, the Approvals and questions it raised with how they were answered, and how the intern ended:
+What happened in one intern's conversation, oldest first: `{node, session, entries, truncated, activity?, prompt_options, side_chats, attachments, session_attachments, attachment_limit, pull_requests, background_details}`, or `404 unknown_session`. `prompt_options` is true only when the connected Leader advertises support for mode changes on follow-ups, `side_chats` only when it starts side chats (below), `attachments` only when it keeps files for messages ([Files attached to messages](#files-attached-to-messages)), `session_attachments` only when a side chat's question can carry them too, `attachment_limit` is the largest file it takes, in bytes, `pull_requests` is true only when it lists the pull requests an intern names (below), and `background_details` only when its `background` snapshots carry `details`. `entries` are the Boss's prompts, the agent's replies, how each instruction ended, the Approvals and questions it raised with how they were answered, and how the intern ended:
 
 ```json
 { "kind": "prompt",   "at": 1767000000000, "turn_id": "t1", "text": "Fix the flaky test", "attachments": [{ "id": "a1b2c3d4e5f60718", "name": "shot.png", "path": "/home/boss/.boss/attachments/a1b2c3d4e5f60718/shot.png", "size": 48213, "mime": "image/png", "image": true }] }
@@ -1143,7 +1144,7 @@ The Secretary reads beyond its lists, and a confirmed Proposal of changes runs, 
 - `PUT /api/v1/assistant/key {"key"}` keeps a new key, trimmed, after DeepSeek's `GET /user/balance` accepts it: `200 {"key": {"tail", "saved_at"}, "balance"}`, `balance` as in Settings below. The body holds that field and nothing else (`400 bad_request`). A key in no key's shape is `400 bad_key` (`web.secretary.keyMalformed`), one DeepSeek refuses `422 key_refused` (`web.secretary.keyRefused`), and DeepSeek out of reach `502 deepseek_unreachable` (`web.secretary.unreachable`); none of these changes the key you had. HQ then reads the models the key may use.
 - `DELETE /api/v1/assistant/key` removes your key: `204`. Your Secretary stops at its next request, and your chat apps behave as without it.
 
-- `POST /api/v1/assistant/files?name=<file name>` keeps one file for your Secretary, sent as the raw body as `POST /nodes/:node/attachments` takes one ([ADR-0038](./adr/0038-the-secretary-runs-commands-and-hands-on-files.md)): `201 {"file": {"id", "name", "size", "mime", "image"}}`, kept for seven days, at most 200 MB per User (`409 files_full`). `POST /assistant/messages` then takes `"files": [id…]`, and its text may be empty with files. The Secretary reads a text file, sees a picture by name, and may name files on a step or a follow-up; Start or Send hands them to that task's Leader, and a step whose Leader lacks `session.attachments` fails with `web.assistant.stepFilesUnsupported`. The Admin sends none.
+- `POST /api/v1/assistant/files?name=<file name>` keeps one file for your Secretary, sent as the raw body as `POST /nodes/:node/attachments` takes one ([ADR-0038](./adr/0038-the-secretary-runs-commands-and-hands-on-files.md)): `201 {"file": {"id", "name", "size", "mime", "image"}}`, kept for seven days, at most 200 MB per User (`409 files_full`). `POST /assistant/messages` then takes `"files": [id…]`, and its text may be empty with files. The Secretary reads a text file, sees a picture by name, and may name files on a step or a follow-up; Start or Send hands them to that task's Leader, and a step whose Leader lacks `session.attachments` fails with `web.assistant.stepFilesUnsupported`, one with a file larger than its Leader takes with `attachments.tooLargeForLeader`. The Admin sends none.
 
 A Proposal is `{"id", "number", "kind": "steps" | "follow_up" | "interrupt" | "end" | "actions" | "answer" | "command", "state": "open" | "superseded" | "dismissed" | "starting" | "running" | "done", "todo_id", "superseded_by", "body", "outcome", "created_at", "resolved_at"}`; `body` is the proposal as the model made it. A Proposal of changes (`actions`) adds `"actions": [{"type", "label_key", "params", "details", "danger", "page_only"}]`, one per change in the order they run — `label_key` is a `web.assistant.action.*` catalog key, `params` its values and `details` the words a change carries — and `"danger"` (one cannot be undone) and `"page_only"` (only the page confirms it). `running` means confirmed, and a change it made — a Leader's or HQ's update, a Project profile, a channel's scan — is still finishing. A drafted answer's `body` holds `{"node", "session_id", "project", "title", "waiting": {"kind": "approval" | "question" | "form" | "plan", "id", …}, "answer": {"choice", "reason"?, "answers"?}, "why"}`, where `choice` is the Secretary's own word (`allow`, `allow_for_task`, `deny`, `answer`, `decline`, `implement`, `keep_planning`, `revise`); an answer given elsewhere closes the draft as `done` with `answered_elsewhere`. A step the Secretary proposed may carry a `mode`, never `bypassPermissions` or `full-access`, which the page preselects in Start's steps. A command's `body` is `{"node", "folder", "command", "why", "timeout_s"?}`; Confirm (the page's Run) answers `202` with `"status": "running"` and the Proposal settles on its own with `actions[0].result`: `{"exit_code", "signal", "timed_out", "duration_ms", "output", "truncated"}`, the output masked and cut to 16 KiB. A step may name `files`.
 
@@ -1559,18 +1560,20 @@ when it runs four already, `422 directory_unavailable`. HQ waits up to the time 
 `POST /api/v1/nodes/:node/attachments?name=<file name>` stores one file on the
 Leader for a message to carry ([ADR-0035](./adr/0035-files-go-to-the-leader-that-runs-the-agent.md)).
 The body is the file's bytes (`Content-Type: application/octet-stream`), at most
-10 MiB; `name` is required. It requires a User sign-in, current ownership of
-`:node` and the Leader's `prompt.attachments` feature. HQ sends the file to the
-Leader in 1 MiB `attachment.put` chunks, each answered by `attachment.result`
-before the next goes, and checks ownership again after every answer. Chunks and
-answers are ephemeral: never feed events, stored history or offline replay.
+25 MiB, or 10 MiB for a Leader that does not announce `attachments.25mib`, which
+drops a larger file's chunks unanswered; `name` is required. It requires a User
+sign-in, current ownership of `:node` and the Leader's `prompt.attachments`
+feature. HQ sends the file to the Leader in 1 MiB `attachment.put` chunks, each
+answered by `attachment.result` before the next goes, and checks ownership again
+after every answer. Chunks and answers are ephemeral: never feed events, stored
+history or offline replay.
 
 | Response | Meaning |
 |---|---|
 | `200 {"attachment": {id, name, path, size, mime, image}}` | Stored. `name` is the given name's last segment without control characters, at most 200 bytes; a picture's ends as its kind (`.png`, `.jpg`, `.gif`, `.webp`). `image` is true for PNG, JPEG, GIF and WebP files, read from their bytes. |
 | `400 bad_request` | No `name` |
 | `409 attachments_unsupported` | An older Leader |
-| `413 too_large` | Over 10 MiB (`attachments.tooLarge`) |
+| `413 too_large` | Over 25 MiB (`attachments.tooLarge`), or over the 10 MiB an older Leader takes (`attachments.tooLargeForLeader`). Nothing was sent to the Leader. |
 | `502 attachment_*` | The Leader could not store it (`attachments.failed`) |
 | `503 node_offline` | Not sent |
 

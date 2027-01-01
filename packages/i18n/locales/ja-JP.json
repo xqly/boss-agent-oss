@@ -1976,6 +1976,7 @@
     "uploading": "{name} をアップロード中",
     "expired": "期限切れ",
     "tooLarge": "ファイルが {megabytes} MB を超えています。",
+    "tooLargeForLeader": "ファイルが {megabytes} MB を超えています。このリーダーは更新後に受け取れます。",
     "tooMany": "1 件のメッセージに添付できるファイルは {count} 個までです。",
     "failed": "ファイルをアップロードできませんでした。もう一度お試しください。",
     "unsupported": "添付ファイルを送るには、このリーダーを更新してください。",

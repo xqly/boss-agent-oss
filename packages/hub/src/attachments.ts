@@ -9,6 +9,13 @@ export class AttachmentUploadError extends Error {
 }
 
 const LIMIT = { megabytes: ATTACHMENT_BYTES_LIMIT / 1024 / 1024 };
+/** What a Leader took before it announced `attachments.25mib`. */
+const OLDER_BYTES_LIMIT = 10 * 1024 * 1024;
+
+/** The largest file this Leader takes: an older one drops a larger one's chunks and answers none. */
+export function attachmentLimit(registry: NodeRegistry, node: string): number {
+  return registry.supports(node, 'attachments.25mib') ? ATTACHMENT_BYTES_LIMIT : OLDER_BYTES_LIMIT;
+}
 
 /** The body of an upload, whole: never more than one attachment may hold. */
 export async function readUpload(req: IncomingMessage): Promise<Buffer> {
@@ -30,6 +37,9 @@ export async function readUpload(req: IncomingMessage): Promise<Buffer> {
  * who loses the Node mid-upload sends it nothing more.
  */
 export async function storeAttachment(registry: NodeRegistry, node: string, name: string, body: Buffer, allowed: () => void): Promise<AttachmentInfo> {
+  const limit = attachmentLimit(registry, node);
+  // One that is offline announces nothing, and the query below says so.
+  if (body.length > limit && registry.isOnline(node)) throw new AttachmentUploadError(413, 'too_large', 'attachments.tooLargeForLeader', { megabytes: limit / 1024 / 1024 });
   let upload: string | null = null;
   let offset = 0;
   for (;;) {

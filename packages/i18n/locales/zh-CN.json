@@ -1976,6 +1976,7 @@
     "uploading": "正在上传 {name}",
     "expired": "已过期",
     "tooLarge": "文件超过 {megabytes} MB。",
+    "tooLargeForLeader": "文件超过 {megabytes} MB，此 Leader 更新后才能接收。",
     "tooMany": "一条消息最多带 {count} 个文件。",
     "failed": "文件没有上传成功，请重试。",
     "unsupported": "请更新此 Leader 以发送附件。",

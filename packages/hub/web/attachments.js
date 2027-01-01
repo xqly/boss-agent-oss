@@ -7,7 +7,7 @@ import { formatBytes } from './logic.js';
  */
 
 /** What a Leader takes and keeps of one message's files. */
-export const ATTACHMENT_BYTES_LIMIT = 10 * 1024 * 1024;
+export const ATTACHMENT_BYTES_LIMIT = 25 * 1024 * 1024;
 export const ATTACHMENTS_PER_MESSAGE = 10;
 export const ATTACHMENT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -57,13 +57,14 @@ export function createAttachmentTray({ list, t, icon, upload, changed = () => {}
     if (items().includes(item)) update();
   }
 
-  /** Adds files for a message on `node`, and says why any were left out. */
-  function add(files, node) {
+  /** Adds files for a message on `node`, whose Leader takes each up to `limit` bytes, and says why any were left out. */
+  function add(files, node, limit = ATTACHMENT_BYTES_LIMIT) {
     const next = [...items()];
     let refused = null;
     for (const file of files) {
       if (next.length >= ATTACHMENTS_PER_MESSAGE) { refused = t('attachments.tooMany', { count: ATTACHMENTS_PER_MESSAGE }); break; }
       if (file.size > ATTACHMENT_BYTES_LIMIT) { refused = t('attachments.tooLarge', { megabytes: ATTACHMENT_BYTES_LIMIT / 1024 / 1024 }); continue; }
+      if (file.size > limit) { refused = t('attachments.tooLargeForLeader', { megabytes: limit / 1024 / 1024 }); continue; }
       const picture = /^image\//.test(file.type ?? '');
       const item = { key: `a${++counter}`, file, node, name: file.name || 'file', size: file.size, picture, status: 'uploading', info: null, error: null, preview: picture ? url.createObjectURL(file) : null };
       next.push(item);

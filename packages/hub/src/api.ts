@@ -1,7 +1,7 @@
 import { appearsOn, validAgentsChange, isNotificationCategory, isNotificationSurface, isSideChat, LOCKED_NOTIFICATIONS, validSkillSelection, validShellId, validShellSize, type ShellsResultEvent, type SkillSelection } from '@boss/protocol';
 import { FileClient, validSettingsPatch, validSettingsOperationId, type SessionSettingsSnapshot } from '@boss/protocol';
 import { nodeFiles, serveFiles } from './files.js';
-import { AttachmentUploadError, readUpload, requestAttachments, storeAttachment } from './attachments.js';
+import { attachmentLimit, AttachmentUploadError, readUpload, requestAttachments, storeAttachment } from './attachments.js';
 import { notificationsView, storedNotifications } from './notifications.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { open } from 'node:fs/promises';
@@ -838,6 +838,7 @@ async function nodeRoute(
           node, projects, agents: agents ?? [], modes: modes ?? {}, mode_defaults: mode_defaults ?? {},
           session_options: ctx.registry.supports(node, 'session.options'),
           session_attachments: ctx.registry.supports(node, 'session.attachments'),
+          attachment_limit: attachmentLimit(ctx.registry, node),
           project_add: ctx.registry.supports(node, 'project.add'),
           project_remove: ctx.registry.supports(node, 'project.remove'),
         });
@@ -1022,7 +1023,7 @@ async function nodeRoute(
     // `activity` only when the Node keeps it: absent tells the page to rely on the stream.
     return sendJson(res, 200, { node, session: ctx.state.describeSummary(node, result.session), entries: result.entries, truncated: result.truncated,
       ...(result.activity !== undefined ? { activity: result.activity } : {}), session_settings: ctx.registry.supports(node, 'session.settings'), prompt_options: ctx.registry.supports(node, 'prompt.options'), prompt_settings: ctx.registry.supports(node, 'prompt.settings'), side_chats: ctx.registry.supports(node, 'session.side'),
-      attachments: ctx.registry.supports(node, 'prompt.attachments'), session_attachments: ctx.registry.supports(node, 'session.attachments'),
+      attachments: ctx.registry.supports(node, 'prompt.attachments'), session_attachments: ctx.registry.supports(node, 'session.attachments'), attachment_limit: attachmentLimit(ctx.registry, node),
       pull_requests: ctx.registry.supports(node, 'session.pull_requests'), background_details: ctx.registry.supports(node, 'session.background_details') });
   }
 

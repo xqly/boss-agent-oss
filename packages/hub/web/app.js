@@ -2808,7 +2808,7 @@ function attachmentsAvailable() {
 }
 function addAttachments(files) {
   if (!files.length || !state.task || !attachmentsAvailable()) return;
-  const refused = state.attachments.add(files, state.task.node);
+  const refused = state.attachments.add(files, state.task.node, state.task.attachmentLimit);
   setResult($('task-result'), refused ? 'error' : '', refused ?? '');
 }
 /** The new conversation's form takes files once its Leader is known to start a conversation with them. */
@@ -2818,7 +2818,7 @@ function newAttachmentsAvailable() {
 }
 function addNewAttachments(files) {
   if (!files.length || !newAttachmentsAvailable()) return;
-  const refused = state.newAttachments.add(files, newProjects.state.node);
+  const refused = state.newAttachments.add(files, newProjects.state.node, newProjects.state.attachment_limit);
   setResult($('new-result'), refused ? 'error' : '', refused ?? '');
 }
 /** The paperclip where the form's Leader takes files, and the files already chosen sent on to it. */
@@ -4137,6 +4137,7 @@ async function loadTask() {
     task.sideChats = body.side_chats === true;
     // An older Node keeps no files for a message, and the box offers none (ADR-0035).
     task.attachmentsSupported = body.attachments === true;
+    task.attachmentLimit = body.attachment_limit;
     // Nor starts a side chat with them (ADR-0038).
     task.sessionAttachments = body.session_attachments === true;
     // An older Node names no pull requests, and the task shows no GitHub row (ADR-0030).

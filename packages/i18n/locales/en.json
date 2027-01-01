@@ -1990,6 +1990,7 @@
     "uploading": "Uploading {name}",
     "expired": "Expired",
     "tooLarge": "The file is larger than {megabytes} MB.",
+    "tooLargeForLeader": "The file is larger than {megabytes} MB. This Leader takes it once it is updated.",
     "tooMany": "A message can carry up to {count} files.",
     "failed": "The file did not upload. Try again.",
     "unsupported": "Update this Leader to send attachments.",

@@ -119,7 +119,7 @@ export function createSideChats({
     const { task } = context();
     if (!files.length || !task || !attachable()) return;
     showTray(task);
-    const refused = tray.add(files, task.node);
+    const refused = tray.add(files, task.node, task.attachmentLimit);
     setResult(refused ? 'error' : '', refused ?? '');
     render();
   }

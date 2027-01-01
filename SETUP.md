@@ -424,11 +424,13 @@ procedure in §8 to the services hosting them. Refresh the page; the Android app
 shows the same page. No agent run or hook change is needed. The Leader advertises
 `prompt.attachments`, and `session.attachments` for a new intern's or side chat's
 first message. An older Leader's tasks show no paperclip, and HQ refuses
-attachments sent to it with an update message.
+attachments sent to it with an update message. `attachments.25mib` says that it takes
+files up to 25 MiB; a Leader without it takes 10 MiB until it is updated, and the page
+says so before it sends a larger one.
 
 In a task's box, a side chat's box or the New conversation form, attach files with
 the paperclip, by pasting, or by dropping them on the box: at most 10 files per
-message, 10 MiB each, of any kind. Each file goes to the Leader as soon as it is
+message, 25 MiB each, of any kind. Each file goes to the Leader as soon as it is
 chosen, and Send or Create waits until all of them have arrived; a failed upload is
 retried or removed on its card. Choosing another Leader in the form uploads the
 files to it again. A message may carry files alone, except a new side chat's first,
