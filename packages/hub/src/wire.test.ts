@@ -202,11 +202,11 @@ describe('isWellFormedEvent', () => {
     const result = (value: unknown) => ({ type: 'agent.options.result', ts: 1, request_id: 'r', agent: 'claude', options: value, error: false });
     assert.ok(isWellFormedEvent(result(options)));
     assert.ok(isWellFormedEvent(result({
-      ...options, default_permission_mode: 'manual', incomplete: true,
+      ...options, default_model_source: 'project', default_permission_mode: 'manual', incomplete: true,
       models: [{ ...model, resolved_model: 'native-model', supports_auto_mode: false }],
     })));
     for (const bad of [
-      { default_permission_mode: true }, { incomplete: 'yes' },
+      { default_permission_mode: true }, { default_model_source: 7 }, { incomplete: 'yes' },
       { models: [{ ...model, reasoning_efforts_known: 'false' }] },
       { models: [{ ...model, resolved_model: 3 }] }, { models: [{ ...model, supports_auto_mode: 'false' }] },
     ]) assert.equal(isWellFormedEvent(result({ ...options, ...bad })), false);

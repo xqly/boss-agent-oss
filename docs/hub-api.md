@@ -744,7 +744,8 @@ model. Only the Leader's owner can read it.
     "reasoning_efforts": ["low", "high"], "default_reasoning_effort": "high" }],
   "reasoning_efforts": ["low", "high"],
   "work_modes": ["default", "plan"],
-  "default_model": "provider-model", "default_reasoning_effort": "high"
+  "default_model": "provider-model", "default_model_source": "agent",
+  "default_reasoning_effort": "high"
 } }
 ```
 
@@ -752,8 +753,9 @@ The model catalog and reasoning levels are agent-supplied, not a fixed list in
 HQ. For a known model, use its own `reasoning_efforts`, including an empty list
 when appropriate; for a custom model, the agent-wide list is available. Direct
 model-ID entry remains supported. `default_model` includes the exact Project's or
-Leader's configured model when applicable. No credentials or raw native config are
-returned.
+Leader's configured model when applicable, and `default_model_source` says who names
+it: `project`, `leader`, or `agent` for the agent's own. An older Leader omits the
+source. No credentials or raw native config are returned.
 
 Claude Code supplies its model aliases through native metadata discovery. A model
 may additionally have `resolved_model` (the model ID behind the alias) and

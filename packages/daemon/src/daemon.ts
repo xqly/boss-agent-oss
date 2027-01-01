@@ -1085,8 +1085,8 @@ export class Daemon {
           if (!(KNOWN_AGENT_KINDS as readonly string[]).includes(command.agent)) throw new UnknownAgentError(command.agent);
           const cwd = resolveDirectory(command.cwd);
           const project = projectForDirectory(this.options.config, cwd);
-          const model = command.agent === agentKindFor(this.options.config, project) ? project.model : null;
-          const configuredModel = model ?? agentModelFor(this.options.config, command.agent);
+          const projectModel = command.agent === agentKindFor(this.options.config, project) ? project.model : null;
+          const configuredModel = projectModel ?? agentModelFor(this.options.config, command.agent);
           let options: AgentOptions = {
             models: [], reasoning_efforts: [], work_modes: [...(this.options.workModes?.[command.agent] ?? [])],
             default_model: configuredModel, default_reasoning_effort: null,
@@ -1098,7 +1098,10 @@ export class Daemon {
           } catch {
             error = true;
           }
-          if (configuredModel) options = { ...options, default_model: configuredModel };
+          options = {
+            ...options, default_model: configuredModel || options.default_model,
+            default_model_source: projectModel ? 'project' : configuredModel ? 'leader' : 'agent',
+          };
           if (!this.stopped) this.publish(event({
             type: 'agent.options.result', request_id: command.request_id, agent: command.agent, options, error,
           }));

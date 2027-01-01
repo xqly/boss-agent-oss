@@ -537,6 +537,7 @@ function validAgentOptions(value: unknown): boolean {
   const optionalString = (entry: unknown) => entry === null || typeof entry === 'string';
   return strings(value.reasoning_efforts) && strings(value.work_modes)
     && optionalString(value.default_model) && optionalString(value.default_reasoning_effort)
+    && (value.default_model_source === undefined || typeof value.default_model_source === 'string')
     && (value.default_permission_mode === undefined || optionalString(value.default_permission_mode))
     && (value.incomplete === undefined || typeof value.incomplete === 'boolean')
     && Array.isArray(value.models) && value.models.every((model) => isRecord(model)

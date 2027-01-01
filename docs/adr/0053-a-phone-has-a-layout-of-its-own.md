@@ -4,6 +4,8 @@ status: accepted
 
 # A phone has a layout of its own
 
+> **Amended 2027-01-01.** A new conversation's model is no longer remembered as before, on a phone or a wide screen: the Project's configured model comes first, then the Leader's, then the one last chosen in that Project ([SETUP.md](../../SETUP.md)). The one last chosen used to hold for every Project of the Leader, and to stand before a configured one. The Boss wrote: 「我希望模型当前的选择优先级按照项目配置，leader配置，上次项目选项来」. Effort and permissions are remembered as they were.
+
 > **Amended 2026-12-31.** In the menu, each Project has its own count of what waits on the Boss, and a folded Leader still shows the Projects that have one. The menu had left its interns to the list and kept the count at the Leader alone, so nothing there said which Project it meant. The Boss wrote: 「当前的app，提示的紫色信息，没显示到具体的项目」.
 
 On 2026-12-25 the Boss wrote: 「当前的 APP，它的使用体验不是特别的好。主要感觉很多重要信息没有显示完全，以及空间利用率不是特别好。所以，我希望你给我梳理并优化一下当前这个 APP 的排版和布局，使其有更好的使用体验。」

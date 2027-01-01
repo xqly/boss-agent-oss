@@ -32,6 +32,8 @@ export interface AgentOptions {
   reasoning_efforts: string[];
   work_modes: string[];
   default_model: string | null;
+  /** Who names `default_model`: the Project's configuration, the Leader's, or the agent itself. Older Leaders omit it. */
+  default_model_source?: 'project' | 'leader' | 'agent';
   default_reasoning_effort: string | null;
   /** The agent's own effective permission mode; absence is not a default guess. */
   default_permission_mode?: string | null;

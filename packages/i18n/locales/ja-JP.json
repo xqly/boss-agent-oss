@@ -500,6 +500,8 @@
       "model": "モデル",
       "modelPlaceholder": "モデル ID を入力",
       "modelDefault": "Agent の既定（{model}）",
+      "modelProjectDefault": "プロジェクトの既定（{model}）",
+      "modelLeaderDefault": "リーダーの既定（{model}）",
       "modelId": "モデル ID",
       "modelOther": "その他のモデル ID…",
       "reasoningEffort": "推論の強度",

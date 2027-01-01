@@ -87,7 +87,7 @@ function page(realOverview = false, realAgents = false) {
     'newAttachmentsAvailable', 'addNewAttachments', 'renderNewAttachments',
     'openAddProject', 'renderProjectNodes', 'loadProjectNode', 'renderProjectDirectories', 'projectFolder', 'renderProjectSave', 'cancelAddProject', 'saveProject',
     'renderDirectoryCreate', 'openDirectoryCreate', 'cancelDirectoryCreate', 'resetDirectoryCreate', 'directoryNameKey', 'createProjectDirectory',
-    'renderAgents', 'newTaskAgent', 'renderModes', 'renderPermissionModes', 'syncNewOptions', 'saveNewOptions', 'renderNewOptions',
+    'renderAgents', 'newTaskAgent', 'renderModes', 'renderPermissionModes', 'syncNewOptions', 'saveNewOptions', 'chooseNewModel', 'renderNewOptions',
     'renderNewModels', 'renderNewModelHint', 'renderNewEfforts', 'renderModeHint', 'startTask', 'newDraftKey', 'newPromptChanged', 'clearNewPrompt',
     'renderProjects', 'onPhone', 'projectTableRow', 'projectWay', 'projectOpener', 'showRepository', 'removeProjectReason', 'removeProjectButton', 'projectKey', 'canRemoveProject',
     'askRemoveProject', 'settleProject', 'removeProject', 'projectRemovalText',
@@ -101,7 +101,7 @@ function page(realOverview = false, realAgents = false) {
   const bindings = source.statements.filter((statement) => ts.isExpressionStatement(statement)
     && /^\$\('new-(work-mode|model|model-id|agent|effort)'\)\.addEventListener/.test(statement.getText(source)));
   assert.equal(bindings.length, 7);
-  const variables = ['OPTIONS_KEY', 'DRAFT_KEY', 'state', 'newProjects', 'addProjectInfo', 'directories', 'agentOptions', 'newOptionsContext', 'newOptionsDraft', 'newModelOther', 'newAgentFolder', 'projectNodeRequest', 'renderedProjectListing', 'directoryCreateRequest', 'knowledgePath', 'hasProfile', 'timeOf'];
+  const variables = ['OPTIONS_KEY', 'DRAFT_KEY', 'state', 'newProjects', 'addProjectInfo', 'directories', 'agentOptions', 'newOptionsKeys', 'newOptionsDraft', 'newModelChosen', 'newModelOther', 'newAgentFolder', 'projectNodeRequest', 'renderedProjectListing', 'directoryCreateRequest', 'knowledgePath', 'hasProfile', 'timeOf'];
   const declarations = source.statements.flatMap((statement) => ts.isVariableStatement(statement) ? [...statement.declarationList.declarations] : [])
     .filter((declaration) => variables.includes(declaration.name.getText(source)));
   assert.equal(declarations.length, variables.length);
@@ -231,8 +231,9 @@ describe('web project forms', () => {
     context.answer = async (method: string) => method === 'POST'
       ? { status: 201, body: { session_id: 's_new' } }
       : info('alpha', [{ ...project('work', '/work'), agent }]);
-    const key = `${view.OPTIONS_KEY}.${JSON.stringify(['user-1', 'alpha', agent])}`;
-    storage.set(key, JSON.stringify({ model: ids[0], reasoning_effort: 'high' }));
+    const key = `${view.OPTIONS_KEY}.${JSON.stringify(['user-1', 'alpha', agent, 'work'])}`;
+    storage.set(key, JSON.stringify({ model: ids[0] }));
+    storage.set(`${view.OPTIONS_KEY}.${JSON.stringify(['user-1', 'alpha', agent])}`, JSON.stringify({ reasoning_effort: 'high' }));
     view.renderNewTaskNodes();
     $('new-node').value = 'alpha';
     await view.loadNewTaskNode();
@@ -304,6 +305,58 @@ describe('web project forms', () => {
     assert.equal(saved().model, '');
     await view.startTask({ preventDefault() {} });
     assert.equal(requests.find((request) => request[0] === 'POST')[2].model, null, 'Agent default sends no override');
+  });
+
+  it('starts from the Project’s model, else the Leader’s, else the one last chosen in that Project', async () => {
+    const { view, context, $, document, requests } = page();
+    context.answer = async (method: string) => method === 'POST'
+      ? { status: 201, body: { session_id: 's_new' } }
+      : info('alpha', [project('one', '/one'), project('two', '/two')]);
+    view.renderNewTaskNodes();
+    $('new-node').value = 'alpha';
+    await view.loadNewTaskNode();
+    /** Opens the form on a Project of a Leader that says who names the default model; an older one does not. */
+    const open = async (name: string, source?: string) => {
+      context.optionsReply = { status: 200, body: { error: false, options: {
+        models: [
+          { id: 'deep', label: 'Deep', reasoning_efforts: ['high'], default_reasoning_effort: null },
+          { id: 'quick', label: 'Quick', reasoning_efforts: [], default_reasoning_effort: null },
+        ],
+        work_modes: [], reasoning_efforts: ['high'], default_model: 'deep', default_reasoning_effort: null,
+        ...(source ? { default_model_source: source } : {}),
+      } } };
+      view.agentOptions.close();
+      view.newProjects.choose(name);
+      await flush();
+      return [$('new-model').value, $('new-model').options[0].textContent];
+    };
+    const choose = (id: string, value: string) => {
+      $(id).value = value;
+      $(id).dispatchEvent(new document.defaultView.Event('change'));
+    };
+    const created = async () => {
+      requests.length = 0;
+      await view.startTask({ preventDefault() {} });
+      return requests.find((request) => request[0] === 'POST')[2].model;
+    };
+
+    assert.deepEqual(await open('one', 'agent'), ['', 'Agent default (deep)']);
+    choose('new-effort', 'high');
+    choose('new-model', 'quick');
+    assert.equal(await created(), 'quick');
+    assert.equal($('new-model').value, 'quick', 'the last choice stands where nothing is configured');
+    assert.equal((await open('two', 'agent'))[0], '', 'another Project does not inherit it');
+    assert.equal($('new-effort').value, 'high', 'a model without efforts in one Project clears none in another');
+
+    assert.deepEqual(await open('one', 'leader'), ['', 'Leader default (deep)']);
+    assert.deepEqual(await open('one', 'project'), ['', 'Project default (deep)']);
+    assert.equal(await created(), null, 'the Leader applies its configuration itself');
+    choose('new-model', 'quick');
+    await view.agentOptions.refresh();
+    assert.equal(await created(), 'quick', 'a model chosen for this conversation stands');
+    assert.equal($('new-model').value, '', 'the next conversation starts from the configured one again');
+    await open('two', 'agent');
+    assert.equal((await open('one'))[0], 'quick', 'a Leader that does not say keeps the last choice');
   });
 
   it('says that no agent can run on a Leader, and offers one once it is installed from Leader management', async () => {
