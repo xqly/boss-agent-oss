@@ -267,6 +267,7 @@ Feishu, Telegram and DingTalk.
 - **In a conversation**, **⋯** or the title opens its Properties, with Side chats, Browse files, and Archive or Halt at the top and **Let go** at the end. Tap the box to see the model, effort and permissions of your next message. The number at the top opens your open conversations.
 - **In Activity**, tap a line to open its conversation, or its category to choose whether that kind shows and sends.
 - **Leaders and Projects** are a row each: tap one to open it, or **⋮** for what you can do with it. A file has **⋮** too: download, copy, refresh, the folder above, and the way to another file ([ADR-0057](./adr/0057-a-phone-shows-its-tables-as-rows.md)).
+- **A Terminal** has the whole screen ([ADR-0058](./adr/0058-a-terminal-fits-a-phone.md)). Drag to scroll, hold a word to select it, tap to type, and tap a web address to open it; two fingers size the text. The row under it has the keys a phone's keyboard has not, and **⋮** has **Wrap lines**, which you turn off for a wide table.
 - **Back** closes what lies over the page, then goes to the page before.
 - **While you scroll**, the top bar folds into a strip that names the page; a tap on it brings the bar back, and so does reaching the newest message or the list's top.
 

@@ -1423,6 +1423,7 @@
       "unknown": "Background status unconfirmed"
     },
     "shell": {
+      "title": "Terminals",
       "unsupported": "Update Boss Agent on this Leader to use terminals.",
       "status": {
         "disabled": "Terminals are turned off in this Leader's config.",
@@ -1448,6 +1449,16 @@
       "selectFirst": "Select text in the terminal first.",
       "paste": "Paste",
       "pasteFailed": "The browser did not let the page read the clipboard.",
+      "pasteEmpty": "The clipboard has no text.",
+      "pasteHere": "Paste here",
+      "chosen": "Selected text",
+      "selectAll": "Select all",
+      "openAddress": "Open {host}",
+      "cancel": "Cancel",
+      "textSize": "Text size",
+      "smaller": "Smaller text",
+      "larger": "Larger text",
+      "wrap": "Wrap lines",
       "retry": "Retry",
       "state": {
         "connecting": "Connecting…",
@@ -1465,7 +1476,14 @@
         "left": "Left arrow",
         "up": "Up arrow",
         "down": "Down arrow",
-        "right": "Right arrow"
+        "right": "Right arrow",
+        "interrupt": "Ctrl+C",
+        "return": "Enter",
+        "backtab": "⇧Tab",
+        "pageUp": "PgUp",
+        "pageDown": "PgDn",
+        "home": "Home",
+        "end": "End"
       }
     },
     "assistant": {

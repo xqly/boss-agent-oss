@@ -1409,6 +1409,7 @@
       "unknown": "后台状态待确认"
     },
     "shell": {
+      "title": "终端",
       "unsupported": "请更新此 Leader 上的 Boss Agent，以使用终端。",
       "status": {
         "disabled": "此 Leader 的配置已关闭终端。",
@@ -1434,6 +1435,16 @@
       "selectFirst": "请先在终端中选中文本。",
       "paste": "粘贴",
       "pasteFailed": "浏览器不允许页面读取剪贴板。",
+      "pasteEmpty": "剪贴板里没有文字。",
+      "pasteHere": "粘贴到这里",
+      "chosen": "选中的文本",
+      "selectAll": "全选",
+      "openAddress": "打开 {host}",
+      "cancel": "取消",
+      "textSize": "字号",
+      "smaller": "缩小文字",
+      "larger": "放大文字",
+      "wrap": "自动换行",
       "retry": "重试",
       "state": {
         "connecting": "连接中…",
@@ -1451,7 +1462,14 @@
         "left": "左方向键",
         "up": "上方向键",
         "down": "下方向键",
-        "right": "右方向键"
+        "right": "右方向键",
+        "interrupt": "Ctrl+C",
+        "return": "回车",
+        "backtab": "⇧Tab",
+        "pageUp": "PgUp",
+        "pageDown": "PgDn",
+        "home": "Home",
+        "end": "End"
       }
     },
     "assistant": {

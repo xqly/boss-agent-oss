@@ -1409,6 +1409,7 @@
       "unknown": "背景狀態待確認"
     },
     "shell": {
+      "title": "終端",
       "unsupported": "請更新此 Leader 上的 Boss Agent，以使用終端。",
       "status": {
         "disabled": "此 Leader 的設定已關閉終端。",
@@ -1434,6 +1435,16 @@
       "selectFirst": "請先在終端中選取文字。",
       "paste": "貼上",
       "pasteFailed": "瀏覽器不允許頁面讀取剪貼簿。",
+      "pasteEmpty": "剪貼簿裡沒有文字。",
+      "pasteHere": "貼到這裡",
+      "chosen": "選取的文字",
+      "selectAll": "全選",
+      "openAddress": "開啟 {host}",
+      "cancel": "取消",
+      "textSize": "字級",
+      "smaller": "縮小文字",
+      "larger": "放大文字",
+      "wrap": "自動換行",
       "retry": "重試",
       "state": {
         "connecting": "連線中…",
@@ -1451,7 +1462,14 @@
         "left": "向左鍵",
         "up": "向上鍵",
         "down": "向下鍵",
-        "right": "向右鍵"
+        "right": "向右鍵",
+        "interrupt": "Ctrl+C",
+        "return": "Enter 鍵",
+        "backtab": "⇧Tab",
+        "pageUp": "PgUp",
+        "pageDown": "PgDn",
+        "home": "Home",
+        "end": "End"
       }
     },
     "assistant": {

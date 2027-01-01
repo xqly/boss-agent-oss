@@ -48,7 +48,11 @@ const FILES: Record<string, { file: string; type: string; headers?: Readonly<Rec
   '/shell.html': { file: 'shell.html', type: 'text/html; charset=utf-8', headers: SHELL_DOCUMENT_HEADERS },
   '/shell-frame.js': { file: 'shell-frame.js', type: 'text/javascript; charset=utf-8' },
   '/shell-bridge.js': { file: 'shell-bridge.js', type: 'text/javascript; charset=utf-8' },
+  // A finger on it, and a touch keyboard (ADR-0058).
+  '/shell-touch.js': { file: 'shell-touch.js', type: 'text/javascript; charset=utf-8' },
+  '/shell-typing.js': { file: 'shell-typing.js', type: 'text/javascript; charset=utf-8' },
   '/shell-frame.css': { file: 'shell-frame.css', type: 'text/css; charset=utf-8' },
+  '/shell-marks.woff2': { file: 'shell-marks.woff2', type: 'font/woff2' },
   '/app.css': { file: 'app.css', type: 'text/css; charset=utf-8' },
   '/favicon.svg': { file: 'favicon.svg', type: 'image/svg+xml' },
   '/favicon-lit.svg': { file: 'favicon-lit.svg', type: 'image/svg+xml' },
@@ -68,9 +72,8 @@ const SCRIPTS: Record<string, string> = {
   '/i18n.js': fileURLToPath(import.meta.resolve('@boss/i18n/core')),
   '/marked.js': fileURLToPath(import.meta.resolve('marked')),
   '/marked-cjk.js': fileURLToPath(import.meta.resolve('marked-cjk-friendly')),
-  // ES module builds; neither package has an exports map, so the paths resolve as named.
+  // An ES module build; the package has no exports map, so the path resolves as named.
   '/xterm.js': fileURLToPath(import.meta.resolve('@xterm/xterm/lib/xterm.mjs')),
-  '/xterm-fit.js': fileURLToPath(import.meta.resolve('@xterm/addon-fit/lib/addon-fit.mjs')),
 };
 
 /** Installed stylesheets, served the same way. */
@@ -275,9 +278,11 @@ export async function serveStatic(req: IncomingMessage, res: ServerResponse, web
   return send(req, res, served, versioned?.[1] === page.version ? KEPT : NEVER_KEPT);
 }
 
+/** What is packed as it is. */
+const PACKED = new Set(['image/png', 'font/woff2']);
+
 async function send(req: IncomingMessage, res: ServerResponse, served: Served, cache: string): Promise<void> {
-  // A picture is packed as it is.
-  const packs = served.type !== 'image/png';
+  const packs = !PACKED.has(served.type);
   const packing = packs ? packingFor(req, served.body.length) : null;
   let body = served.body;
   if (packing) {
