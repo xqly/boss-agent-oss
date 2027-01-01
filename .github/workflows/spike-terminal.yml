@@ -1,0 +1,44 @@
+name: Spike terminal in the app
+
+# Throwaway: runs the app in an emulator against a test HQ with a real terminal, and keeps the pictures.
+on:
+  push:
+    branches: [spike/phone-terminal]
+
+concurrency:
+  group: spike-terminal
+  cancel-in-progress: true
+
+jobs:
+  terminal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Build everything at once
+        run: bash spike/prepare.sh
+      - name: Drive
+        run: node spike/run.mjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: terminal-screens
+          path: spike/out/
+          if-no-files-found: warn

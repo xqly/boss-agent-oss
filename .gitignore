@@ -37,3 +37,7 @@ coverage/
 
 # Scratch: test runs (scripts/test.mjs) and throwaway spikes
 .tmp/
+spike/keys/
+spike/out/
+spike/run/
+apps/android/app/src/debug/res/raw/

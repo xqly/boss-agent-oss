@@ -5,5 +5,6 @@
 
     <application
         android:label="@string/app_nameDebug"
+        android:networkSecurityConfig="@xml/spike_network"
         tools:replace="android:label" />
 </manifest>
