@@ -24,9 +24,10 @@
  * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  *
- * Of these, arrow-down, arrow-up, check, chevron-down, chevron-left, chevron-right,
- * circle-question-mark, download, ellipsis, ellipsis-vertical, info, log-out, plus, search,
- * server, square, terminal and x derive from Feather, under the MIT License:
+ * Of these, arrow-down, arrow-left, arrow-right, arrow-up, check, chevron-down, chevron-left,
+ * chevron-right, circle-question-mark, corner-down-left, download, ellipsis, ellipsis-vertical,
+ * info, log-out, minus, plus, search, server, square, terminal and x derive from Feather, under
+ * the MIT License:
  *
  * Copyright (c) 2013-present Cole Bemis
  *
@@ -56,6 +57,8 @@ const PATHS = {
     ['path', { d: 'M10 12h4' }],
   ],
   'arrow-down': [['path', { d: 'M12 5v14' }], ['path', { d: 'm19 12-7 7-7-7' }]],
+  'arrow-left': [['path', { d: 'm12 19-7-7 7-7' }], ['path', { d: 'M19 12H5' }]],
+  'arrow-right': [['path', { d: 'M5 12h14' }], ['path', { d: 'm12 5 7 7-7 7' }]],
   'arrow-up': [['path', { d: 'm5 12 7-7 7 7' }], ['path', { d: 'M12 19V5' }]],
   bell: [
     ['path', { d: 'M10.268 21a2 2 0 0 0 3.464 0' }],
@@ -70,6 +73,7 @@ const PATHS = {
     ['path', { d: 'M9 13v2' }],
   ],
   check: [['path', { d: 'M20 6 9 17l-5-5' }]],
+  'corner-down-left': [['path', { d: 'M20 4v7a4 4 0 0 1-4 4H4' }], ['path', { d: 'm9 10-5 5 5 5' }]],
   copy: [
     ['rect', { width: '14', height: '14', x: '8', y: '8', rx: '2', ry: '2' }],
     ['path', { d: 'M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2' }],
@@ -135,6 +139,7 @@ const PATHS = {
   menu: [['path', { d: 'M4 5h16' }], ['path', { d: 'M4 12h16' }], ['path', { d: 'M4 19h16' }]],
   'panel-left': [['rect', { width: '18', height: '18', x: '3', y: '3', rx: '2' }], ['path', { d: 'M9 3v18' }]],
   'panel-right': [['rect', { width: '18', height: '18', x: '3', y: '3', rx: '2' }], ['path', { d: 'M15 3v18' }]],
+  minus: [['path', { d: 'M5 12h14' }]],
   plus: [['path', { d: 'M5 12h14' }], ['path', { d: 'M12 5v14' }]],
   'refresh-cw': [['path', { d: 'M20 11a8 8 0 0 0-14-5L3 9' }], ['path', { d: 'M3 3v6h6' }], ['path', { d: 'M4 13a8 8 0 0 0 14 5l3-3' }], ['path', { d: 'M15 15h6v6' }]],
   'message-square': [['path', { d: 'M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z' }]],

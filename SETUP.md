@@ -223,8 +223,8 @@ sudo apt-get install --no-install-recommends python3 build-essential
 On macOS, install the Xcode command-line tools with `xcode-select --install`.
 The terminal emulator answers terminal queries and keeps a bounded screen;
 it is separate from HQ's chat rendering. For Terminals, HQ serves
-`@xterm/xterm` 6.0.0 and `@xterm/addon-fit` 0.11.0 to the page from its own
-installed dependencies; nothing is fetched from elsewhere.
+`@xterm/xterm` 6.0.0 to the page from its own installed dependencies; nothing
+is fetched from elsewhere.
 
 ```bash
 pnpm install --frozen-lockfile

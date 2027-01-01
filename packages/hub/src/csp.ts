@@ -19,12 +19,12 @@ export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
 /**
  * The Shell document (ADR-0024): xterm.js fills `<style>` elements by text, which only
  * an inline-style allowance lets through, so it alone allows them. It draws a terminal
- * and nothing else: it holds no words, connects nowhere and loads no image, and only
- * the Hub's own page may frame it.
+ * and nothing else: it holds no words, connects nowhere and loads no image, only the
+ * Hub's own font of lines and marks (ADR-0058), and only the Hub's own page may frame it.
  */
 export const SHELL_DOCUMENT_HEADERS: Readonly<Record<string, string>> = {
   'Content-Security-Policy':
-    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'none'; connect-src 'none'; " +
+    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'none'; connect-src 'none'; " +
     "base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
   'X-Frame-Options': 'SAMEORIGIN',
 };

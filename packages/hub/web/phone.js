@@ -12,7 +12,7 @@ import { escapePressed } from './boxes.js';
 import { drawRows } from './threads.js';
 import {
   agentLabel, canArchive, countdown, formatAge, formatDays, isArchived, isSideChat, modeLabel, newestWords, phoneGroups, phoneLines, plainWords,
-  projectDisplayName, reasoningLabel, requestWords, sessionActions, sessionTitle, shortState, t, waitingCounts, workModeLabel,
+  projectDisplayName, reasoningLabel, requestWords, sessionActions, sessionTitle, shellHash, shellLabel, shortState, t, waitingCounts, workModeLabel,
 } from './logic.js';
 
 /** The projects last given a new conversation here, on this browser. */
@@ -143,6 +143,30 @@ export function createPhone(app) {
     };
   }
 
+  const groupHead = (name, label, count) => ({
+    key: `group:${name}`, facts: [count, language()],
+    draw: () => el('li', { class: 'phone-group', 'data-line': `group:${name}` },
+      el('h3', {}, t(label), el('span', { class: 'phone-group-count' }, String(count)))),
+  });
+
+  /** A Leader's open terminals, a line each: a phone has no Workspace beside the list to find them in. */
+  function shellRows(node) {
+    const shells = state.shellViews?.list(node)?.shells ?? [];
+    return shells.length === 0 ? [] : [groupHead('shells', 'web.shell.title', shells.length), ...shells.map((shell) => {
+      const key = `shell:${shell.shell_id}`;
+      const label = shellLabel(shell, t);
+      const at = shell.activity_at ?? shell.created_at;
+      return {
+        key, facts: [label, at, language()],
+        draw: () => el('li', { class: 'phone-row one-line', 'data-line': key, 'data-key': key },
+          el('a', {
+            class: 'phone-row-open', href: shellHash(node, shell.shell_id), 'data-role': 'open',
+            on: { click: app.inPlace(() => app.openShell(node, shell.shell_id)) },
+          }, icon('terminal'), el('span', { class: 'phone-row-title' }, label), age(at, null, true))),
+      };
+    })];
+  }
+
   /**
    * Draws the Interns in view as a phone lists them, and says so; elsewhere the table does.
    * `sessions` are the rows the filter leaves, in its order. The groups are the default list's:
@@ -168,17 +192,16 @@ export function createPhone(app) {
     const context = { words: newestWords(state.feed), shared: new Set([...leaders].filter(([, nodes]) => nodes.size > 1).map(([project]) => project)) };
     let rows;
     if (grouped) {
-      rows = groups.flatMap(({ name, rows: interns }) => [{
-        key: `group:${name}`, facts: [interns.length, language()],
-        draw: () => el('li', { class: 'phone-group', 'data-line': `group:${name}` },
-          el('h3', {}, t(GROUPS[name]), el('span', { class: 'phone-group-count' }, String(interns.length)))),
-      }, ...interns.map((row) => internRow(name, row, context))]);
+      rows = groups.map(({ name, rows: interns }) => [groupHead(name, GROUPS[name], interns.length), ...interns.map((row) => internRow(name, row, context))]);
+      // Only what waits on the Boss comes before them.
+      if (state.selected !== null && state.project === null) rows.splice(groups[0]?.name === 'waiting' ? 1 : 0, 0, shellRows(state.selected));
+      rows = rows.flat();
     } else {
       const placed = new Map(groups.flatMap(({ name, rows: interns }) => interns.map((row) => [row.key, [name, row]])));
       rows = sessions.filter((session) => placed.has(keyOf(session))).map((session) => internRow(...placed.get(keyOf(session)), context));
     }
     drawSaid(box, rows);
-    $('sessions-empty').hidden = rows.length > 0 || !grouped;
+    $('sessions-empty').hidden = groups.length > 0 || !grouped;
     return true;
   }
 
