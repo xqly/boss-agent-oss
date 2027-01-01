@@ -5,8 +5,9 @@ measured with tmux 3.4 on Ubuntu 24.04 (arm64), against a private server configu
 `boss terminal start` configures the terminal host, and is pinned by
 `packages/cli/src/shell-host.test.ts`. The xterm.js side was read from the
 `@xterm/xterm` 6.0.0 build and its upstream issues; no browser was available to watch
-it, so the Shell view's manual checks are what confirm it. Re-check both on an
-upgrade.
+it, so the Shell view's manual checks are what confirm it. What follows them under
+"On a phone" was measured in Chromium on 2027-01-01, for
+[ADR-0058](../adr/0058-a-terminal-fits-a-phone.md). Re-check all of it on an upgrade.
 
 ## tmux 3.4
 
@@ -21,6 +22,8 @@ upgrade.
 | `prefix None` | Ctrl-b reaches the program (`cat -v` shows `^B`); the host's `bind-key w` is unreachable. | Nothing typed in a Shell reaches tmux. |
 | Terminal type | The client reads terminfo itself: `TERMINFO=<dir> TERM=xterm-boss` works, and `list-clients` reports `xterm-boss`. Compiled from `smcup@, rmcup@, indn@, E3@, Tc, use=xterm-256color`, the client never sent `CSI ?1049h` or `CSI n S`. | Only the page's clients change; SSH clients keep `xterm-256color` and their alternate screen. |
 | Size | With `window-size latest`, resizing the client's pty resizes the window to match. | The viewer that typed last sets the size. |
+| Fast output | Of output that tmux reads in one go, it draws only what is on the screen at the end of it. `seq 1 300` in 49 rows: about 200 lines never reached the client, and some 2,300 of `seq 1 3000`; the pane's own history has every one. A line printed every few milliseconds is never left out. It takes more than a screenful at once. | The client's scrollback cannot be relied on. Whoever scrolls back is given the pane's history again. |
+| A client's first drawing | It begins with `CSI ?1h`, and the whole screen has come within 50 ms of it, in one piece or a few. | What a new connection sends can be gathered and drawn in one step. |
 | Leaving | SIGHUP to the client's process group detaches it; the session stays with `session_attached` 0. An `exit` ends the session (`remain-on-exit off`) and the client prints mode resets and `[exited]` before exiting 0. | The gateway drops that last line, and tells the viewer `ended`. |
 
 ## xterm.js 6.0, read from its build
@@ -37,7 +40,25 @@ upgrade.
 - **Its own words.** An OSC 8 link opens a hard-coded English confirmation, then
   `window.open`; a `linkHandler` replaces both. `Terminal.strings.promptLabel` and
   `tooMuchOutput` are the only localisable strings.
-- **Fitting.** `FitAddon.proposeDimensions()` returns 2×1 for a container of no size, so
-  a hidden terminal must not be fitted.
-- **Packaging.** `lib/xterm.mjs` and `@xterm/addon-fit`'s `lib/addon-fit.mjs` are ES
-  modules with no imports of their own, served as they are. There is no exports map.
+- **Fitting.** A hidden terminal measures as a sliver, and must not be fitted.
+  `@xterm/addon-fit` always leaves 14px for a scrollbar. The size of a cell is the size
+  of `.xterm-screen`, which the page sets, divided by the columns and rows.
+- **Packaging.** `lib/xterm.mjs` is an ES module with no imports of its own, served as it
+  is. There is no exports map.
+
+## On a phone
+
+xterm.js 6.0.0 in Chromium, a page of 360×736 CSS pixels with a touch screen, 2027-01-01.
+
+| Behaviour | Measured | Consequence |
+|---|---|---|
+| A finger | It neither scrolls nor selects. xterm.js listens to a wheel and a mouse, and the mouse events a browser makes of a tap start a selection. | `shell-touch.js` does both, and keeps those events from xterm.js. |
+| Rows under a finger | The DOM renderer puts new elements in place of a row as it draws it, and the one the finger came down on is gone: no more events come from it. | The pointer is captured by the document's body. |
+| A throw | Chromium takes a fast drag in a frame for a scroll of its own even where `touch-action: none` leaves nothing to scroll, and swallows the next second's taps on the whole page as ones that stop it. | `touchstart` is listened to without `passive`, and its default prevented. |
+| A word being composed | xterm.js sends it on `compositionend`. Until then there is a `keydown` 229 and an `input` for each change. | `shell-typing.js` mirrors the field on each `input`, and keeps those events from xterm.js. |
+| An empty field | Backspace changes nothing in it, so there is no `input`. | The field always holds one character that stands for what is in the Shell already. |
+| The keyboard, put away by Back | The field keeps its focus, and another `focus()` brings no keyboard. | It is blurred first. |
+| The cursor | Not drawn before the first focus. `CSI ?1047l`, which leaves an alternate screen that was never entered, makes it show. | Written once, where nothing focuses the terminal. |
+| Chinese marks | Chromium's `text-spacing-trim` draws 「，」 half as wide beside another mark, or where `WidthCache` measures it, repeated. The rest of the line was 6px off its columns. | `text-spacing-trim: space-all` on the terminal: 0px. |
+| Made narrower | bash writes its prompt again under the lines that were wrapped. | A phone opens a Shell at its own size. |
+| The clipboard | `navigator.clipboard.readText()` is refused in an Android WebView, whatever the gesture. | The app reads it. |

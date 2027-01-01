@@ -130,6 +130,12 @@ export function startShellFrame({ window, document, Terminal }) {
 
   /** Draws what a new connection has sent in place of everything, and stays as far from the newest line as it was. */
   const drawWhole = () => {
+    window.clearTimeout(fresh.still);
+    if (finger.choosing) {
+      // What a finger has chosen would be gone: it waits until that is let go.
+      fresh.still = window.setTimeout(drawWhole, WHOLE_MS);
+      return;
+    }
     const { chunks } = fresh;
     dropFresh();
     redrawing = true;

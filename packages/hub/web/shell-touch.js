@@ -20,8 +20,8 @@ const REST_MS = 60;
 /** What is thrown keeps this much of its speed each 16 ms, and stops under this many pixels a millisecond: a row at a time, slower is a stutter. */
 const FRICTION = 0.972;
 const SLOWEST = 0.08;
-/** Choosing text this near an edge scrolls, a row at a time. */
-const EDGE = 28;
+/** Choosing text past the first or the last row scrolls, a row at a time: the room round the text is this wide. */
+const EDGE = 4;
 const EDGE_STEP_MS = 60;
 /** A turn of a mouse's wheel moves most programs three rows. */
 const WHEEL_ROWS = 3;
@@ -246,7 +246,6 @@ export function createTouch({ window, box, term, cell, arrow, focus, chose, size
   }
 
   function runOn(thrown) {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     let { speed } = thrown;
     let last = window.performance.now();
     const step = (now) => {
@@ -335,7 +334,7 @@ export function createTouch({ window, box, term, cell, arrow, focus, chose, size
     else choose(start, before(end, point) ? point : end);
   }
 
-  /** Near an edge, the text scrolls on under the finger. */
+  /** Past an edge, the text scrolls on under the finger. */
   function watchEdge() {
     window.clearInterval(act.edge);
     const way = act.y < EDGE ? -1 : act.y > window.innerHeight - EDGE ? 1 : 0;
@@ -465,7 +464,9 @@ export function createTouch({ window, box, term, cell, arrow, focus, chose, size
 
   const on = (type, handler) => root.addEventListener(type, handler, { capture: true, passive: false });
   // Or the browser takes a drag for a throw of its own, and a press on the page soon after it for the one that stops it.
-  on('touchstart', (event) => event.preventDefault());
+  // The first press of all is left to it: no other gives the app's page the focus, and so a keyboard.
+  on('touchstart', (event) => { if (window.parent.document.hasFocus()) event.preventDefault(); });
+  on('touchmove', (event) => event.preventDefault());
   on('pointerdown', down);
   on('pointermove', move);
   on('pointerup', up);

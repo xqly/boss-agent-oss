@@ -22,7 +22,7 @@ const { TERMINAL_HOST_OPTIONS } = await from('packages/cli/dist/terminal.js');
 mkdirSync(join(here, 'run'), { recursive: true });
 const base = mkdtempSync(join(here, 'run', 'w-'));
 const home = join(base, 'home'); mkdirSync(home);
-const env = { ...process.env, HOME: home }; for (const key of Object.keys(env)) if (/^(TMUX|BOSS_|CLAUDE)/.test(key)) delete env[key];
+const env = { ...process.env, HOME: home, GIT_CEILING_DIRECTORIES: base }; for (const key of Object.keys(env)) if (/^(TMUX|BOSS_|CLAUDE)/.test(key)) delete env[key];
 // A machine like the Boss's: Ubuntu's own prompt, a project with a branch, some files.
 writeFileSync(join(home, '.bashrc'), String.raw`
 export HISTFILE=$HOME/.bash_history
@@ -119,7 +119,9 @@ export const world = { base: hub.base, token: hub.token, user: hub.user.id, home
   async open(cwd = shop) { const r = await api('POST', '/api/v1/nodes/node-a/shells', { cwd }); if (r.status !== 201) throw new Error(JSON.stringify(r)); return r.json.shell.shell_id; },
   /** Types into a terminal from the Leader's side, as its owner would. */
   type(id, text) { tmux('send-keys', '-t', `=shell-${id}:`, '-l', text); tmux('send-keys', '-t', `=shell-${id}:`, 'Enter'); },
-  screen: (id) => tmux('capture-pane', '-p', '-t', `=shell-${id}:`),
+  /** The same, without Enter. */
+  put(id, text) { tmux('send-keys', '-t', `=shell-${id}:`, '-l', text); },
+  screen: (id) => tmux('capture-pane', '-p', '-J', '-t', `=shell-${id}:`),
   size: (id) => tmux('display-message', '-p', '-t', `=shell-${id}:`, '#{window_width}x#{window_height}').trim(),
   async stop() { await shells.stop(); await client.stop(); await hub.stop(); store.close(); try { tmux('kill-server'); } catch {} server.kill('SIGTERM'); rmSync(base, { recursive: true, force: true }); } };
 if (process.argv[1] === fileURLToPath(import.meta.url)) { console.log(JSON.stringify({ base: world.base, token: world.token, user: world.user })); process.on('SIGTERM', () => world.stop().then(() => process.exit())); process.on('SIGINT', () => world.stop().then(() => process.exit())); setInterval(() => {}, 1e6); }

@@ -56,7 +56,7 @@ function page(extra: string[] = []) {
     CSS: { escape: (value: string) => value.replaceAll('"', '\\"') },
     history: Object.assign(browserHistory, { pushState: navigate, replaceState: navigate }),
     localStorage: { getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) },
-    matchMedia: () => ({ matches: context.narrow }), narrow: false,
+    matchMedia: () => ({ matches: context.narrow }), narrow: false, phoneWide: { matches: false },
     channelScan: { close() {} }, statusReader: { open() {}, close() {} }, closePanelSheet() {}, closePopover() {}, renderBarActions() {},
     hubUpdates: { close() {} }, refreshHubPermission() {}, renderHubUpdate() {},
     keyOf: (item: any) => `${item.node}\u0000${item.session_id}`,

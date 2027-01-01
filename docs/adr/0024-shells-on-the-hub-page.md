@@ -13,6 +13,11 @@ status: accepted
 > is no Terminal: the Leader's gateway runs it once, with no terminal, and nothing a
 > Terminal shows is read.
 
+> **Amended 2027-01-01** by [ADR-0058](./0058-a-terminal-fits-a-phone.md): what a finger and
+> a phone's keyboard do in a Terminal, and its layout there. Not every line that leaves the top
+> of the screen lands in the page's scrollback: tmux leaves out what scrolls past within one
+> drawing. Whoever scrolls back is sent the Terminal's history again.
+
 The Operator wants a terminal on each Node from the Hub page, to run commands in,
 that stays once opened until they close it. ADR-0023 left a full Web terminal out.
 
