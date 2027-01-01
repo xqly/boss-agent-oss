@@ -219,6 +219,12 @@ scene('11 larger letters in the phone’s settings', async () => {
   await sh('settings put system font_scale 1.0');
 });
 
+scene('12 the marks that programs draw with', async () => {
+  writeFileSync(`${world.home}/marks.txt`, ['╭────────────┬────────┬────────╮', '│ 页面       │ 现在   │ 改完   │', '├────────────┼────────┼────────┤', '│ 首页 home  │ 4.1 MB │ 0.6 MB │', '│ 列表页     │ 2.3 MB │ 0.4 MB │', '╰────────────┴────────┴────────╯', '┌──┬──┐ ╔══╦══╗ ┏━━┳━━┓', '│ab│cd│ ║ab║cd║ ┃ab┃cd┃', '└──┴──┘ ╚══╩══╝ ┗━━┻━━┛', '.', '├── src', '│   ├── home.tsx', '│   └── components', '└── package.json', '* 1f2e3d4 首屏', '|\\ ', '| * 5a6b7c8 缩略图', '|/  ', '██████████▌░░░░░░░░░ 52%', '▁▂▃▄▅▆▇█ ▏▎▍▌▋▊▉█ ▖▗▘▝▞▚', '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏ working', '✻ ✳ ✶ ✢ · ● ○ ◯ ◉ ◐ ■ □ ☐ ☒ ✔ ✓ ✗ ✘', '⎿ ❯ › » → ← ↑ ↓ ⇡ ⇣ ↵ ⏎ ⌘ ⏵⏵ ⏸ ⏺ ⧉ ▸ ▾ ▶ ◀', '|0123456789|0123456789|0123456789|', '|⎿ ❯ ✻ ● ⏵ |✔ ✗ ☐ ☒ ⏸ |→ ← ↑ ↓ ⠋ |', ''].join('\n'));
+  await fresh(); world.type(id, 'clear; cat marks.txt'); await rowsHave('⠋ |'); await sleep(900); await shot('22-marks');
+  note(`  ${await page(`(() => { const f = document.querySelector('.shell-frame.current').contentDocument; const screen = f.querySelector('.xterm-screen').getBoundingClientRect(); const term = f.querySelector('.xterm-rows'); const style = f.defaultView.getComputedStyle(term); const probe = f.createElement('span'); probe.style.cssText = 'position:absolute;white-space:pre;font-family:' + style.fontFamily + ';font-size:' + style.fontSize; f.body.append(probe); const width = (c) => { probe.textContent = c.repeat(20); return Math.round(probe.getBoundingClientRect().width / 20 * 100) / 100; }; const all = {}; for (const c of 'W─│┌├┼╭═║━┃█▌░▁⠋✻●○■☐✔✗⎿❯→↑⏵⏸⏺⧉▸▶') all[c] = width(c); probe.remove(); return JSON.stringify({ family: style.fontFamily, size: style.fontSize, row: f.querySelector('.xterm-rows > div').getBoundingClientRect().height, widths: all }); })()`)}`);
+});
+
 await adb('install', '-r', '-g', 'apps/android/app/build/outputs/apk/debug/app-debug.apk');
 for (const name of ['window_animation_scale', 'transition_animation_scale']) await sh(`settings put global ${name} 0`);
 await sh('settings put system screen_off_timeout 1800000'); await sh('settings put secure show_ime_with_hard_keyboard 1');
