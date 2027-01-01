@@ -174,7 +174,7 @@ export function createShellViews(options) {
       view = {
         key, node, shellId, frame: null, socket: null, refill: null, ready: false, opened: false, attached: false, everAttached: false,
         state: 'connecting', note: null, retry: false, attempt: 0, timer: null, frameTimer: null,
-        size: { cols: 120, rows: 32 }, selection: '', chosen: null, newest: true, ctrl: false, used: 0, closing: false, error: null,
+        size: { cols: 120, rows: 32 }, selection: '', chosen: null, all: null, allChosen: null, newest: true, ctrl: false, used: 0, closing: false, error: null,
       };
       views.set(key, view);
       mount(view);
@@ -621,8 +621,7 @@ export function createShellViews(options) {
     else if (action === 'all') {
       view.all = new Promise((resolve) => { view.allChosen = resolve; });
       toFrame(view, 'all');
-    }
-    else letGo(view);
+    } else letGo(view);
   });
   part('address').addEventListener('click', () => {
     const view = currentView();

@@ -79,8 +79,8 @@ braille, arrows, shapes, and the marks of prompts and agents. `①`, `Ⅱ` and `
 Chinese font draws them wider than the one cell they have. Every one is 0.6em wide, as a letter of
 Droid Sans Mono is. What Android draws as an emoji of two cells (`⏳`, `✅`) is left to it.
 
-JuliaMono's lines reach past their cell, and meet. Its blocks end with the cell, which left a seam
-between two rows, so their edges are moved out too. The SIL Open Font License it is under lies
+JuliaMono's lines reach past their cell, and meet. Its blocks end with the cell, which left seams
+between them, so their edges are moved out as far. The SIL Open Font License it is under lies
 beside the font, and reserves its name: the font here has none.
 
 To make it again, with `fonttools` and `brotli` from PyPI, `python3 marks.py JuliaMono-Regular.ttf
@@ -104,13 +104,16 @@ MARKS = """
 
 font = TTFont(sys.argv[1], recalcTimestamp=False)
 names, glyphs = font.getBestCmap(), font.getGlyphSet()
-across, down = {0: -24, 1200: 1224}, {-450: -1000, 1900: 2400}
+across, down = {0: -90, 1200: 1290}, {-450: -1000, 1900: 2400}
 for code in [*range(0x2580, 0x2591), *range(0x2594, 0x25A0)]:
     drawn, pen = DecomposingRecordingPen(glyphs), TTGlyphPen(None)
     glyphs[names[code]].draw(drawn)
     for what, points in drawn.value:
         getattr(pen, what)(*[(across.get(x, x), down.get(y, y)) for x, y in points])
-    font['glyf'][names[code]] = pen.glyph()
+    glyph = font['glyf'][names[code]] = pen.glyph()
+    glyph.recalcBounds(font['glyf'])
+    # Or the whole glyph is drawn that much further right.
+    font['hmtx'][names[code]] = (1200, glyph.xMin)
 options = subset.Options(flavor='woff2', hinting=False, layout_features=[], obfuscate_names=True, name_IDs=['*'])
 cut = subset.Subsetter(options)
 cut.populate(unicodes=subset.parse_unicodes(MARKS))

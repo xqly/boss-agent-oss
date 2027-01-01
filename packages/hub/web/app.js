@@ -785,7 +785,7 @@ function listenToApp() {
     } else if (said?.t === 'update' && typeof said.step === 'string') {
       state.appUpdate = { step: said.step, percent: Number(said.percent) || 0, reason: typeof said.reason === 'string' ? said.reason : null };
     } else if (said?.t === 'clipboard') {
-      clipboardAsked?.(typeof said.text === 'string' ? said.text : '');
+      for (const resolve of clipboardAsked.splice(0)) resolve(typeof said.text === 'string' ? said.text : '');
       return;
     } else return;
     renderAppUpdate();
@@ -795,14 +795,14 @@ function listenToApp() {
   tellApp({ t: 'app' });
 }
 
-/** Resolves the one Paste that waits for the app. */
-let clipboardAsked = null;
+/** The Pastes that wait for the app. */
+const clipboardAsked = [];
 
 /** What the clipboard holds. The app's WebView never lets a page read it, so there the app does. */
 function readClipboard() {
   if (!state.app?.clipboard) return navigator.clipboard.readText();
   return new Promise((resolve, reject) => {
-    clipboardAsked = resolve;
+    clipboardAsked.push(resolve);
     setTimeout(reject, 2_000);
     tellApp({ t: 'clipboard' });
   });

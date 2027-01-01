@@ -88,6 +88,8 @@ const screen = () => world.screen(id).split('\n').map((row) => row.trimEnd()).jo
 const last = () => screen().split('\n').at(-1).replace(/^.*?\$ ?/, '');
 
 let id = null;
+/** The terminal, wherever the page is. */
+const there = async () => { if (!(await page('location.hash')).includes(id)) { await page(`location.hash = '#shell=node-a/${id}'; true`); await until(async () => (await seen()).rows?.length > 0, 15_000); await sleep(800); } };
 const scenes = [];
 const scene = (name, run) => scenes.push([name, run]);
 
@@ -151,6 +153,25 @@ scene('2c the first letter after a word, in the terminal and in a plain field', 
   await count('a plain field that the page empties after a Chinese word', async (word) => { await page(`document.querySelector('#plain').value = ''; true`); await sleep(300); await type('nihao '); await sleep(700); await page(`document.querySelector('#plain').value = ''; true`); await sleep(900); await type(word); await sleep(500); await type('\n'); await sleep(500); const got = await value(); return got === word ? null : [word, got]; });
   await count('a plain field, letters after letters', async (word) => { const before = await value(); await type(word); await sleep(500); await type('\n'); await sleep(900); const got = await value(); return got === `${before}${word}` ? null : [word, got.slice(before.length)]; });
   await page(`document.querySelector('#plain').remove(); true`); await tap(180, 450); await sleep(800);
+});
+scene('2d what a lost letter met on its way', async () => {
+  await there(); if (await high() > FULL) { await tap(180, 450); await until(async () => await high() < FULL); await sleep(1_200); }
+  for (let tries = 0; tries < 12; tries++) { await type('ni '); await sleep(700); const got = last(); await press('interrupt'); await until(() => last() === ''); if (/[^\x00-\x7f]/.test(got)) break; await sleep(4_000); }
+  note(`  it listens: ${await page(`(() => { const w = document.querySelector('.shell-frame.current').contentWindow; const d = w.document; const field = d.querySelector('textarea'); const log = window.__log = []; const add = (what) => { log.push([Date.now(), what]); if (log.length > 400) log.shift(); };
+    const is = () => JSON.stringify(own.get.call(field)) + ' ' + field.selectionStart + '-' + field.selectionEnd; const own = Object.getOwnPropertyDescriptor(w.HTMLTextAreaElement.prototype, 'value'); const pick = w.HTMLTextAreaElement.prototype.setSelectionRange;
+    for (const type of ['keydown', 'keypress', 'beforeinput', 'input', 'compositionstart', 'compositionend', 'focusin', 'focusout', 'selectionchange']) w.addEventListener(type, (e) => add(type + (e.key ? ':' + e.key + '/' + e.keyCode : '') + (e.inputType ? ':' + e.inputType : '') + (e.data != null ? JSON.stringify(e.data) : '') + ' | ' + is()), true);
+    Object.defineProperty(field, 'value', { configurable: true, get() { return own.get.call(this); }, set(v) { const was = is(); own.set.call(this, v); add('SET ' + was + ' to ' + is()); } });
+    field.setSelectionRange = function (...a) { const was = is(); pick.apply(this, a); const now = is(); add('PICK ' + was + (was === now ? ', the same' : ' to ' + now)); };
+    const sends = WebSocket.prototype.send; WebSocket.prototype.send = function (what) { add('SENT ' + JSON.stringify(typeof what === 'string' ? what.slice(0, 60) : new TextDecoder().decode(what))); return sends.call(this, what); }; return is(); })()`)}`);
+  const words = ['git', 'ls', 'echo', 'pwd']; const ROUNDS = 20;
+  const said = async () => JSON.parse(await page(`JSON.stringify(window.__log.splice(0))`)).map(([at, what]) => `${new Date(at).toISOString().slice(14, 23)} ${what}`);
+  const count = async (name, round) => { let whole = 0; for (let i = 0; i < ROUNDS; i++) { await said(); const began = new Date(Date.now()).toISOString().slice(11, 23); const got = await round(words[i % 4], i); const all = await said(); if (got === words[i % 4]) { whole++; if (i < 1) note(`    a whole one, for its steps:\n      ${all.join('\n      ')}`); } else note(`    round ${i}, ${words[i % 4]} became "${got}", from ${began}; the screen ${JSON.stringify(screen().split('\n').slice(-5))}\n      ${all.join('\n      ')}`); await press('interrupt'); await until(() => last() === ''); await sleep(300); } note(`  ${name}: ${whole} of ${ROUNDS} whole`); };
+  await fresh();
+  await count('at once, with no time between', async (word) => { await sh([...'ls\n\n', ...word].map((key) => `input tap ${keyAt(key).join(' ')}`).join('; ')); await sleep(700); await type('\n'); await sleep(900); return last(); });
+  await fresh();
+  await count('a command that ran, then a word', async (word) => { await type('ls\n'); await sleep(500); await type('\n'); await sleep(900); await type(word); await sleep(500); await type('\n'); await sleep(700); return last(); });
+  await fresh();
+  await count('a Chinese word, Ctrl+C, then a word', async (word) => { await type('nihao '); await until(() => last() === '你好', 3_000); await press('interrupt'); await until(() => last() === ''); await sleep(800); await type(word); await sleep(500); await type('\n'); await sleep(700); return last(); });
 });
 scene('2b the keyboard, in English', async () => {
   await fresh('~/shop'); await hit('globe'); await sleep(2_000); await shot('03c-english');
@@ -232,7 +253,7 @@ scene('9 the phone sleeps, and its connections die', async () => {
   await press('/'); ok('and takes what is typed', await until(() => last() === '/'), last()); await press('interrupt');
 });
 /** Android ends the app while it is out of sight, and starts it anew where it was. */
-const ended = async () => { await sh('input keyevent 3'); await sleep(1_200); const was = await pid(); await sh(`run-as ${PKG} kill -9 ${was}`); await sleep(1_200); await launch(); line = null; return was; };
+const ended = async () => { await sh('input keyevent 3'); await until(async () => /mHaveState=true|haveState=true/.test(await sh(`dumpsys activity activities | grep -A40 'ActivityRecord.*${PKG}' | grep -i 'haveState' | head -1`)), 8_000); await sleep(800); const was = await pid(); await sh(`run-as ${PKG} kill -9 ${was}`); await sleep(1_200); await launch(); line = null; return was; };
 scene('10 the app was ended while away', async () => {
   const was = await ended(); ok('it comes back to the terminal', await rowsHave('written while away', 25_000) && (await page('location.hash')).includes(id), [was, await pid()]); await sleep(800); const s = await seen(); await shot('17-again');
   ok('as it was, its last lines there once', s.rows.filter((row) => row === 'written while away').length === 1, s.rows.filter(Boolean)); note(`  before a touch: focus ${await page('document.hasFocus()')}`);
@@ -249,6 +270,7 @@ scene('11 larger letters in the phone’s settings', async () => {
 });
 
 scene('12 the marks that programs draw with', async () => {
+  await there();
   writeFileSync(`${world.home}/marks.txt`, ['╭────────────┬────────┬────────╮', '│ 页面       │ 现在   │ 改完   │', '├────────────┼────────┼────────┤', '│ 首页 home  │ 4.1 MB │ 0.6 MB │', '│ 列表页     │ 2.3 MB │ 0.4 MB │', '╰────────────┴────────┴────────╯', '┌──┬──┐ ╔══╦══╗ ┏━━┳━━┓', '│ab│cd│ ║ab║cd║ ┃ab┃cd┃', '└──┴──┘ ╚══╩══╝ ┗━━┻━━┛', '.', '├── src', '│   ├── home.tsx', '│   └── components', '└── package.json', '* 1f2e3d4 首屏', '|\\ ', '| * 5a6b7c8 缩略图', '|/  ', '██████████▌░░░░░░░░░ 52%', '▁▂▃▄▅▆▇█ ▏▎▍▌▋▊▉█ ▖▗▘▝▞▚', '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏ working', '✻ ✳ ✶ ✢ · ● ○ ◯ ◉ ◐ ■ □ ☐ ☒ ✔ ✓ ✗ ✘', '⎿ ❯ › » → ← ↑ ↓ ⇡ ⇣ ↵ ⏎ ⌘ ⏵⏵ ⏸ ⏺ ⧉ ▸ ▾ ▶ ◀', '①②③ Ⅱ Ⅳ ⅓ 25℃ 77℉ non‑breaking ‥ ‖ ‣', '|0123456789|0123456789|0123456789|', '|⎿ ❯ ✻ ● ⏵ |✔ ✗ ☐ ☒ ⏸ |→ ← ↑ ↓ ⠋ |', ''].join('\n'));
   await fresh(); world.type(id, 'clear; cat marks.txt'); await rowsHave('⠋ |'); await sleep(900); await shot('22-marks');
   note(`  ${await page(`(() => { const f = document.querySelector('.shell-frame.current').contentDocument; const screen = f.querySelector('.xterm-screen').getBoundingClientRect(); const term = f.querySelector('.xterm-rows'); const style = f.defaultView.getComputedStyle(term); const probe = f.createElement('span'); probe.style.cssText = 'position:absolute;white-space:pre;font-family:' + style.fontFamily + ';font-size:' + style.fontSize; f.body.append(probe); const width = (c) => { probe.textContent = c.repeat(20); return Math.round(probe.getBoundingClientRect().width / 20 * 100) / 100; }; const all = {}; for (const c of 'W─│┌├┼╭═║━┃█▌░▁⠋✻●○■☐✔✗⎿❯→↑⏵⏸⏺⧉▸▶') all[c] = width(c); probe.remove(); return JSON.stringify({ family: style.fontFamily, size: style.fontSize, row: f.querySelector('.xterm-rows > div').getBoundingClientRect().height, widths: all }); })()`)}`);
