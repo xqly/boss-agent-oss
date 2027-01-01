@@ -107,6 +107,7 @@ async function harness(
   persistProjects = false,
   isUpdating?: () => boolean,
   logger: Logger = silentLogger,
+  configured: (home: string) => Record<string, unknown> = () => ({}),
 ): Promise<{ events: ControlEvent[]; send: (c: Parameters<typeof command>[0]) => void; daemon: Daemon; socketPath: string }> {
   ScriptedAdapter.last = null;
   const home = mkdtempSync(join(tmpdir(), 'boss-daemon-'));
@@ -117,6 +118,7 @@ async function harness(
       auditLogPath: join(home, 'audit.log'),
       projects: [{ name: 'app', cwd: home, agent: 'codex' }],
       connector: { kind: 'none' },
+      ...configured(home),
     },
     {},
   );
@@ -535,6 +537,25 @@ describe('task queries', () => {
     assert.deepEqual(result.modes?.codex, ['read-only', 'auto', 'approve-for-me', 'full-access']);
     assert.deepEqual(result.mode_defaults, { claude: 'auto' });
     assert.equal(result.projects[0]!.agent, 'codex');
+  });
+
+  it('says whose the default model is: the Project’s for its own agent, else the Leader’s, else the agent’s', async () => {
+    const h = await harness(null, 60_000, false, undefined, silentLogger, (home) => ({
+      agent: { claude: { model: 'leader-model' } },
+      projects: [{ name: 'app', cwd: home, agent: 'codex', model: 'project-model' }],
+    }));
+    const home = dirname(h.socketPath);
+    mkdirSync(join(home, 'elsewhere'));
+    for (const [agent, cwd, model, source] of [
+      ['codex', home, 'project-model', 'project'],
+      ['claude', home, 'leader-model', 'leader'],
+      ['codex', join(home, 'elsewhere'), null, 'agent'],
+    ] as const) {
+      const id = `r_${agent}_${source}`;
+      h.send({ type: 'agent.options.query', request_id: id, agent, cwd });
+      const answer = await waitFor(() => h.events.find((e): e is Extract<ControlEvent, { type: 'agent.options.result' }> => e.type === 'agent.options.result' && e.request_id === id));
+      assert.deepEqual([answer.options?.default_model, answer.options?.default_model_source], [model, source]);
+    }
   });
 
   it('refuses a task in a mode its agent does not have', async () => {

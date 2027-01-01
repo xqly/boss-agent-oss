@@ -240,17 +240,24 @@ export function reasoningDefault(options, model) {
  */
 export const OTHER_MODEL = '\u0000other';
 
+/** The Project's or the Leader's configuration names the default model. An older Leader does not say. */
+export const modelConfigured = (options) => ['project', 'leader'].includes(options?.default_model_source);
+
+function modelDefaultLabel(options) {
+  if (!options?.default_model) return t('common.mode.default');
+  const key = !modelConfigured(options) ? 'web.newTask.modelDefault'
+    : options.default_model_source === 'project' ? 'web.newTask.modelProjectDefault' : 'web.newTask.modelLeaderDefault';
+  return t(key, { model: options.default_model });
+}
+
 /**
- * The model menu: the agent's default, every model in the Node's catalog, a chosen ID
+ * The model menu: the default, every model in the Node's catalog, a chosen ID
  * the catalog does not list, then "Other model ID…". A menu rather than suggestions
  * under a text field: a browser suggests only entries matching the text already in the
  * field, so a remembered model used to hide every other one.
  */
 export function modelChoices(options, model, brief = null) {
-  const choices = [{
-    value: '',
-    label: options?.default_model ? t('web.newTask.modelDefault', { model: options.default_model }) : t('common.mode.default'),
-  }];
+  const choices = [{ value: '', label: modelDefaultLabel(options) }];
   for (const entry of options?.models ?? []) {
     if (!entry.id || entry.id === OTHER_MODEL || choices.some((choice) => choice.value === entry.id)) continue;
     choices.push({ value: entry.id, label: entry.resolved_model && entry.id !== brief ? `${entry.label} · ${entry.resolved_model}` : entry.label });
@@ -266,7 +273,7 @@ export function modelHint(options, model) {
   return agentModelOption(options, model) ? '' : t('web.newTask.modelCustom');
 }
 
-/** Drop a remembered choice that the newly selected agent/model does not offer. */
+/** The choices without an effort or a work mode that the agent or the chosen model does not offer. */
 export function normaliseSessionOptions(options, values) {
   const efforts = reasoningEfforts(options, values.model);
   return {

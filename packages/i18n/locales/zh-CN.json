@@ -500,6 +500,8 @@
       "model": "模型",
       "modelPlaceholder": "输入模型 ID",
       "modelDefault": "Agent 默认（{model}）",
+      "modelProjectDefault": "项目默认（{model}）",
+      "modelLeaderDefault": "Leader 默认（{model}）",
       "modelId": "模型 ID",
       "modelOther": "其他模型 ID…",
       "reasoningEffort": "推理强度",

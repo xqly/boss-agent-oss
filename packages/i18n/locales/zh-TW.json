@@ -500,6 +500,8 @@
       "model": "模型",
       "modelPlaceholder": "輸入模型 ID",
       "modelDefault": "Agent 預設（{model}）",
+      "modelProjectDefault": "專案預設（{model}）",
+      "modelLeaderDefault": "Leader 預設（{model}）",
       "modelId": "模型 ID",
       "modelOther": "其他模型 ID…",
       "reasoningEffort": "推理強度",

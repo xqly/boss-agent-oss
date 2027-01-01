@@ -91,6 +91,7 @@ import {
   leaderLines,
   localise,
   modelChoices,
+  modelConfigured,
   modelHint,
   matchesScope,
   missingFeatureKey,
@@ -2829,8 +2830,12 @@ function renderNewAttachments() {
   if (available) state.newAttachments?.retarget(newProjects.state.node);
 }
 
-let newOptionsContext = null;
+/** Where the form's choices are kept: `model` for the Project and agent, `others` for the Leader and agent. */
+let newOptionsKeys = null;
+/** What the Boss chose, now or last time. An effort the model does not offer stays here, though the form shows the default. */
 let newOptionsDraft = { model: '', reasoning_effort: '', work_mode: '', mode: '' };
+/** The `newOptionsKeys.model` the Boss chose a model for in this conversation, which no configured one replaces. */
+let newModelChosen = null;
 /** "Other model ID…" is chosen, so the model is typed into its own field. */
 let newModelOther = false;
 let newAgentFolder = null;
@@ -3208,13 +3213,15 @@ function renderPermissionModes() {
 function syncNewOptions() {
   const selected = newTaskSelection();
   const agent = newTaskAgent();
-  const context = selected && agent ? JSON.stringify([state.me?.id, selected.node, agent]) : null;
-  if (context !== newOptionsContext) {
-    newOptionsContext = context;
+  const keyFor = (...project) => `${OPTIONS_KEY}.${JSON.stringify([state.me?.id, selected.node, agent, ...project])}`;
+  const keys = selected && agent ? { model: keyFor(selected.name), others: keyFor() } : null;
+  if (keys?.model !== newOptionsKeys?.model) {
+    newOptionsKeys = keys;
     newOptionsDraft = { model: '', reasoning_effort: '', work_mode: '', mode: '' };
     newModelOther = false;
     try {
-      const saved = context && JSON.parse(localStorage.getItem(`${OPTIONS_KEY}.${context}`) ?? 'null');
+      const read = (key) => JSON.parse(localStorage.getItem(key) ?? 'null');
+      const saved = keys && { ...read(keys.others), model: read(keys.model)?.model };
       for (const key of Object.keys(newOptionsDraft)) if (typeof saved?.[key] === 'string') newOptionsDraft[key] = saved[key];
     } catch { /* A broken preference must not stop conversation creation. */ }
   }
@@ -3224,8 +3231,15 @@ function syncNewOptions() {
 }
 
 function saveNewOptions() {
-  if (!newOptionsContext) return;
-  localStorage.setItem(`${OPTIONS_KEY}.${newOptionsContext}`, JSON.stringify(newOptionsDraft));
+  if (!newOptionsKeys) return;
+  const { model, ...others } = newOptionsDraft;
+  localStorage.setItem(newOptionsKeys.others, JSON.stringify(others));
+  if (newModelChosen === newOptionsKeys.model) localStorage.setItem(newOptionsKeys.model, JSON.stringify({ model }));
+}
+
+function chooseNewModel(model) {
+  newOptionsDraft.model = model;
+  newModelChosen = newOptionsKeys?.model ?? null;
 }
 
 /** The new conversation's unsent prompt, kept in this tab as a task's is (ADR-0040). */
@@ -3269,7 +3283,8 @@ function renderNewOptions() {
   }
   const supported = selected?.session_options === true;
   const { options, loading, error } = agentOptions.state;
-  if (options && (!error || options.models.length > 0) && !loading) newOptionsDraft = normaliseSessionOptions(options, newOptionsDraft);
+  // The Project's model, else the Leader's, comes before the one last chosen in the Project.
+  if (modelConfigured(options) && newModelChosen !== newOptionsKeys?.model) newOptionsDraft.model = '';
   for (const id of ['new-model-field', 'new-effort-field']) $(id).hidden = !supported;
   renderNewModels(supported);
   renderNewModelHint();
@@ -3281,7 +3296,7 @@ function renderNewOptions() {
   const agent = newTaskAgent();
   work.append(el('option', { value: '' }, workModeLabel(agent, null)));
   for (const mode of modes) work.append(el('option', { value: mode }, workModeLabel(agent, mode)));
-  work.value = newOptionsDraft.work_mode;
+  work.value = normaliseSessionOptions(options, newOptionsDraft).work_mode;
   work.disabled = state.creating || loading;
   $('new-work-mode-field').hidden = !supported || modes.length === 0;
   $('new-options-status').hidden = !selected;
@@ -3326,7 +3341,7 @@ function renderNewEfforts() {
   clear(select);
   select.append(el('option', { value: '' }, reasoningDefault(options, newOptionsDraft.model)));
   for (const effort of efforts) select.append(el('option', { value: effort }, reasoningLabel(effort)));
-  select.value = newOptionsDraft.reasoning_effort;
+  select.value = normaliseSessionOptions(options, newOptionsDraft).reasoning_effort;
   select.disabled = state.creating || loading || efforts.length === 0;
   const hint = $('new-effort-hint');
   hint.textContent = t('web.newTask.effortUnsupported');
@@ -3388,6 +3403,8 @@ async function startTask(event) {
     if (status === 201 || status === 202) state.newAttachments.release(taken);
     else state.newAttachments.restore(taken);
   }
+  // The next conversation starts from its default model again.
+  if (status === 201 || status === 202) { newModelChosen = null; newModelOther = false; }
   renderNewProjects();
   if (status === 201) {
     setResult(result, '', '');
@@ -7461,7 +7478,7 @@ $('new-agent').addEventListener('change', renderModes);
 $('new-model').addEventListener('change', () => {
   const chosen = $('new-model').value;
   newModelOther = chosen === OTHER_MODEL;
-  if (!newModelOther) newOptionsDraft.model = chosen;
+  if (!newModelOther) chooseNewModel(chosen);
   renderNewOptions();
   saveNewOptions();
   if (!newModelOther) return;
@@ -7469,8 +7486,7 @@ $('new-model').addEventListener('change', () => {
   reveal($('new-model-id'));
 });
 $('new-model-id').addEventListener('input', () => {
-  newOptionsDraft.model = $('new-model-id').value.trim();
-  if (agentOptions.state.options && !agentOptions.state.error) newOptionsDraft = normaliseSessionOptions(agentOptions.state.options, newOptionsDraft);
+  chooseNewModel($('new-model-id').value.trim());
   renderNewEfforts();
   renderNewModelHint();
   renderPermissionModes();

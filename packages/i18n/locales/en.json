@@ -505,6 +505,8 @@
       "model": "Model",
       "modelPlaceholder": "Enter a model ID",
       "modelDefault": "Agent default ({model})",
+      "modelProjectDefault": "Project default ({model})",
+      "modelLeaderDefault": "Leader default ({model})",
       "modelId": "Model ID",
       "modelOther": "Other model ID…",
       "reasoningEffort": "Reasoning effort",

@@ -500,6 +500,8 @@
       "model": "모델",
       "modelPlaceholder": "모델 ID 입력",
       "modelDefault": "Agent 기본값 ({model})",
+      "modelProjectDefault": "프로젝트 기본값 ({model})",
+      "modelLeaderDefault": "리더 기본값 ({model})",
       "modelId": "모델 ID",
       "modelOther": "다른 모델 ID…",
       "reasoningEffort": "추론 강도",

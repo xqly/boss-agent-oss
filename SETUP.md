@@ -1646,6 +1646,11 @@ After editing `config.json`, restart the Leader: `systemctl --user restart boss-
 Before that, run `boss status`. If it shows pending Approvals, ask the
 Boss first.
 
+The Desk reads the file when it starts as well, and a Leader restart leaves it
+running. `agent`, `projects` and the other settings of its interns need
+`systemctl --user restart boss-desk` too. That stops the interns at work: do it
+when none is, or ask the Boss first.
+
 ## 5. Configure HQ
 
 HQ shows every Leader a User owns and runs their IM Connectors. Leaders dial out
@@ -1971,15 +1976,23 @@ manages certificates.
    modes are listed. Terminal-origin Claude retains the mode chosen in its own
    command. Leaving managed Claude Plan applies this same Auto-or-Edit policy.
 
-   An explicit model overrides the Project and Leader model for this conversation.
-   Leaving it empty preserves the existing Project → Leader → agent precedence.
+   The form starts from the Project's model (`projects[].model`), else the
+   Leader's (`agent.claude.model`, `agent.codex.model`, or `agent.model` for the
+   agent `agent.kind` names), else the one last chosen in that Project, else the
+   agent's own. A Project's model is for the Project's own agent alone. The menu
+   shows a configured model as **Project default** or **Leader default**; left
+   there, it adds no override and the Leader applies its configuration. Another
+   model applies to this conversation only, and the next one starts from the
+   configured model again. A Leader that has not been updated does not say that
+   its model is configured, so the one last chosen comes first there.
    Reasoning and work mode left at **Agent default** likewise add no override.
    The conversation keeps its choices across follow-ups, eviction and a Leader
-   restart. New-conversation model, effort, work-mode and permission preferences
-   are remembered separately for each HQ account, Leader and agent. Permission
+   restart. The browser or the app remembers the model last chosen for each HQ
+   account, Leader, Project and agent, and the effort, work mode and permissions
+   for each HQ account, Leader and agent. Permission
    choices from the old browser-wide preference are not imported into another
-   account or Leader. Switching to a model that does not offer the remembered effort
-   clears that effort back to Agent default.
+   account or Leader. A model that does not offer the remembered effort uses Agent
+   default, and the effort stays remembered for the models that offer it.
    The conversation heading distinguishes a configured model from one the agent
    has actually reported, and shows the selected effort and work mode.
 
