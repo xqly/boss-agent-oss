@@ -31,7 +31,7 @@ function page(language = 'en') {
   const names = [
     'newSubmissionId', 'el', 'clear', 'agentBody', 'setResult', 'setApprovals', 'finishApproval', 'renderApprovals', 'buildCard',
     'dismissCard', 'tickCard', 'tick', 'markTaskRead', 'applyReadReceipt', 'pollNodeUpdates', 'questionField', 'withCode', 'onFrame', 'knownSession',
-    'waitingItems', 'visibleWaiting', 'rememberSessionProjects', 'applyPlanEvent', 'respondToPlan', 'renderNodes', 'nodeButton', 'listInterns', 'internEntries', 'refreshAll', 'refreshLists', 'takeLists', 'takeSessions', 'takeNodes',
+    'waitingItems', 'visibleWaiting', 'rememberSessionProjects', 'applyPlanEvent', 'respondToPlan', 'renderNodes', 'nodeButton', 'waitingBadge', 'listInterns', 'internEntries', 'refreshAll', 'refreshLists', 'takeLists', 'takeSessions', 'takeNodes',
     'internsKnown', 'sayEmpty', 'scheduleRefresh', 'start', 'onKey',
   ];
   const functions = source.statements.filter((statement) => ts.isFunctionDeclaration(statement) && names.includes(statement.name!.text));

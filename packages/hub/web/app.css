@@ -776,7 +776,10 @@ div.confirm-row > .note { margin: 8px 0; }
 .node-projects button { min-width: 0; padding: 6px 8px; display: grid; gap: 1px; }
 /* A Project heads the Interns under it: small and grey, as the labels are. */
 .node-projects :is(.project-name, .intern-folder) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
-.node-projects button[data-project]:not([aria-current], :hover) { color: var(--muted); }
+.node-projects :is([data-project], .folder-entry):not([aria-current], :hover) { color: var(--muted); }
+/* On a phone, what waits on the Boss in a Project ends its row, under its Leader's count. */
+.node-projects button:has(> .count) { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px; }
+.node-projects .count { grid-area: 1 / 2; margin-block: -1px; }
 .node-projects .project-location { font: 12px var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .node-projects .aside { padding: 6px 8px; overflow-wrap: anywhere; }
 .node-projects .project-stale { font-size: 12px; }

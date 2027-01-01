@@ -1147,6 +1147,30 @@ export function workspaceInterns(node, sessions, requests, projects, keep = null
   return { byProject, folders: loose, entries: [...byProject.values(), ...loose.map((folder) => folder.interns)].flat() };
 }
 
+/**
+ * What waits on the Boss in each of a Leader's Projects, for a phone's menu, which leaves the Interns to its list.
+ * `items` are all that waits at the Leader, so these add up to its own count. `byProject` holds the counts of each
+ * configured Project, by its id; `folders` those of the Interns in no Project, under the folder they run in, whose
+ * path stands for a Project's id. Both are as `waitingCounts` has them.
+ */
+export function waitingByProject(items, projects, now, skew = 0) {
+  const own = new Map();
+  for (const item of items) own.set(item.project, [...(own.get(item.project) ?? []), item]);
+  const configured = new Set(projects.map((project) => project.name));
+  const byProject = new Map();
+  const folders = [];
+  for (const [project, waiting] of own) {
+    const counts = waitingCounts(waiting, now, skew);
+    if (configured.has(project)) byProject.set(project, counts);
+    else {
+      const cwd = waiting.find((item) => item.cwd)?.cwd ?? project;
+      folders.push({ cwd, name: projectDisplayName(project, cwd), counts });
+    }
+  }
+  folders.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.cwd < b.cwd ? -1 : 1));
+  return { byProject, folders };
+}
+
 /* ── a phone's list of Interns (ADR-0053) ───────────────────────────────── */
 
 /** An Intern that has not moved for this long takes one line, under the others. */
