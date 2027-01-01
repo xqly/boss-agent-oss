@@ -175,14 +175,22 @@ scene('2d what a lost letter met on its way', async () => {
   await plain('a plain field, at once, with no time between', 'ls\n\n', '\n');
 });
 /** The same keys just as fast in a field that no script touches: what the keyboard itself loses. */
-const plain = async (name, before, after) => {
-  await page(`(() => { const t = document.createElement('textarea'); t.id = 'plain'; t.style.cssText = 'position:fixed;z-index:9999;left:10px;top:70px;width:300px;height:80px;font-size:16px;background:#ffd'; for (const [k, v] of [['autocomplete', 'off'], ['autocorrect', 'off'], ['autocapitalize', 'off'], ['spellcheck', 'false']]) t.setAttribute(k, v); document.body.append(t); return true; })()`);
+const plain = async (name, before, after, { kept = false, pause = 0, rounds = 20 } = {}) => {
+  await page(`(() => { const t = document.createElement('textarea'); t.id = 'plain'; t.style.cssText = 'position:fixed;z-index:9999;left:10px;top:70px;width:300px;height:80px;font-size:16px;background:#ffd'; for (const [k, v] of [['autocomplete', 'off'], ['autocorrect', 'off'], ['autocapitalize', 'off'], ['spellcheck', 'false']]) t.setAttribute(k, v); document.body.append(t); window.__enters = 0; if (${kept}) t.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); window.__enters++; } }); return true; })()`);
   await tap(160, 110); await sleep(1_200); const value = () => page(`document.querySelector('#plain').value`); note(`  the plain field has the focus: ${await page(`document.activeElement?.id`)}, the page is ${await high()} high`);
   const words = ['git', 'ls', 'echo', 'pwd']; const wrong = [];
-  for (let i = 0; i < 20; i++) { const word = words[i % 4]; const was = await value(); await sh([...before, ...word].map((key) => `input tap ${keyAt(key).join(' ')}`).join('; ')); await sleep(700); await type(after); await sleep(700); const got = (await value()).slice(was.length); if (got !== `ls\n${word}`) wrong.push([word, got]); await type('\n'); await sleep(300); }
-  note(`  ${name}: ${20 - wrong.length} of 20 whole${wrong.length ? `; the others ${JSON.stringify(wrong)}` : ''}`);
+  for (let i = 0; i < rounds; i++) { const word = words[i % 4]; const was = await value(); await sh([...[...before].map((key) => `input tap ${keyAt(key).join(' ')}`), ...(pause ? [`sleep ${pause}`] : []), ...[...word].map((key) => `input tap ${keyAt(key).join(' ')}`)].join('; ')); await sleep(700); await type(after); await sleep(700); const got = (await value()).slice(was.length); if (got !== `ls${kept ? '' : '\n'}${word}`) wrong.push([word, got]); await type('\n'); await sleep(300); }
+  if (kept) note(`  Enters ${await page('window.__enters')}`); note(`  ${name}: ${rounds - wrong.length} of ${rounds} whole${wrong.length ? `; the others ${JSON.stringify(wrong)}` : ''}`);
   await page(`document.querySelector('#plain').remove(); true`); await tap(180, 450); await sleep(1_200);
 };
+scene('2f what Enter does to the letters after it', async () => {
+  await there(); if (await high() > FULL) { await tap(180, 450); await until(async () => await high() < FULL); await sleep(1_200); }
+  for (let tries = 0; tries < 12; tries++) { await type('ni '); await sleep(700); const got = last(); await press('interrupt'); await until(() => last() === ''); if (/[^\x00-\x7f]/.test(got)) break; await sleep(4_000); }
+  await plain('a plain field where Enter changes nothing', 'ls\n\n', '\n', { kept: true });
+  await plain('a plain field', 'ls\n\n', '\n');
+  await plain('a plain field, 0.4 s after Enter', 'ls\n\n', '\n', { pause: 0.4, rounds: 12 });
+  await plain('a plain field, 0.8 s after Enter', 'ls\n\n', '\n', { pause: 0.8, rounds: 12 });
+});
 scene('2e commands in English, one right after another', async () => {
   await there(); if (await high() > FULL) { await tap(180, 450); await until(async () => await high() < FULL); await sleep(1_200); }
   await fresh(); await hit('globe'); await sleep(2_500); await shot('03i-english'); const words = ['git', 'ls', 'echo', 'pwd']; const wrong = [];
