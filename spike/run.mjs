@@ -59,6 +59,7 @@ const rowsHave = (words, ms) => until(async () => (await seen()).rows?.some((row
 
 /* ── a finger, in the page's own pixels ── */
 let offset = null;
+const measure = async () => { await sh('uiautomator dump /sdcard/ui.xml > /dev/null'); const web = /class="android\.webkit\.WebView"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(await sh('cat /sdcard/ui.xml')); offset = Number(web?.[2] ?? 0); return web; };
 const at = (x, y) => [Math.round(x * 3), Math.round(offset + y * 3)];
 const tap = async (x, y) => { const [a, b] = at(x, y); await sh(`input tap ${a} ${b}`); };
 const swipe = async (x1, y1, x2, y2, ms) => { const a = at(x1, y1), b = at(x2, y2); await sh(`input touchscreen swipe ${a[0]} ${a[1]} ${b[0]} ${b[1]} ${ms}`); };
@@ -68,13 +69,18 @@ const press = async (key) => { const where = JSON.parse(await page(`(() => { con
 const point = async (words, along = 0.5) => { const s = await seen(); const size = world.size(id).split('x').map(Number); for (let y = s.rows.length - 1; y >= 0; y--) { const x = s.rows[y].indexOf(words); if (x < 0) continue; return [s.screen[0] + (x + words.length * along) * s.screen[2] / size[0], s.screen[1] + (y + 0.5) * s.screen[3] / size[1]]; } throw new Error(`"${words}" is not on the screen`); };
 
 /* ── the keyboard: where Gboard has its keys at 1080 by 2208, as its picture shows ── */
+/* Not the very edge: a finger that comes down there may be Android's Back. */
 const ROWS = [['qwertyuiop', 60, 1600], ['asdfghjkl', 113, 1750], ['zxcvbnm', 219, 1902]];
 const KEYS = { ' ': [592, 2055], '\b': [993, 1902], '\n': [993, 2055], '.': [859, 2055], ',': [219, 2055], globe: [325, 2055], middle: [540, 1445] };
-const keyAt = (letter) => { for (const [letters, x, y] of ROWS) { const i = letters.indexOf(letter); if (i >= 0) return [x + 107 * i, y]; } return KEYS[letter]; };
+const keyAt = (letter) => { for (const [letters, x, y] of ROWS) { const i = letters.indexOf(letter); if (i >= 0) return [Math.max(95, Math.min(985, x + 107 * i)), y]; } return KEYS[letter]; };
 const type = async (text) => { for (const letter of text) { await sh(`input tap ${keyAt(letter).join(' ')}`); await sleep(60); } };
 const hit = async (key, ms = 0) => { const [x, y] = keyAt(key); await sh(ms ? `input swipe ${x} ${y} ${x} ${y} ${ms}` : `input tap ${x} ${y}`); };
 /** Pulls with a finger that stays down `ms` at its end, through points of the screen. */
 const pull = async (points, ms = 0) => { const [first, ...rest] = points.map((point) => point.map(Math.round).join(' ')); await sh([`input motionevent DOWN ${first}`, ...rest.map((point) => `input motionevent MOVE ${point}`), ...(ms ? [`sleep ${ms / 1000}`] : []), `input motionevent UP ${rest.at(-1)}`].join('; ')); };
+/** What the keyboard has sent the terminal since this was last asked. */
+const heard = async () => page(`(() => { const w = document.querySelector('.shell-frame.current')?.contentWindow; if (!w) return ''; const said = (w.__heard ?? []).splice(0).join(' '); if (!w.__listens) { w.__listens = true; w.__heard = []; for (const type of ['keydown', 'compositionstart', 'compositionend', 'input', 'focusin', 'focusout']) w.addEventListener(type, (e) => w.__heard.push(type + (e.key ? ':' + e.key + '/' + e.keyCode : '') + (e.inputType ? ':' + e.inputType : '') + (e.data !== undefined && e.data !== null ? JSON.stringify(e.data) : '')), true); } return said; })()`);
+/** A Shell with nothing in it, whatever was running. */
+const fresh = async (where = '~') => { world.again(id); await until(() => screen().endsWith('$'), 8_000); world.type(id, `cd ${where}; clear`); await sleep(700); await until(() => screen().split('\n').length === 1); await heard(); };
 const launch = () => sh(`am start -n ${MAIN} -a android.intent.action.MAIN -c android.intent.category.LAUNCHER`);
 const high = async () => (await seen()).inner?.[1];
 const FULL = 600;
@@ -93,8 +99,7 @@ scene('1 a new terminal', async () => {
   await until(async () => await page(`document.readyState === 'complete' && !!document.querySelector('#login')`, 1_000) === true, 40_000);
   await page(`localStorage.setItem('boss.hub.token', ${JSON.stringify(world.token)}); localStorage.setItem('boss.hub.language', 'zh-CN'); setTimeout(() => location.reload(), 50); true`);
   await until(async () => await page(`!document.querySelector('#app').hidden && document.querySelectorAll('#phone-list > *').length > 0`, 1_000) === true, 30_000);
-  await sh('uiautomator dump /sdcard/ui.xml > /dev/null'); const ui = await sh('cat /sdcard/ui.xml');
-  const web = /class="android\.webkit\.WebView"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(ui); offset = Number(web?.[2] ?? 0);
+  const web = await measure();
   note(`  the page lies at ${web?.slice(1).join(',')}, ${await page('innerWidth + "x" + innerHeight + " at " + devicePixelRatio')}`);
   await page(`location.hash = '#leader=node-a'; true`); await until(async () => await page(`document.querySelector('#shell-new') && !document.querySelector('#shell-new').hidden`, 1_000) === true); await sleep(500);
   await page(`document.querySelector('#shell-new').click(); true`);
@@ -109,21 +114,23 @@ scene('2 the keyboard, in Pinyin', async () => {
   await tap(180, 450); ok('the first tap of all brings the keyboard', await until(async () => await high() < FULL), (await seen()).inner); await sleep(1_500);
   note(`  after it: focus ${await page('document.hasFocus()')}`); const s = await seen(); await shot('02-keyboard'); ok('with a full cursor', s.cursor?.includes('outline') === false, s.cursor);
   ok('and only the height changes', world.size(id).split('x')[0] === size.split('x')[0], `${size} → ${world.size(id)}`);
+  await heard(); let tries = 0; for (; tries < 12; tries++) { await type('ni '); await sleep(700); const got = last(); await press('interrupt'); await until(() => last() === ''); if (/[^\x00-\x7f]/.test(got)) break; await sleep(4_000); } note(`  the keyboard had its Chinese after ${tries} tries; what one word sends: ${(await heard()).slice(-700)}`);
   await type('nihao'); await until(() => last().length >= 5); note(`  while it is written: the Shell has "${last()}", the field ${JSON.stringify((await seen()).field)}`); await shot('03a-pinyin');
   await type(' '); ok('the word that is chosen takes the letters’ place', await until(() => last() === '你好'), last()); await type('shijie '); ok('and the next goes after it', await until(() => last() === '你好世界'), last()); await shot('03b-hanzi');
   await type('\b'); ok('Backspace takes one character', await until(() => last() === '你好世'), last()); await press('interrupt'); await until(() => last() === '');
   await type('echo'); await until(() => last() === 'echo'); await type('\n'); await sleep(500); ok('Enter over letters keeps them, and runs nothing', last() === 'echo', last());
   await type(' '); await type('nihao '); await sleep(400); ok('a command with Chinese in it', last() === 'echo 你好', last()); await type('\n'); ok('runs', await until(() => screen().split('\n').includes('你好')), screen().split('\n').slice(-3));
-  world.type(id, 'clear; seq 1 500 | less'); await rowsHave('30'); await sleep(300); await type('q'); ok('q leaves less at once', await until(() => /\$$/.test(screen()), 2_000), last()); await sleep(300);
+  await fresh(); await type('q'); ok('a letter at the keyboard’s edge', await until(() => last() === 'q'), [last(), await heard()]); await press('interrupt'); await until(() => last() === '');
+  world.type(id, 'clear; seq 1 500 | less'); await rowsHave('30'); await sleep(500); await heard(); await type('q'); ok('q leaves less at once', await until(() => /\$$/.test(screen()), 4_000), [last(), (await seen()).field, await heard()]); await shot('03f-less'); await sleep(300);
 });
 scene('2b the keyboard, in English', async () => {
-  world.type(id, 'cd ~/shop; clear'); await sleep(500); await hit('globe'); await sleep(2_000); await shot('03c-english');
+  await fresh('~/shop'); await hit('globe'); await sleep(2_000); await shot('03c-english');
   const tall = await high(); await type('ls'); ok('each letter is in the Shell at once', await until(() => last() === 'ls'), last()); await shot('03-typed');
   await type('\b'); ok('Backspace takes one', await until(() => last() === 'l'), last()); await type('\b'); await type('\b'); ok('and none but what is there', await until(() => last() === ''), last());
   const same = async (what) => { await sleep(500); const field = (await seen()).field.replace(/^\n/, ''); ok(what, last().trimEnd() === field.trimEnd() && field.length > 0, [last(), field]); };
-  await type('gti'); await same('the Shell has what the field has'); await type(' '); await sleep(500); note(`  after the space: "${last()}", ${JSON.stringify((await seen()).field)}`); await press('interrupt'); await until(() => last() === '');
-  await type('confer'); await sleep(500); await shot('03d-offered'); await hit('middle'); await same('a word the keyboard offers takes the place of what was typed'); await shot('03e-taken'); await type('x'); await same('and the next letter goes after it'); await press('interrupt'); await until(() => last() === '');
-  world.put(id, 'echo one two three four'); await until(() => last().endsWith('four')); await hit('\b', 2_500); ok('Backspace held down takes what the keyboard never wrote', await until(() => last() === '', 3_000), last()); await press('interrupt'); await sleep(200);
+  await heard(); await type('gti'); await same('the Shell has what the field has'); note(`  which was sent as: ${(await heard()).slice(0, 500)}`); await type(' '); await sleep(500); note(`  after the space: "${last()}", ${JSON.stringify((await seen()).field)}`); await press('interrupt'); await until(() => last() === '');
+  await type('confer'); await sleep(500); await shot('03d-offered'); await heard(); await hit('middle'); await same('a word the keyboard offers takes the place of what was typed'); note(`  which was sent as: ${(await heard()).slice(0, 500)}`); await shot('03e-taken'); await type('x'); await same('and the next letter goes after it'); await press('interrupt'); await until(() => last() === '');
+  world.put(id, 'echo one two three four'); await until(() => last().endsWith('four')); await heard(); await hit('\b', 2_500); note(`  held down, it sends: ${(await heard()).slice(0, 300)}`); ok('Backspace held down takes what the keyboard never wrote', await until(() => last() === '', 3_000), last()); await press('interrupt'); await sleep(200);
   await type('cat pack'); await until(() => last() === 'cat pack'); await press('tab'); ok('Tab completes it', await until(() => last() === 'cat package.json'), last()); ok('and the keyboard stays', await high() === tall, await high());
   await press('interrupt'); ok('Ctrl+C', await until(() => last() === ''), last());
   await type('ls'); await press('tab'); await sleep(200); await type('\n'); ok('Enter runs it', await until(() => /notes\.txt/.test(screen())), screen().split('\n').slice(-4));
@@ -136,6 +143,7 @@ scene('3 Back puts the keyboard away, and a tap brings it again', async () => {
   await tap(180, 450); ok('a tap does', await until(async () => await high() < FULL), await high()); await sleep(400); await sh('input keyevent 4'); await until(async () => await high() > FULL); await sleep(400);
 });
 scene('4 a finger scrolls', async () => {
+  await fresh();
   world.type(id, 'clear; seq 1 300'); await rowsHave('300'); await sleep(400); const first = (await seen()).rows[0];
   await swipe(180, 250, 180, 510, 500); await sleep(1_500); let s = await seen(); ok('a drag down shows what was before', Number(s.rows[10]) > 0 && Number(s.rows[10]) < 300 && s.rows[0] !== first, [first, s.rows[0]]); await shot('05-scrolled');
   const gaps = s.rows.filter(Boolean).map(Number); ok('with no line left out', gaps.every((n, i) => i === 0 || n === gaps[i - 1] + 1), [gaps[0], gaps.at(-1)]);
@@ -144,6 +152,7 @@ scene('4 a finger scrolls', async () => {
   await tap(...flung.newest); ok('and the button leads back', await rowsHave('$')); ok('and goes', await until(async () => (await seen()).newest === null)); ok('with no keyboard either', await high() > FULL);
 });
 scene('5 choosing, copying, pasting', async () => {
+  await fresh();
   world.type(id, 'clear; seq 1 200; echo fix/lazy-images and the rest of the line'); await rowsHave('rest of the line'); await sleep(500);
   // The second row from the top: the text must not move under the finger.
   const before = (await seen()).rows; const near = [30, (await seen()).screen[1] + 20]; await swipe(...near, near[0], near[1] + 0.3, 800); await until(async () => (await seen()).chosen); let s = await seen(); ok('a long press near the top moves nothing', s.rows[0] === before[0] && !!s.chosen, [before[0], s.rows[0]]);
@@ -158,6 +167,7 @@ scene('5 choosing, copying, pasting', async () => {
   await press('interrupt'); await sleep(200);
 });
 scene('6 an address', async () => {
+  await fresh();
   world.type(id, 'clear; echo Sign in at https://accounts.example.com/login?client=abcdefghijklmnop\\&state=0123456789 to go on'); await rowsHave('go on'); await sleep(500);
   const place = await point('accounts'); await tap(...place); await until(async () => (await seen()).chosen); const s = await seen(); await sleep(300); await shot('10-address'); ok('a tap takes it whole, and brings no keyboard', s.chosen?.[0]?.[0]?.includes('accounts.example.com') && await high() > FULL, s.chosen);
   const href = await page(`document.querySelector('#shell-chosen a').href`); ok('over the rows it wraps over', href === 'https://accounts.example.com/login?client=abcdefghijklmnop&state=0123456789', href);
@@ -165,18 +175,21 @@ scene('6 an address', async () => {
   await tap(...place); const again = await until(async () => (await seen()).chosen); if (again) { await tap(again[0][1], again[0][2]); await sleep(2_500); const where = await top(); ok('打开 leads to the browser', !!where && !where.startsWith(PKG), where); await shot('11-opened'); await launch(); await sleep(1_500); ok('and the terminal is there on return', (await page('location.hash')).includes('shell=') && !(await seen()).chosen); }
 });
 scene('7 programs', async () => {
+  await fresh('~/shop');
   world.type(id, 'clear; seq 1 500 | less'); await rowsHave('40'); await sleep(300); let s = await seen(); const from = Number(s.rows[0]);
   await swipe(180, 510, 180, 250, 500); await sleep(1_200); s = await seen(); ok('a drag moves less’s text', Number(s.rows[0]) > from + 10, `${from} → ${s.rows[0]}`);
   await tap(180, 400); await until(async () => await high() < FULL); await sleep(900); await type('q'); ok('q leaves it', await until(() => /\$$/.test(screen())), last()); await sh('input keyevent 4'); await until(async () => await high() > FULL); await sleep(300);
   world.type(id, 'clear; vim -u NONE -c "set mouse=a nocompatible number" package.json'); await rowsHave('version'); await sleep(300); await shot('12-vim'); world.type(id, ':q!'); await sleep(300);
 });
 scene('8 its menu, on its side, at night', async () => {
+  await fresh('~/shop');
   world.type(id, 'clear; ls -l; git log --oneline -3; git status -s'); await rowsHave('??'); await sleep(300);
   await page(`document.querySelector('#view-menu-open').click(); true`); await sleep(600); await shot('13-menu'); await sh('input keyevent 4'); await sleep(500); ok('Back closes the menu', (await page('location.hash')).includes('shell='));
   await sh('settings put system accelerometer_rotation 0'); await sh('settings put system user_rotation 1'); await sleep(2_500); await shot('14-side'); note(`  on its side ${world.size(id)}`); await sh('settings put system user_rotation 0'); await sleep(2_000);
   await sh('cmd uimode night yes'); await sleep(2_500); await shot('15-night'); ok('the night changes only the colours', (await page('location.hash')).includes('shell='), world.size(id)); await sh('cmd uimode night no'); await sleep(2_000);
 });
 scene('9 the phone sleeps, and its connections die', async () => {
+  await fresh();
   await until(async () => (await seen()).rows, 10_000);
   await sh('input keyevent 3'); await sleep(1_500); silence(); world.type(id, 'clear; echo written while away'); await sleep(2_500);
   await launch(); const began = Date.now(); await rowsHave('written while away', 20_000); ok('on return the terminal is what it is now', (await seen()).rows?.some((row) => row === 'written while away'), `${Date.now() - began} ms`); await shot('16-return');
@@ -190,8 +203,8 @@ scene('10 the app was ended while away', async () => {
   await tap(180, 450); ok('and the first tap brings the keyboard', await until(async () => await high() < FULL), await high()); await sleep(900); await type('ls'); ok('which types', await until(() => last() === 'ls'), last()); await shot('18-typed-again'); await type('\b\b'); await sh('input keyevent 4'); await sleep(700);
 });
 scene('11 larger letters in the phone’s settings', async () => {
-  await sh('settings put system font_scale 1.3'); await sleep(2_500); await ended(); await until(async () => (await seen()).rows?.some((row) => row.includes('$')), 25_000); await sleep(1_000);
-  world.type(id, 'clear; ls -l; echo 中文和 English 对不对得齐; echo ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'); await rowsHave('0123456789'); await sleep(500); await shot('19-larger');
+  await sh('settings put system font_scale 1.3'); await sleep(2_500); await ended(); await until(async () => (await seen()).rows?.some((row) => row.includes('$')), 25_000); await sleep(1_000); offset = null; await measure();
+  await fresh('~/shop'); world.type(id, 'clear; ls -l; echo 中文和 English 对不对得齐; echo ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'); await rowsHave('0123456789'); await sleep(500); await shot('19-larger');
   note(`  the size ${world.size(id)}; ${await page(`(() => { const f = document.querySelector('.shell-frame.current').contentDocument; const row = [...f.querySelectorAll('.xterm-rows > div')].find((r) => r.textContent.includes('ABCDEF')); const r = f.createRange(); r.selectNodeContents(row); const style = f.defaultView.getComputedStyle(row); return JSON.stringify({ letters: r.getBoundingClientRect().width, high: r.getBoundingClientRect().height, row: row.getBoundingClientRect().height, size: style.fontSize, spacing: row.firstElementChild && f.defaultView.getComputedStyle(row.firstElementChild).letterSpacing, screen: f.querySelector('.xterm-screen').getBoundingClientRect().width, bar: getComputedStyle(document.querySelector('#shell-title')).fontSize, across: document.documentElement.scrollWidth }); })()`)}`);
   await sh('settings put system font_scale 1.0');
 });

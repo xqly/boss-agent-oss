@@ -119,6 +119,8 @@ export const world = { base: hub.base, token: hub.token, user: hub.user.id, home
   async open(cwd = shop) { const r = await api('POST', '/api/v1/nodes/node-a/shells', { cwd }); if (r.status !== 201) throw new Error(JSON.stringify(r)); return r.json.shell.shell_id; },
   /** Types into a terminal from the Leader's side, as its owner would. */
   type(id, text) { tmux('send-keys', '-t', `=shell-${id}:`, '-l', text); tmux('send-keys', '-t', `=shell-${id}:`, 'Enter'); },
+  /** Starts the Shell in it anew. */
+  again(id) { tmux('respawn-pane', '-k', '-t', `=shell-${id}:`); },
   /** The same, without Enter. */
   put(id, text) { tmux('send-keys', '-t', `=shell-${id}:`, '-l', text); },
   screen: (id) => tmux('capture-pane', '-p', '-J', '-t', `=shell-${id}:`),

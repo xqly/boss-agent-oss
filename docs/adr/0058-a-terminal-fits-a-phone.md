@@ -43,7 +43,7 @@ A fault that was on a computer too: of what a program prints fast, most never re
 ### The history is whole
 
 - **Whoever scrolls back gets what the Leader has.** tmux draws a screen at a time, and leaves out what scrolled past in between. Once a screenful has passed, the first scroll back fetches the history again, and the place is kept.
-- **A reconnect draws nothing twice.** What a new connection sends first is gathered, and takes the place of what is shown in one step.
+- **A reconnect draws nothing twice.** What a new connection sends first is gathered, and takes the place of what is shown in one step. While something a finger chose is still chosen, it waits.
 
 ## How it holds
 

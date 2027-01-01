@@ -81,8 +81,9 @@ export function startShellFrame({ window, document, Terminal }) {
   let visible = false;
   let wrap = true;
   let ctrl = false;
-  /** The screen's height without a keyboard, at the width it has. */
+  /** The screen's height without a keyboard, at the width it has, and whether one was over it when it last changed. */
   let tallest = { width: 0, height: 0 };
+  let keyboard = false;
   let typedAt = 0;
   /** Output bytes drawn since the last reset, and how many of them the page was told of. */
   let drawn = 0;
@@ -196,13 +197,21 @@ export function startShellFrame({ window, document, Terminal }) {
     if (cols !== term.cols || rows !== term.rows) term.resize(cols, rows);
   };
 
-  const keyboardUp = () => {
+  const keyboardUp = () => tallest.height - window.innerHeight > KEYBOARD;
+
+  /** A keyboard comes or goes, or the phone is turned. */
+  const resized = () => {
     const { innerWidth: width, innerHeight: height } = window;
-    tallest = { width, height: tallest.width === width ? Math.max(tallest.height, height) : height };
-    return tallest.height - height > KEYBOARD;
+    const turned = tallest.width !== width;
+    tallest = { width, height: turned ? height : Math.max(tallest.height, height) };
+    if (turned) return;
+    const was = keyboard;
+    keyboard = keyboardUp();
+    // One that is put away leaves the field its focus, and a press anywhere on the page would bring it again.
+    if (touch && was && !keyboard) term.blur();
   };
 
-  /** Puts the keyboard in the Shell. One that was put away left the field its focus, and only a field that gains it brings one. */
+  /** Puts the keyboard in the Shell. Only a field that gains the focus brings one. */
   const focus = () => {
     if (touch && !keyboardUp()) term.blur();
     term.focus();
@@ -328,8 +337,8 @@ export function startShellFrame({ window, document, Terminal }) {
     });
     if (touch) typing = createTyping({ root: container, field: term.textarea, send: type, paste: (words) => term.paste(words) });
     if (window.ResizeObserver) new window.ResizeObserver(refit).observe(container);
-    window.addEventListener('resize', keyboardUp);
-    keyboardUp();
+    window.addEventListener('resize', resized);
+    resized();
     refit();
     post('opened', { cols: term.cols, rows: term.rows });
   };
