@@ -230,4 +230,6 @@ Through Boss Agent's Codex adapter, with an isolated `CODEX_HOME` and a local
 Responses stub, a `localImage` reached the model as an `input_image` data URL with
 `detail: "high"`, between `<image name=[Image #1] path="…">` and `</image>` text
 items. A file that is not a valid PNG became the text "image content omitted because
-it could not be processed", and the Turn still ended normally.
+it could not be processed", and the Turn still ended normally. On 2027-01-01 a 24.3 MiB
+PNG (3400×2500, noise) reached the model as a PNG of 11 MiB in base64, and a 19.4 MiB JPEG
+(8160×6120) as 0.28 MiB.

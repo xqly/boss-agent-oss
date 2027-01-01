@@ -1976,6 +1976,7 @@
     "uploading": "{name} 업로드 중",
     "expired": "만료됨",
     "tooLarge": "파일이 {megabytes} MB보다 큽니다.",
+    "tooLargeForLeader": "파일이 {megabytes} MB보다 큽니다. 이 리더는 업데이트한 뒤에 받을 수 있습니다.",
     "tooMany": "메시지 하나에는 파일을 {count}개까지 첨부할 수 있습니다.",
     "failed": "파일을 업로드하지 못했습니다. 다시 시도하세요.",
     "unsupported": "첨부 파일을 보내려면 이 리더를 업데이트하세요.",

@@ -893,6 +893,10 @@ to a terminal Claude.
   ends, and its end clears the Enter it deferred, so an Enter that arrives meanwhile
   is very likely lost. The marks appeared 40–60 ms after the paste for 64 px
   pictures.
+- **Large pictures**, measured on 2027-01-01 with 2.1.355 through Boss Agent's adapter. A
+  24.3 MiB PNG (3400×2500, noise) and a 19.4 MiB JPEG (8160×6120) reached the model as
+  JPEGs of 0.62 and 0.32 MiB in base64. Ten such pictures in one message, 218 MiB, were
+  read and submitted 7.6 s after Send, on four Arm cores.
 - **The records.** The transcript's user entry holds the words with the marks, the
   `image` blocks, and `imagePasteIds`; a following entry holds the
   `[Image: source: <path>]` blocks. `history.jsonl` keeps the words with the marks and

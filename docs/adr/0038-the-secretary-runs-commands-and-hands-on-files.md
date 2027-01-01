@@ -34,7 +34,7 @@ starts an agent with nobody asked.
 shell the Operator types into. ADR-0024 stands as ADR-0036 amended it.
 
 **Files go to the intern a Proposal is for.** On the page, the Secretary's composer takes
-files as a task's does (ADR-0035's limits: 10 MiB each, 10 per message). Until a Proposal
+files as a task's does, within ADR-0035's limits. Until a Proposal
 says which Leader they are for, HQ keeps them — the one place ADR-0035 said it would not:
 under the HQ home's `assistant-files/`, mode 0600, for seven days, at most 200 MB per
 User. The Secretary sees each as `[Files: name (id, size, kind)]`, reads a text one with

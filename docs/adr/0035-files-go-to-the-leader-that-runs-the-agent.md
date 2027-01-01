@@ -2,6 +2,15 @@
 status: accepted
 ---
 
+> **Amended 2027-01-01.** The Boss raised the limit to 25 MiB per file, as much as the
+> Leader's file API reads back, so a file that was sent can still be opened and
+> downloaded. A Leader from before drops a chunk that names a larger size and answers
+> nothing, so one that takes 25 MiB announces `attachments.25mib`. HQ tells the page what
+> each Leader takes, and a file over 10 MiB for one not yet updated is refused before a
+> byte of it is sent. More than 25 MiB would need HQ to pass a file on as it arrives
+> instead of holding it whole, longer than the five minutes Node's HTTP server gives a
+> request, and a larger limit in the file API.
+
 > **Amended 2026-12-18.** The new-conversation form and side chats take files too, as a
 > task's box does, on a Leader that announces `session.attachments`. Their first message
 > carries them through `session.create.attachments`. A Leader starts a first message only

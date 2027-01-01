@@ -95,6 +95,24 @@ describe('files attached to a message, through HQ to its Leader (ADR-0035)', () 
     await node.close();
   });
 
+  // An older Leader drops every chunk of a larger file and answers none of them.
+  it('hands a file over 10 MiB only to a Leader that says it takes one', async () => {
+    const { hub, token } = await fixture();
+    const bytes = randomBytes(10 * 1024 * 1024 + 1);
+    const old = await connectNode(hub, 'alpha', token, { features: ['prompt.attachments'], onCommand: keeper() });
+    const refused = await upload(hub, bytes);
+    assert.deepEqual([refused.status, refused.json.error.key, refused.json.error.params], [413, 'attachments.tooLargeForLeader', { megabytes: 10 }]);
+    assert.equal(old.of('attachment.put').length, 0);
+    assert.equal((await upload(hub, bytes.subarray(1))).status, 200);
+    await old.close();
+
+    const received: Buffer[] = [];
+    const node = await connectNode(hub, 'alpha', token, { features: ['prompt.attachments', 'attachments.25mib'], onCommand: keeper(received) });
+    assert.equal((await upload(hub, bytes)).status, 200);
+    assert.equal(Buffer.concat(received).equals(bytes), true);
+    await node.close();
+  });
+
   // An older Leader would start the conversation and drop its files without a word.
   it('starts a conversation with its files, beside the words or alone as its first message, and never on an older Leader', async () => {
     const { hub, token } = await fixture();

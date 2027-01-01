@@ -4,8 +4,11 @@
  * where the Node keeps it.
  */
 
-/** The largest file one attachment may be. */
-export const ATTACHMENT_BYTES_LIMIT = 10 * 1024 * 1024;
+/**
+ * The largest file one attachment may be: as large as the file API reads back
+ * (`FILE_BYTES_LIMIT`), so a file that was sent can be opened and downloaded.
+ */
+export const ATTACHMENT_BYTES_LIMIT = 25 * 1024 * 1024;
 /** How many files one message may carry. */
 export const ATTACHMENTS_PER_MESSAGE = 10;
 /** How long a Node keeps an attached file, from when it arrived. */
