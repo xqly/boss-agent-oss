@@ -7722,12 +7722,11 @@ addEventListener('hashchange', () => {
 addEventListener('popstate', arrive);
 /** The browser is at another step: Back may only have closed what lay over the page (ADR-0053). */
 function arrive() {
-  if (!$('app').hidden) {
-    if (layers.arrived()) return;
-    closeList();
-    followHash();
-  } else if (!$('admin').hidden) {
-    closeList();
+  const inside = !$('app').hidden;
+  if (inside && layers.arrived()) return;
+  closeList();
+  if (inside) followHash();
+  else if (!$('admin').hidden) {
     layers.report();
     followAdminHash();
   }
