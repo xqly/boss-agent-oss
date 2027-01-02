@@ -1,3 +1,4 @@
+import { afterLists } from './choices.js';
 import { channelState, errorText, formatAgo, formatPercent, machineLines, metricSeries, metricSummary, serverMetrics, statusIssues, t } from './logic.js';
 
 const LABELS = { cpu: 'web.server.usage', memory: 'web.server.memory', disk: 'web.server.disk' };
@@ -204,7 +205,7 @@ export function createStatusView(root, actions) {
   }
 
   return {
-    render(state) {
+    render: afterLists(root, (state) => {
       const focus = root.contains(document.activeElement) ? document.activeElement.dataset.statusControl : null;
       for (const details of root.querySelectorAll('details[data-status-detail]')) {
         if (details.open) expanded.add(details.dataset.statusDetail);
@@ -301,6 +302,6 @@ export function createStatusView(root, actions) {
         ));
       }
       if (focus) root.querySelector(`[data-status-control="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
-    },
+    }),
   };
 }

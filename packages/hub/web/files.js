@@ -238,7 +238,7 @@ export function createFileViewer({ root, t, icon, getToken, nodes, show, unautho
     current = { node: selected, path, line, anchor, view: null, drawn: false };
     const active = controller = new AbortController();
     $('node').replaceChildren();
-    const choose = node('option', t('files.chooseNode')); choose.value = ''; $('node').append(choose);
+    const choose = node('option', t('files.chooseNode')); choose.value = ''; choose.hidden = true; $('node').append(choose);
     for (const target of available) { const option = node('option', target.name); option.value = target.name; $('node').append(option); }
     $('node').value = selected ?? '';
     $('path').value = path ?? '~';

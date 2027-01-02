@@ -3,6 +3,7 @@ import {
   activates, commandKeyboard, enterPressed, escapePressed, fitToText, keepDraft, putBack, readDraft, readSendKey, touchKeyboard,
   wireSendBoxes, writeSendKey,
 } from './boxes.js';
+import { closeList, setChoices, wireLists } from './choices.js';
 import { createSettingsEditor } from './session-settings.js';
 import { createSideChats } from './side-chats.js';
 import { createPlace, createThread, drawRows, forgetPlaces, reveal } from './threads.js';
@@ -2425,9 +2426,7 @@ function renderSessionState(element, session) {
 }
 
 function renderSessionsFilter() {
-  const select = $('sessions-filter');
-  clear(select);
-  select.append(
+  setChoices($('sessions-filter'), [
     el('option', { value: 'unarchived' }, t('web.archive.show.unarchived')),
     el(
       'optgroup',
@@ -2440,8 +2439,7 @@ function renderSessionsFilter() {
       SESSION_FILTERS.residency.map((name) => el('option', { value: name }, t(`common.residency.${name}`))),
     ),
     ...SESSION_FILTERS.archive.map((name) => el('option', { value: name }, t(`web.archive.show.${name}`))),
-  );
-  select.value = state.states;
+  ], state.states);
 }
 
 /**
@@ -2826,9 +2824,10 @@ const agentOptions = createAgentOptionsReader(
   (node, agent, cwd) => api('GET', `/api/v1/nodes/${enc(node)}/agent-options?agent=${enc(agent)}&cwd=${enc(cwd)}`),
   renderNewOptions,
 );
-state.newSkills = createSkillPicker($('new-prompt'), { api, t, changed: () => newPromptChanged() });
+const underBar = () => $('app-topbar').getBoundingClientRect().bottom;
+state.newSkills = createSkillPicker($('new-prompt'), { api, t, changed: () => newPromptChanged(), ceiling: underBar });
 state.taskSkills = createSkillPicker($('task-text'), {
-  api, t, changed: () => { composerChanged(); renderSendButton(); },
+  api, t, changed: () => { composerChanged(); renderSendButton(); }, ceiling: underBar,
   // Where this task's Node starts side chats, `/btw` and `/side` are Boss Agent's (ADR-0027).
   commands: () => state.sideChats?.available() ? ['btw', 'side'].map((name) => ({
     id: `boss:${name}`, name, invocation: `/${name}`, description: t('web.side.command'), argument_hint: t('web.side.argument'), own: true,
@@ -2902,6 +2901,14 @@ let projectNodeRequest = 0;
 let renderedProjectListing = null;
 let directoryCreateRequest = 0;
 
+/** The Leaders as a select offers them: one that is offline is there, not chosen. */
+function leaderOptions() {
+  return [
+    el('option', { value: '', hidden: true }, t('web.newTask.chooseNode')),
+    ...state.nodes.map((node) => el('option', { value: node.name, disabled: !node.online }, node.online ? node.name : t('web.newTask.offlineNode', { node: node.name }))),
+  ];
+}
+
 function renderNewTaskNodes() {
   const select = $('new-node');
   const previous = select.value;
@@ -2910,16 +2917,10 @@ function renderNewTaskNodes() {
   state.newTaskScope = scope;
   // A Node's workspace creates on that Node, even while it is offline, so there is no Node to choose.
   const fixed = state.selected;
-  clear(select);
-  select.append(el('option', { value: '' }, t('web.newTask.chooseNode')));
-  for (const node of state.nodes) {
-    const label = node.online ? node.name : t('web.newTask.offlineNode', { node: node.name });
-    select.append(el('option', { value: node.name, disabled: !node.online }, label));
-  }
   const online = state.nodes.filter((node) => node.online);
   // With one place to start a Task there is nothing to choose.
-  select.value = fixed !== null ? fixed
-    : online.some((node) => node.name === previous) ? previous : online.length === 1 ? online[0].name : '';
+  setChoices(select, leaderOptions(), fixed !== null ? fixed
+    : online.some((node) => node.name === previous) ? previous : online.length === 1 ? online[0].name : '');
   select.disabled = state.creating;
   $('new-node-field').hidden = fixed !== null;
   // A Start that cannot be pressed says why: the workspace's Node is offline, no Node is online, or none has enrolled.
@@ -2952,15 +2953,12 @@ function renderNewProjects() {
   const scoped = state.project !== null;
   const selected = newTaskSelection();
   const select = $('new-project');
-  clear(select);
-  select.append(el('option', { value: '' }, t(!info.node ? 'web.newTask.chooseNodeFirst' : info.loading ? 'web.newTask.loading' : 'web.projects.choose')));
   const names = info.projects.map((project) => projectDisplayName(project.name, project.cwd));
-  for (const project of info.projects) {
-    const name = projectDisplayName(project.name, project.cwd);
-    const label = names.filter((entry) => entry === name).length > 1 ? `${name} · ${project.cwd}` : name;
-    select.append(el('option', { value: project.name }, label));
-  }
-  select.value = selected?.name ?? '';
+  setChoices(select, [
+    el('option', { value: '', hidden: true }, t(!info.node ? 'web.newTask.chooseNodeFirst' : info.loading ? 'web.newTask.loading' : 'web.projects.choose')),
+    ...info.projects.map((project, at) => el('option', { value: project.name },
+      names.filter((entry) => entry === names[at]).length > 1 ? `${names[at]} · ${project.cwd}` : names[at])),
+  ], selected?.name ?? '');
   select.disabled = scoped || !info.node || info.loading || state.creating || !nodeOnline(info.node);
   $('new-project-field').hidden = scoped;
   $('new-project-path').hidden = scoped || !selected;
@@ -2997,11 +2995,8 @@ function openAddProject() {
 function renderProjectNodes(wanted = $('project-node').value) {
   state.projectNodes = JSON.stringify(state.nodes.map(({ name, online }) => [name, online]));
   const select = $('project-node');
-  clear(select);
-  select.append(el('option', { value: '' }, t('web.newTask.chooseNode')));
-  for (const node of state.nodes) select.append(el('option', { value: node.name, disabled: !node.online }, node.online ? node.name : t('web.newTask.offlineNode', { node: node.name })));
   const online = state.nodes.filter((node) => node.online);
-  select.value = state.projectSaving && state.nodes.some((node) => node.name === wanted) ? wanted : online.some((node) => node.name === wanted) ? wanted : online.length === 1 ? online[0].name : '';
+  setChoices(select, leaderOptions(), state.projectSaving && state.nodes.some((node) => node.name === wanted) ? wanted : online.some((node) => node.name === wanted) ? wanted : online.length === 1 ? online[0].name : '');
   select.disabled = state.projectSaving;
   $('project-nowhere').hidden = online.length > 0;
   $('project-nowhere').textContent = t(state.nodes.length === 0 ? 'web.newTask.noNode' : 'web.newTask.noOnlineNode');
@@ -3203,7 +3198,6 @@ async function saveProject(event) {
 function renderAgents() {
   const select = $('new-agent');
   const previous = select.value;
-  clear(select);
   const selected = newTaskSelection();
   const agents = selected?.agents ?? [];
   const folder = selected ? JSON.stringify([selected.node, selected.path]) : null;
@@ -3216,13 +3210,10 @@ function renderAgents() {
   const why = (agent) => (found(agent) ? agentUnusable(found(agent)) : null);
   // One switched off is not offered at all; one that cannot run is there, greyed, with why.
   const offered = agents.filter((agent) => !found(agent) || agentOffered(found(agent)));
-  for (const agent of offered) {
-    const reason = why(agent);
-    select.append(el('option', { value: agent, disabled: !!reason }, reason ? t(reason, { agent: agentLabel(agent) }) : agentLabel(agent)));
-  }
   const usable = offered.filter((agent) => !why(agent));
   const wanted = folder === newAgentFolder && usable.includes(previous) ? previous : selected?.agent ?? '';
-  select.value = usable.includes(wanted) ? wanted : kept ? usable[0] ?? '' : wanted;
+  setChoices(select, offered.map((agent) => el('option', { value: agent, disabled: !!why(agent) }, why(agent) ? t(why(agent), { agent: agentLabel(agent) }) : agentLabel(agent))),
+    usable.includes(wanted) ? wanted : kept ? usable[0] ?? '' : wanted);
   newAgentFolder = folder;
   select.disabled = state.creating;
   // Agents are kept in Leader management, not here: with none that can run, the form says so and leads there.
@@ -3253,19 +3244,17 @@ function renderPermissionModes() {
   const modes = (agent && selected?.modes[agent]) || [];
   const { options, loading } = agentOptions.state;
   const managed = effectiveModeDefault(agent, selected?.mode_defaults, options, newOptionsDraft.model);
-  clear(select);
   select.disabled = state.creating || loading;
   $('new-mode-field').hidden = modes.length === 0;
   const label = $('new-mode-label');
   label.dataset.i18n = agent === 'claude' ? 'web.newTask.claudeMode' : 'web.newTask.permissions';
   label.textContent = t(label.dataset.i18n);
-  if (!managed) select.append(el('option', { value: '' }, modeLabel(agent, null, options?.default_permission_mode)));
-  for (const mode of modes) select.append(el('option', { value: mode }, modeLabel(agent, mode)));
   if (!modes.includes(newOptionsDraft.mode)) newOptionsDraft.mode = '';
   const chosen = newOptionsDraft.mode || managed || '';
-  select.value = agent === 'claude' && chosen === 'auto' && agentModelOption(options, newOptionsDraft.model)?.supports_auto_mode === false
-    ? 'acceptEdits'
-    : chosen;
+  setChoices(select, [
+    ...(managed ? [] : [el('option', { value: '' }, modeLabel(agent, null, options?.default_permission_mode))]),
+    ...modes.map((mode) => el('option', { value: mode }, modeLabel(agent, mode))),
+  ], agent === 'claude' && chosen === 'auto' && agentModelOption(options, newOptionsDraft.model)?.supports_auto_mode === false ? 'acceptEdits' : chosen);
   renderModeHint();
 }
 
@@ -3351,11 +3340,8 @@ function renderNewOptions() {
   renderPermissionModes();
   const work = $('new-work-mode');
   const modes = options?.work_modes ?? [];
-  clear(work);
   const agent = newTaskAgent();
-  work.append(el('option', { value: '' }, workModeLabel(agent, null)));
-  for (const mode of modes) work.append(el('option', { value: mode }, workModeLabel(agent, mode)));
-  work.value = normaliseSessionOptions(options, newOptionsDraft).work_mode;
+  setChoices(work, ['', ...modes].map((mode) => el('option', { value: mode }, workModeLabel(agent, mode || null))), normaliseSessionOptions(options, newOptionsDraft).work_mode);
   work.disabled = state.creating || loading;
   $('new-work-mode-field').hidden = !supported || modes.length === 0;
   $('new-options-status').hidden = !selected;
@@ -3371,12 +3357,9 @@ function renderNewOptions() {
  */
 function renderNewModels(supported) {
   const menu = $('new-model');
-  clear(menu);
   const chosen = newModelOther ? '' : newOptionsDraft.model;
-  for (const choice of modelChoices(agentOptions.state.options, chosen, state.phone?.on ? chosen : null)) {
-    menu.append(el('option', { value: choice.value }, choice.label));
-  }
-  menu.value = newModelOther ? OTHER_MODEL : newOptionsDraft.model;
+  setChoices(menu, modelChoices(agentOptions.state.options, chosen, state.phone?.on ? chosen : null).map((choice) => el('option', { value: choice.value }, choice.label)),
+    newModelOther ? OTHER_MODEL : newOptionsDraft.model);
   menu.disabled = state.creating || !supported;
   const typed = $('new-model-id');
   $('new-model-id-field').hidden = !supported || !newModelOther;
@@ -3397,10 +3380,10 @@ function renderNewEfforts() {
   // Missing capabilities must not silently erase an explicit remembered choice.
   if (!reasoningEffortsKnown(options, newOptionsDraft.model) && newOptionsDraft.reasoning_effort && !efforts.includes(newOptionsDraft.reasoning_effort)) efforts.push(newOptionsDraft.reasoning_effort);
   const select = $('new-effort');
-  clear(select);
-  select.append(el('option', { value: '' }, reasoningDefault(options, newOptionsDraft.model)));
-  for (const effort of efforts) select.append(el('option', { value: effort }, reasoningLabel(effort)));
-  select.value = normaliseSessionOptions(options, newOptionsDraft).reasoning_effort;
+  setChoices(select, [
+    el('option', { value: '' }, reasoningDefault(options, newOptionsDraft.model)),
+    ...efforts.map((effort) => el('option', { value: effort }, reasoningLabel(effort))),
+  ], normaliseSessionOptions(options, newOptionsDraft).reasoning_effort);
   select.disabled = state.creating || loading || efforts.length === 0;
   const hint = $('new-effort-hint');
   hint.textContent = t('web.newTask.effortUnsupported');
@@ -6861,8 +6844,7 @@ async function loadLanguage() {
 
 function offerLanguages({ language, languages }) {
   for (const select of [$('language'), $('login-language'), $('admin-language')]) {
-    for (const tag of languages) select.append(el('option', { value: tag }, nativeName(tag, languages)));
-    select.value = language;
+    setChoices(select, languages.map((tag) => el('option', { value: tag }, nativeName(tag, languages))), language);
     select.addEventListener('change', () => void switchLanguage(select.value));
     // With one language there is nothing to pick: its row goes too, on the sign-in page and in Settings.
     select.parentElement.hidden = languages.length < 2;
@@ -6946,8 +6928,7 @@ function renderSendKeys() {
   const chosen = readSendKey(localStorage);
   const modifier = commandKeyboard() ? 'web.settings.sendKeyCommand' : 'web.settings.sendKeyCtrl';
   for (const select of [$('send-key'), $('admin-send-key')]) {
-    select.replaceChildren(el('option', { value: 'enter' }, t('web.settings.sendKeyEnter')), el('option', { value: 'mod-enter' }, t(modifier)));
-    select.value = chosen;
+    setChoices(select, [el('option', { value: 'enter' }, t('web.settings.sendKeyEnter')), el('option', { value: 'mod-enter' }, t(modifier))], chosen);
   }
 }
 
@@ -7677,15 +7658,9 @@ $('task-mode').addEventListener('change', () => {
   sessionSettingsEditor.render();
   renderTaskPlanning();
 });
-// A chip opens its list wherever it is pressed, its name included; the grey Mode chip says why it is grey.
-for (const form of [$('task-composer'), $('new-task')]) {
-  form.querySelector('.composer-options').addEventListener('click', (event) => {
-    const select = event.target.closest('.composer-field')?.querySelector('select');
-    if (select?.disabled && select.id === 'task-mode') showModeBusy();
-    if (!select || select.disabled || event.target === select) return;
-    try { select.showPicker(); } catch { select.focus({ preventScroll: true }); }
-  });
-}
+wireLists(document, layers);
+// The grey Mode chip, pressed, says why it is grey.
+$('task-mode-field').addEventListener('click', () => { if ($('task-mode').disabled) showModeBusy(); });
 $('task-implement').addEventListener('click', (event) => void sendPrompt(event, true));
 $('task-keep-planning').addEventListener('click', () => {
   const session = taskSession();
@@ -7747,9 +7722,11 @@ addEventListener('hashchange', () => {
 addEventListener('popstate', arrive);
 /** The browser is at another step: Back may only have closed what lay over the page (ADR-0053). */
 function arrive() {
-  if (!$('app').hidden) {
-    if (!layers.arrived()) followHash();
-  } else if (!$('admin').hidden) {
+  const inside = !$('app').hidden;
+  if (inside && layers.arrived()) return;
+  closeList();
+  if (inside) followHash();
+  else if (!$('admin').hidden) {
     layers.report();
     followAdminHash();
   }

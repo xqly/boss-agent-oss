@@ -1,12 +1,14 @@
 import { listKey } from './boxes.js';
+import { mouseMoved } from './choices.js';
 import { reveal } from './threads.js';
 
 /**
  * One selection, bound to a Node, agent and directory, in either prompt box. `commands`
  * are Boss Agent's own, such as `/btw` (ADR-0027): listed ahead of the agent's, in place of
- * any skill of the agent's with the same name, and written into the box as text.
+ * any skill of the agent's with the same name, and written into the box as text. `ceiling()`
+ * is the line on the screen the list stays under, the bar's.
  */
-export function createSkillPicker(input, { api, t, changed = () => {}, commands = () => [] }) {
+export function createSkillPicker(input, { api, t, changed = () => {}, commands = () => [], ceiling = () => 0 }) {
   const doc = input.ownerDocument;
   const make = (tag, className, text) => {
     const node = doc.createElement(tag);
@@ -103,28 +105,41 @@ export function createSkillPicker(input, { api, t, changed = () => {}, commands 
       const row = make('li', 'skill-option');
       row.id = `${list.id}-${index}`;
       row.setAttribute('role', 'option');
-      row.setAttribute('aria-selected', String(index === active));
       row.append(make('strong', '', skill.name));
       if (skill.argument_hint) row.append(make('code', 'skill-arguments', skill.argument_hint));
       if (skill.description) row.append(make('span', 'skill-description', skill.description));
       if (!skill.own && matches.some((other) => other !== skill && other.name === skill.name)) row.append(make('small', 'skill-description', skill.id));
       row.addEventListener('pointerdown', (event) => event.preventDefault());
+      row.addEventListener('pointermove', (event) => { if (mouseMoved(event) && index !== active) light(index); });
       row.addEventListener('click', () => choose(skill));
       list.append(row);
     }
+    light(active);
+    place();
+  }
+  /** The one row that Enter takes: the arrows' or the mouse's. */
+  function light(index) {
+    active = index;
+    [...list.children].forEach((row, at) => row.setAttribute('aria-selected', String(at === active)));
     if (matches.length) input.setAttribute('aria-activedescendant', `${list.id}-${active}`);
     else input.removeAttribute('aria-activedescendant');
-    const viewport = doc.defaultView?.visualViewport;
-    const height = viewport?.height ?? doc.defaultView?.innerHeight;
-    const box = wrapper.getBoundingClientRect?.();
-    if (box && height) {
-      const top = viewport?.offsetTop ?? 0;
-      const above = box.top - top - 8;
-      const below = top + height - box.bottom - 8;
-      const flip = above < 180 && below > above;
-      menu.dataset.side = flip ? 'below' : 'above';
-      list.style.maxHeight = `${Math.max(60, Math.min(260, (flip ? below : above) - 52))}px`;
-    }
+  }
+  /** Over the whole box, or, where the bar leaves it no room there, under the line being written. */
+  function place() {
+    const frame = menu.offsetParent?.getBoundingClientRect?.();
+    if (!frame) return;
+    const view = doc.defaultView;
+    const top = view.visualViewport?.offsetTop ?? 0;
+    const style = view.getComputedStyle(input);
+    const lines = input.value.slice(0, input.selectionStart ?? 0).split('\n').length;
+    const line = input.getBoundingClientRect().top + parseFloat(style.paddingTop) + lines * parseFloat(style.lineHeight);
+    const above = frame.top - Math.max(top, ceiling());
+    const under = top + (view.visualViewport?.height ?? view.innerHeight) - line;
+    const below = above < 240 && under > above;
+    menu.dataset.side = below ? 'below' : 'above';
+    menu.style.top = below ? `${line - frame.top + 4}px` : '';
+    const rest = menu.offsetHeight - list.offsetHeight + 12;
+    list.style.maxHeight = `${Math.max(60, Math.min(260, (below ? under : above) - rest))}px`;
   }
   function choose(skill) {
     const caret = input.selectionStart ?? input.value.length;
@@ -154,8 +169,9 @@ export function createSkillPicker(input, { api, t, changed = () => {}, commands 
     event.preventDefault(); event.stopImmediatePropagation();
     if (key === 'close') { dismissed = true; close(); }
     else if (key === 'down' || key === 'up') {
-      active = matches.length ? (active + (key === 'down' ? 1 : -1) + matches.length) % matches.length : 0;
-      render(); reveal(list.children[active]);
+      if (!matches.length) return;
+      light((active + (key === 'down' ? 1 : -1) + matches.length) % matches.length);
+      reveal(list.children[active]);
     } else if (!loading && matches[active]) choose(matches[active]);
   }, true);
   refresh.addEventListener('pointerdown', (event) => event.preventDefault());

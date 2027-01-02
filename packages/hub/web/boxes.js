@@ -72,9 +72,9 @@ export function activates(event) {
   return (event.key === 'Enter' || event.key === ' ') && !composing(event);
 }
 
-/** Escape, unless an input method is using it. */
+/** Escape, unless an input method is using it, or an open list of choices, which it closes. */
 export function escapePressed(event) {
-  return event.key === 'Escape' && !composing(event);
+  return event.key === 'Escape' && !composing(event) && event.target?.localName !== 'option';
 }
 
 const LIST_KEYS = { ArrowDown: 'down', ArrowUp: 'up', Enter: 'choose', Tab: 'tab', Escape: 'close' };

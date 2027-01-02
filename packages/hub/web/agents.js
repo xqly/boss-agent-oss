@@ -1,3 +1,4 @@
+import { afterLists } from './choices.js';
 import { agentLabel, errorText, t } from './logic.js';
 
 /**
@@ -141,7 +142,7 @@ export function createAgentsView({ root, result, api, el, icon, confirmation, sh
 
   /* ── drawing ───────────────────────────────────────────────────────────── */
 
-  function render() {
+  function draw() {
     if (!view.node) return;
     result.className = `result ${view.error ? 'error' : ''}`;
     result.textContent = view.error ?? (view.loading ? t('web.agents.loading') : '');
@@ -176,6 +177,7 @@ export function createAgentsView({ root, result, api, el, icon, confirmation, sh
     }
     if (focused) root.querySelector(`[data-focus="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
   }
+  const render = afterLists(root, draw);
 
   function head() {
     const select = el('select', { 'aria-label': t('web.sessions.node'), 'data-focus': 'leader', on: { change: () => { location.hash = `#agents=${enc(select.value)}`; } } },

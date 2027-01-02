@@ -9,6 +9,7 @@ import ts from 'typescript';
 
 const logic: any = await import(new URL('../web/logic.js', import.meta.url).href);
 const boxes: any = await import(new URL('../web/boxes.js', import.meta.url).href);
+const choices: any = await import(new URL('../web/choices.js', import.meta.url).href);
 const agents: any = await import(new URL('../web/agents.js', import.meta.url).href);
 const { createAttachmentTray } = await import(new URL('../web/attachments.js', import.meta.url).href);
 logic.setTranslator(english);
@@ -83,7 +84,7 @@ function page(realOverview = false, realAgents = false) {
   const storage = new Map();
   const requests: any[] = [];
   const names = [
-    'newSubmissionId', 'el', 'clear', 'setResult', 'renderNewTaskNodes', 'loadNewTaskNode', 'newTaskSelection', 'renderNewProjects', 'updateNewTaskStart',
+    'newSubmissionId', 'el', 'clear', 'setResult', 'leaderOptions', 'renderNewTaskNodes', 'loadNewTaskNode', 'newTaskSelection', 'renderNewProjects', 'updateNewTaskStart',
     'newAttachmentsAvailable', 'addNewAttachments', 'renderNewAttachments',
     'openAddProject', 'renderProjectNodes', 'loadProjectNode', 'renderProjectDirectories', 'projectFolder', 'renderProjectSave', 'cancelAddProject', 'saveProject',
     'renderDirectoryCreate', 'openDirectoryCreate', 'cancelDirectoryCreate', 'resetDirectoryCreate', 'directoryNameKey', 'createProjectDirectory',
@@ -108,7 +109,7 @@ function page(realOverview = false, realAgents = false) {
   const drafts = new Map();
   const context: any = {
     crypto: webcrypto,
-    ...logic, ...boxes, document, $, enc: encodeURIComponent,
+    ...logic, ...boxes, ...choices, document, $, enc: encodeURIComponent,
     localStorage: { getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) },
     sessionStorage: { getItem: (key: string) => drafts.get(key) ?? null, setItem: (key: string, value: string) => drafts.set(key, value), removeItem: (key: string) => drafts.delete(key) },
     location: { hash: '#projects', pathname: '/', search: '' },
