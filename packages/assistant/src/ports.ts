@@ -133,10 +133,22 @@ export interface TaskQuery {
   new_report?: boolean;
 }
 
+/** What `search_tasks` looks for, and among which tasks (ADR-0061). */
+export interface TaskSearch {
+  text: string;
+  node?: string;
+  project?: string;
+  repository?: string;
+  /** Only the archived tasks (true), or only the others (false). Without it, both. */
+  archived?: boolean;
+  limit?: number;
+}
+
 export interface FleetReader {
   nodes(signal: AbortSignal): Promise<Json>;
   projects(input: { node?: string }, signal: AbortSignal): Promise<Json>;
   tasks(input: TaskQuery, signal: AbortSignal): Promise<Json>;
+  search(input: TaskSearch, signal: AbortSignal): Promise<Json>;
   waiting(input: { node?: string; project?: string; repository?: string }, signal: AbortSignal): Promise<Json>;
   readTask(input: { node: string; session_id: string; limit?: number; include?: TaskAspect[] }, signal: AbortSignal): Promise<Json>;
   todos(input: { done?: boolean; offset?: number }, signal: AbortSignal): Promise<Json>;

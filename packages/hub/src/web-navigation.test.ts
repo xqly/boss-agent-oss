@@ -43,7 +43,7 @@ function page(extra: string[] = []) {
     'onNavigationKey', 'onKey', 'loadOverview', 'scheduleOverview', 'rememberSessionProjects', 'visibleActivity',
     'fileLayerOpen', 'openFiles', 'closeFiles', 'fileEntryState', 'leaveFiles', ...extra,
   ];
-  const bindings = ['state', 'VIEWS', 'PANELS', 'NODE_NAME', 'TASK_HASH', 'SERVER_HASH', 'visible', 'visibleSession'];
+  const bindings = ['state', 'VIEWS', 'PANELS', 'PHONE_PAGES', 'NODE_NAME', 'TASK_HASH', 'SERVER_HASH', 'visible', 'visibleSession', 'isListHash', 'searchedElse'];
   const declarations = source.statements.flatMap((statement) => ts.isVariableStatement(statement) ? [...statement.declarationList.declarations] : [])
     .filter((declaration) => bindings.includes(declaration.name.getText(source)));
   const handlers = source.statements.filter((statement) => ts.isFunctionDeclaration(statement) && functions.includes(statement.name!.text));

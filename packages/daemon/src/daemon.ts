@@ -42,6 +42,7 @@ import {
   type UpdateHoldReason,
   UPDATE_HOLD_REASONS,
   UPDATE_HOLDERS_MAX,
+  SEARCH_HITS_MAX,
   validAgentsChange,
   type AgentProblem,
   type AgentsChange,
@@ -54,6 +55,7 @@ import { EventLog } from './eventlog.js';
 import { EmptySessionCleaner } from './empty-sessions.js';
 import { PlanRegistry, PlanError } from './plans.js';
 import { readHistory, readTurnActivity } from './history.js';
+import { searchSessions } from './search.js';
 import { readNodeReport } from './node-report.js';
 import { SideChatError } from './side-chats.js';
 import { HookServer } from './ipc-server.js';
@@ -1151,6 +1153,19 @@ export class Daemon {
             type: 'sessions.result', request_id: command.request_id,
             sessions: this.sessions.tasks(limit, command.archive),
           }));
+          break;
+        }
+        case 'search.query': {
+          const { found, more } = await searchSessions(this.log, {
+            text: command.text, archive: command.archive ?? 'unarchived', project: command.project ?? null,
+            repository: command.repository ?? null, limit: command.limit ?? SEARCH_HITS_MAX,
+          }, () => this.stopping);
+          if (this.stopping) break;
+          const hits = found.flatMap(({ id, ...hit }) => {
+            const session = this.sessions.describe(id);
+            return session ? [{ session, ...hit }] : [];
+          });
+          this.publish(event({ type: 'search.result', request_id: command.request_id, hits, more }));
           break;
         }
         case 'pull_requests.query': {

@@ -570,7 +570,7 @@ describe('task queries', () => {
     assert.equal(h.daemon.log.getSession('s_task00003'), undefined);
   });
 
-  it('lists finished tasks and tells one’s history', async () => {
+  it('lists finished tasks, tells one’s history and finds it by its words', async () => {
     const h = await harness();
     h.send({ type: 'session.create', session_id: 's_task00001', project: 'app', prompt: 'do it', request_id: null, agent: 'claude', mode: 'plan' });
     await waitFor(() => (ScriptedAdapter.last?.running ? ScriptedAdapter.last : undefined));
@@ -594,6 +594,10 @@ describe('task queries', () => {
     const none = await waitFor(() => h.events.find((e): e is Extract<ControlEvent, { type: 'history.result' }> => e.type === 'history.result' && e.request_id === 'r4'));
     assert.equal(none.session, null);
     assert.deepEqual(none.entries, []);
+
+    h.send({ type: 'search.query', request_id: 'r5', text: 'IT do', limit: null });
+    const found = await waitFor(() => h.events.find((e): e is Extract<ControlEvent, { type: 'search.result' }> => e.type === 'search.result'));
+    assert.deepEqual([found.request_id, found.hits.map((hit) => hit.session.session_id), found.more], ['r5', ['s_task00001'], false]);
   });
 });
 

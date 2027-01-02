@@ -1,7 +1,7 @@
 import { createSkillPicker } from './skills.js';
 import {
   activates, commandKeyboard, enterPressed, escapePressed, fitToText, keepDraft, putBack, readDraft, readSendKey, touchKeyboard,
-  wireSendBoxes, writeSendKey,
+  wireSendBoxes, writeSendKey, written,
 } from './boxes.js';
 import { closeList, setChoices, wireLists } from './choices.js';
 import { createSettingsEditor } from './session-settings.js';
@@ -32,6 +32,9 @@ import { createNotifications } from './notifications.js';
 import { createBarFolding } from './bars.js';
 import { createLayers } from './layers.js';
 import { createPhone } from './phone.js';
+import { createFinder, sentenceAt } from './finder.js';
+import { createSearch, marked, RECENT_KEY, searchLines } from './search.js';
+import { createFind } from './find.js';
 import { Marked } from './marked.js';
 import markedCjkFriendly from './marked-cjk.js';
 import { bareAddresses, createMarkdownRenderer } from './markdown.js';
@@ -197,17 +200,20 @@ const TASK_HASH = /^#task=([^/]+)\/(.+)$/;
 const SERVER_HASH = /^#server=(.+)$/;
 /** A Leader's agents (ADR-0050): `#agents=<node>`. */
 const AGENTS_HASH = /^#agents=(.+)$/;
-/** The addresses of the other views a User can open; `new` and `activity` are pages on a phone alone (ADR-0053). */
-const PANELS = { '#new': 'new', '#activity': 'activity', '#assistant': 'assistant', '#todos': 'todos', '#nodes': 'manage', '#projects': 'projects', '#account': 'account', '#channels': 'channels', '#notifications': 'notifications', '#status': 'system', '#settings': 'settings', '#help': 'help' };
+/** The addresses of the other views a User can open; those in PHONE_PAGES are pages on a phone alone (ADR-0053). */
+const PANELS = { '#new': 'new', '#activity': 'activity', '#search': 'search', '#assistant': 'assistant', '#todos': 'todos', '#nodes': 'manage', '#projects': 'projects', '#account': 'account', '#channels': 'channels', '#notifications': 'notifications', '#status': 'system', '#settings': 'settings', '#help': 'help' };
+const PHONE_PAGES = ['new', 'activity', 'search'];
 /** Every view of the main column; one shows at a time. */
-const VIEWS = ['shell', 'overview', 'new', 'activity', 'task', 'assistant', 'todos', 'manage', 'projects', 'account', 'channels', 'notifications', 'server', 'agents', 'system', 'settings', 'help'];
+const VIEWS = ['shell', 'overview', 'new', 'activity', 'search', 'task', 'assistant', 'todos', 'manage', 'projects', 'account', 'channels', 'notifications', 'server', 'agents', 'system', 'settings', 'help'];
 /** A phone: one column, with the pages in a bar at its foot (ADR-0053), as the stylesheet has it. */
 const phoneWide = matchMedia('(max-width: 760px)');
+/** Whether an address lists Interns: all of them, a Leader's, a Project's, or those a search found. */
+const isListHash = (hash) => !hash || hash === '#search' || /^#(leader=|card-)/.test(hash) || !!readProjectRoute(hash);
 /** The page writes its steps through this, which knows what Back closes on a phone. */
 const layers = createLayers({
   history: window.history, location, active: () => phoneWide.matches,
   list: () => ({ state: { bossScope: { user: state.me?.id, node: null, project: null, repository: null } }, address: location.pathname + location.search }),
-  isList: (hash) => !hash || /^#(leader=|card-)/.test(hash) || !!readProjectRoute(hash),
+  isList: isListHash,
   // The app's Back key asks the page first; whether it has anywhere to go is the page's to say.
   tell: (can) => tellApp({ t: 'back', can }),
 });
@@ -235,6 +241,9 @@ const state = {
   /** What lies over the page on a phone, and what a phone shows in place of a wide screen's layout (ADR-0053). */
   layers: null,
   phone: null,
+  /** Searching the Interns, and finding words in the open conversation (ADR-0061). */
+  search: null,
+  find: null,
   fileViewer: null,
   /** What opened the file over the page, to be focused again when the file closes. */
   filesReturn: null,
@@ -981,6 +990,7 @@ async function signOut(reason) {
     for (const key of Object.keys(tabStorage())) {
       if (key.startsWith(`${DRAFT_KEY}:`) || key.startsWith(READING_KEY)) tabStorage().removeItem(key);
     }
+    for (const key of Object.keys(localStorage)) if (key.startsWith(RECENT_KEY)) localStorage.removeItem(key);
   } catch {
     // Nothing kept, or nothing reachable.
   }
@@ -1120,6 +1130,7 @@ function renderAll() {
   renderNodes();
   renderScope();
   renderApprovals();
+  state.search?.refresh();
   renderSessions();
   renderNewTaskNodes();
   if (!$('project-add-panel').hidden && state.projectNodes !== JSON.stringify(state.nodes.map(({ name, online }) => [name, online]))) renderProjectNodes();
@@ -1564,6 +1575,8 @@ function selectNode(name) {
   state.selected = name;
   state.project = null;
   state.repository = null;
+  // A search is its own list's.
+  state.search?.end();
   if (name !== null) state.expandedNodes.set(name, true);
 }
 
@@ -1571,6 +1584,7 @@ function openProject(node, project, navigate = true) {
   selectNode(node);
   state.project = project;
   state.newTaskScope = null;
+  if (!navigate) state.search?.take(history.state?.bossSearch);
   showOverview(false);
   if (navigate && location.hash !== projectHash(node, project)) history.pushState(overviewState(), '', projectHash(node, project));
   renderAll();
@@ -2439,7 +2453,7 @@ function renderSessionsFilter() {
       SESSION_FILTERS.residency.map((name) => el('option', { value: name }, t(`common.residency.${name}`))),
     ),
     ...SESSION_FILTERS.archive.map((name) => el('option', { value: name }, t(`web.archive.show.${name}`))),
-  ], state.states);
+  ], showing());
 }
 
 /**
@@ -2510,10 +2524,10 @@ function inPlace(open) {
 }
 
 /** A Session's Title, and the way into its conversation. */
-function taskLink(session, label, title) {
+function taskLink(session, label, title, open = () => openTask(session.node, session.session_id)) {
   return el('a', {
     class: 'label', href: taskHash(session.node, session.session_id), title, 'data-role': 'open',
-    on: { click: inPlace(() => openTask(session.node, session.session_id)) },
+    on: { click: inPlace(open) },
   }, label);
 }
 
@@ -2575,7 +2589,137 @@ function rowControl(table, key, selector) {
   return pick(selector) ?? pick('[data-role=more]') ?? pick('button, a[href]') ?? null;
 }
 
+/* ── Searching the Interns (ADR-0061) ───────────────────────────────────── */
+
+/** Which Interns are shown: a search has a choice of its own, which leaves the list's as it is. */
+function showing() {
+  return state.search?.on ? state.search.filter : state.states;
+}
+
+/** The Leader, Project or Repository whose Interns are listed. */
+const listScope = () => ({ node: state.selected, project: state.project, repository: state.repository });
+
+/** What one Show choice is called. */
+const showLabel = (name) => t(name === 'unarchived' || SESSION_FILTERS.archive.includes(name) ? `web.archive.show.${name}`
+  : SESSION_FILTERS.residency.includes(name) ? `common.residency.${name}` : `common.state.${name}`);
+
+/** The one Leader, Project or Repository a search stays within; null when it is among them all. */
+function searchPlace() {
+  const { node, project, repository } = state.search.scope ?? {};
+  if (project != null) {
+    const known = projectsOnNode(state.overview, node).find((entry) => entry.name === project);
+    return known ? projectDisplayName(known.name, known.cwd) : project;
+  }
+  return repository != null ? repositoryLabel(repository) : node ?? null;
+}
+
+/** What the page says around what was found; the same on a phone, among its rows. */
+const linesOfSearch = (found) => searchLines(state.search, found, { place: searchPlace(), show: showLabel });
+
+/** Something else is looked for, or was found. */
+function searchChanged(anew) {
+  const own = !$('search').hidden;
+  if ((own || !$('overview').hidden) && searchedElse()) history.replaceState(overviewState(), '');
+  // What another search found is read from its top; on a wide screen the field stands over it, and stays where it is.
+  if (anew && own) mainPlace.turn(placeOf('search'), { top: true });
+  renderSessions();
+  const found = anew ? state.search.found() : null;
+  if (found && !found.looking) announce(t('web.search.found', { count: found.total.named + found.total.said }));
+}
+
+/** On a wide screen: the list is itself again. */
+function stopSearch() {
+  state.search.end();
+  $('search-text').value = '';
+  history.replaceState(overviewState(), '');
+  renderSessions();
+}
+
+/** Looks for `text`, as it stands in the field now or as it was typed once. */
+function searchFor(text) {
+  $('search-text').value = text;
+  state.search.start({ text, filter: showing(), scope: state.search.scope ?? listScope() });
+}
+
+/** Opens an Intern that was found: at the words looked for, when its conversation says them. */
+function openFound({ session, said }) {
+  state.search.remember();
+  openTask(session.node, session.session_id, said ? state.search.text.trim() : '');
+}
+
+/** A phone's page of its own opens: with the field to write in, or as it was left. */
+function openSearchPage() {
+  if (!state.search.on) state.search.start({ filter: state.states, scope: listScope() });
+  // Left as it was, it is still where it was being read.
+  if (!state.search.text) mainPlace.turn(placeOf('search'), { top: true });
+  renderSessions();
+  (state.search.text ? $('search-title') : $('search-text')).focus({ preventScroll: true });
+}
+
+/** The field, and on a wide screen what stands around the table: a phone has that among its rows. */
+function renderSearch(found) {
+  const { search } = state;
+  const field = $('search-text');
+  // While the Boss writes in it, it is theirs.
+  if (document.activeElement !== field) field.value = search.text;
+  $('search-clear').hidden = field.value === '';
+  $('sessions-filter').value = showing();
+  if (state.phone?.on) return;
+  const lines = search.on ? linesOfSearch(found) : null;
+  const only = $('search-only');
+  only.hidden = !lines?.only;
+  if (lines?.only) only.firstElementChild.replaceChildren(lines.only[0], el('b', {}, searchPlace()), lines.only[1]);
+  $('search-none').hidden = !lines?.none;
+  $('search-none-text').textContent = lines?.none ?? '';
+  $('search-in-all').hidden = !lines?.all;
+  $('search-in-all').textContent = lines?.all ?? '';
+  $('search-tail').hidden = !lines?.tail.length;
+  $('search-tail').textContent = lines?.tail.join(' ') ?? '';
+  $('search-looking').hidden = !lines?.looking;
+  renderRecentSearches();
+}
+
+/** What was searched for last, under an empty field while the Boss is in it. */
+function renderRecentSearches() {
+  const list = $('search-recent');
+  const offered = !state.phone.on && $('search-text').value === '' && $('search-field').contains(document.activeElement) ? state.search.recent() : [];
+  list.hidden = offered.length === 0;
+  if (list.dataset.offered === JSON.stringify(offered)) return;
+  list.dataset.offered = JSON.stringify(offered);
+  list.replaceChildren(...offered.map((text) => el('li', {}, el('button', { type: 'button', class: 'ghost', on: { click: () => searchFor(text) } }, icon('search'), el('span', {}, text)))));
+}
+
+/** More Interns are listed as the end of those listed comes near. */
+const foundEnd = new IntersectionObserver(([entry]) => { if (entry.isIntersecting) state.search.more(); }, { root: $('main-content'), rootMargin: '600px' });
+
+function watchFoundEnd(last, rest) {
+  foundEnd.disconnect();
+  if (last && rest) foundEnd.observe(last);
+}
+
+/** A group of what was found, in the table. */
+function foundHead(table, name, count) {
+  return el('tr', { class: 'group-row', 'data-key': `found:${name}` },
+    el('th', { colSpan: columnCount(table), scope: 'colgroup' }, t(`web.search.${name}`), el('span', { class: 'group-count' }, String(count))));
+}
+
+/** How much of a sentence the table has room for before the words looked for, as `sentenceAt` counts it. */
+const TABLE_LEAD = 12;
+
+/** The line under a title in the table: the sentence that says what was looked for, and in how many places it is said. */
+function foundLine({ said, places }, finder) {
+  const [first] = finder.find([said.text]).places;
+  const line = first ? sentenceAt(said.text, first.from, TABLE_LEAD) : said.text;
+  return el('span', { class: 'found-line' },
+    el('span', { class: 'last quiet', title: said.text }, said.kind === 'prompt' ? t('web.search.you') : null, marked(line, finder)),
+    places > 1 ? el('span', { class: 'second' }, t('web.search.places', { count: places })) : null);
+}
+
 function renderSessions() {
+  if (!$('search').hidden) {
+    renderSearch();
+    return state.phone.found();
+  }
   const table = $('sessions');
   const body = table.tBodies[0];
   // Redrawn whole, so whatever had focus is found again by its Session and role.
@@ -2584,25 +2728,31 @@ function renderSessions() {
     : null;
   clear(body);
   const requests = requestsByIntern(waitingItems().filter((item) => item.kind !== 'unread'), { now: Date.now(), skew: state.skew, known: knownSession });
+  // On a wide screen what was found takes the list's place, once there is some of it. A phone has a page for it.
+  const found = state.phone?.on ? null : state.search?.found() ?? null;
+  const hits = new Map(found?.rows.map((hit) => [keyOf(hit.session), hit]));
   // The Hub's own rows are current; the Nodes' answers add what has ended or been archived, and HQ remembers the pinned ones.
-  const rows = inListOrder(sessionRows(state.sessions, state.history, [...(state.pins?.values() ?? [])])
+  const rows = found ? found.rows.map((hit) => hit.session) : inListOrder(sessionRows(state.sessions, state.history, [...(state.pins?.values() ?? [])])
     .filter((session) => !isSideChat(session))
     .filter(visibleSession)
     .filter((session) => showsSession(session, state.states, state.repository)), state.states, { requests, pins: state.pins ?? undefined });
+  renderSearch(found);
   sayEmpty('sessions-empty', 'web.sessions.empty', internsKnown());
-  $('sessions-empty').hidden = rows.length > 0 || state.states !== 'unarchived';
-  $('sessions-none').hidden = rows.length > 0 || state.states === 'unarchived';
+  $('sessions-empty').hidden = !!found || rows.length > 0 || state.states !== 'unarchived';
+  $('sessions-none').hidden = !!found || rows.length > 0 || state.states === 'unarchived';
   // A phone has the same Interns as rows of its own (phone.js).
   const listed = state.phone?.list(rows) === true;
   table.hidden = rows.length === 0 || listed;
   // A column that says the same on every row earns no room: the scope names it, or there is only one.
-  table.classList.toggle('one-node', state.selected !== null
+  const scope = found ? state.search.scope : listScope();
+  table.classList.toggle('one-node', scope.node !== null
     || (new Set(state.sessions.map((session) => session.node)).size <= 1 && state.nodes.length <= 1));
-  table.classList.toggle('one-project', state.project !== null);
+  table.classList.toggle('one-project', scope.project !== null);
   if (!rows.some((session) => keyOf(session) === state.confirmKill)) state.confirmKill = null;
   for (const key of state.steering.keys()) if (!state.sessions.some((session) => keyOf(session) === key)) state.steering.delete(key);
   const now = Date.now() + state.skew;
   const words = newestWords(state.feed);
+  let group = null;
   for (const session of listed ? [] : rows) {
     const key = keyOf(session);
     const request = requests.get(key)?.[0] ?? null;
@@ -2641,6 +2791,13 @@ function renderSessions() {
     const speaks = !status && !request && live && sessionRuntimeState(session) !== 'settled';
     const origin = originParts(session);
     const unfolded = inline.length > 1 && actionsOpen(table, domKey(session)) && !confirming;
+    const hit = hits.get(key);
+    const own = hit && (hit.named ? 'named' : 'said');
+    if (own && own !== group) body.append(foundHead(table, group = own, found.total[own]));
+    const title = sessionTitle(session);
+    const line = hit?.said && !status ? foundLine(hit, found.finder)
+      // One at work keeps its line though it has said nothing yet: its words come into it (refreshRowWords).
+      : last || speaks ? el('span', { class: `last ${last?.tone ?? 'quiet'}`, title: last?.title, 'data-speaks': speaks && !hit ? '' : null }, hit && last ? marked(last.text, found.finder) : last?.text ?? '') : null;
     body.append(
       el(
         'tr',
@@ -2649,9 +2806,8 @@ function renderSessions() {
           'td',
           { class: 'session' },
           el('div', { class: 'session-name' },
-            taskLink(session, sessionTitle(session), `${sessionLabel(session)}\n${session.cwd ?? ''}\n${session.session_id}`), pinButton(session, 'list')),
-          // One at work keeps its line though it has said nothing yet: its words come into it (refreshRowWords).
-          last || speaks ? el('span', { class: `last ${last?.tone ?? 'quiet'}`, title: last?.title, 'data-speaks': speaks ? '' : null }, last?.text ?? '') : null,
+            taskLink(session, hit ? marked(title, found.finder) : title, `${sessionLabel(session)}\n${session.cwd ?? ''}\n${session.session_id}`, hit ? () => openFound(hit) : undefined), pinButton(session, 'list')),
+          line,
         ),
         statusCell(session, !!request && canAnswer(request, Date.now(), state.skew), now),
         // The full path stays on hover; the open conversation lists it in full.
@@ -2671,6 +2827,7 @@ function renderSessions() {
     if (confirming) body.append(confirmRow(session));
     else if (unfolded) body.append(actionsRow(table, domKey(session), columnCount(table), buttons(), renderSessions));
   }
+  watchFoundEnd(body.lastElementChild, found?.rest === true);
   if (focused?.key) rowControl(table, focused.key, `[data-role="${focused.role}"]`)?.focus({ preventScroll: true });
   scheduleSessionLayout();
 }
@@ -3508,7 +3665,7 @@ function applyArchiveMarker(node, sessionId, at, summary = null) {
   state.archiveRevision++;
   const matches = (session) => session.node === node && session.session_id === sessionId;
   // A pinned one is most often the very same Session as HQ's list has.
-  for (const known of new Set([state.sessions, state.history, [...(state.pins?.values() ?? [])]].map((list) => list.find(matches)))) {
+  for (const known of new Set([state.sessions, state.history, [...(state.pins?.values() ?? [])], state.search?.sessions() ?? []].map((list) => list.find(matches)))) {
     if (known) Object.assign(known, mergeSessionSnapshot(known, { ...summary, archived_at: at ?? null, archive_reason: at == null ? null : summary?.archive_reason ?? 'manual' }));
   }
   if (state.task?.node === node && state.task.session_id === sessionId) {
@@ -3695,7 +3852,8 @@ function forgetTaskReading(node, sessionId) {
   if (state.me) writeTaskReading(readingKey(node, sessionId), null);
 }
 
-function openTask(node, sessionId) {
+/** `words` are looked for in the conversation: it opens at the place that says the most of them, the newest of those (ADR-0061). */
+function openTask(node, sessionId, words = '') {
   // The task is already under the open file: going to it only takes the file away (ADR-0043).
   if (fileLayerOpen() && !$('task').hidden && state.task?.node === node && state.task?.session_id === sessionId) {
     leaveFiles();
@@ -3712,13 +3870,14 @@ function openTask(node, sessionId) {
   state.taskSkills?.reset();
   state.sideChats?.close(false);
   state.task = { node, session_id: sessionId, session: null, entries: [], truncated: false, draft: '', error: null, pending: null };
-  state.task.resumeAt = state.toNewest === keyOf(state.task) ? null : readTaskReading(readingKey(node, sessionId));
+  state.task.resumeAt = words || state.toNewest === keyOf(state.task) ? null : readTaskReading(readingKey(node, sessionId));
   state.toNewest = null;
   state.readingTask = state.task;
   taskThread.follow();
   // A Leader keeps its fold: an Intern at work or waiting is listed under it either way.
   if (location.hash !== taskHash(node, sessionId)) history.pushState(overviewState(), '', taskHash(node, sessionId));
   showView('task');
+  if (words) openFind(words);
   renderNodes();
   // Words left unsent in this task, in this tab, are waiting where they were left.
   let unsent = '';
@@ -3741,6 +3900,7 @@ function openTask(node, sessionId) {
 
 function showView(name) {
   closePanelSheet(false);
+  state.find?.close();
   state.bars?.expand();
   workspaceTabs?.leave();
   mainPlace.turn(placeOf(name));
@@ -4069,7 +4229,7 @@ function showOverview(navigate = true) {
   showView('overview');
   const saved = history.state?.bossScope;
   if (navigate !== false && (location.hash !== overviewHash()
-      || saved?.node !== state.selected || saved?.project !== state.project || saved?.repository !== state.repository)) {
+      || saved?.node !== state.selected || saved?.project !== state.project || saved?.repository !== state.repository || searchedElse())) {
     history.pushState(overviewState(), '', overviewAddress());
   }
 }
@@ -4084,8 +4244,12 @@ function overviewAddress() {
 }
 
 function overviewState() {
-  return { bossScope: { user: state.me?.id, node: state.selected, project: state.project, repository: state.repository } };
+  const search = state.search?.saved();
+  return { bossScope: { user: state.me?.id, node: state.selected, project: state.project, repository: state.repository }, ...(search ? { bossSearch: search } : {}) };
 }
+
+/** Whether another search was made at this step of the history than the one that shows, or none. */
+const searchedElse = () => JSON.stringify(history.state?.bossSearch ?? null) !== JSON.stringify(state.search?.saved() ?? null);
 
 function restoreOverviewScope() {
   const scope = history.state?.bossScope;
@@ -4093,6 +4257,8 @@ function restoreOverviewScope() {
   selectNode(scope.node);
   state.project = typeof scope.project === 'string' ? scope.project : null;
   state.repository = typeof scope.repository === 'string' ? scope.repository : null;
+  // A conversation opened from a search is not the search: Back from it is.
+  if (isListHash(location.hash)) state.search?.take(history.state.bossSearch);
   return true;
 }
 
@@ -4115,20 +4281,21 @@ function followHash() {
   closeFiles();
   const project = readProjectRoute(location.hash);
   if (project) {
-    if ($('overview').hidden || state.selected !== project.node || state.project !== project.project) openProject(project.node, project.project, false);
+    if ($('overview').hidden || state.selected !== project.node || state.project !== project.project || searchedElse()) openProject(project.node, project.project, false);
     return;
   }
   if (location.hash.startsWith('#leader=')) {
     const node = location.hash.slice('#leader='.length);
     if (NODE_NAME.test(node)) {
-      if ($('overview').hidden || state.selected !== node || state.project !== null || state.repository !== null) openLeader(node, false);
+      if ($('overview').hidden || state.selected !== node || state.project !== null || state.repository !== null || searchedElse()) openLeader(node, false);
       return;
     }
   }
   if (location.hash in PANELS) {
     const name = PANELS[location.hash];
-    // The list has the form and Activity on it where there is room for them.
-    if (!['new', 'activity'].includes(name) || state.phone?.on) {
+    if (name === 'search' && $(name).hidden) restoreOverviewScope();
+    // The list has the form, Activity and the search on it where there is room for them.
+    if (!PHONE_PAGES.includes(name) || state.phone?.on) {
       if ($(name).hidden || name === 'activity' && !$('overview').hidden) openPanel(name);
       return;
     }
@@ -4728,6 +4895,17 @@ function renderTask() {
     $('task-empty').hidden = lines.length > 0 || task.draft !== '' || !!list.querySelector('li.doing') || (!task.historyLoaded && task.error !== null);
     if (focusedLine !== undefined && !list.contains(document.activeElement)) list.querySelector(`li[data-line="${CSS.escape(focusedLine)}"] button`)?.focus({ preventScroll: true });
   }, at);
+  state.find?.redrawn(task.historyLoaded === true);
+}
+
+/** Looks for `words` in the open conversation; without any, the Boss writes them. */
+function openFind(words = '') {
+  state.bars?.expand();
+  state.find.open(words);
+  if (words) return;
+  // Opened from the conversation's own page, it lies over the conversation: Back closes it.
+  state.layers?.opened('find', () => state.find.close());
+  $('find-text').focus({ preventScroll: true });
 }
 
 function scheduleActivity() {
@@ -5029,6 +5207,7 @@ function openPanel(name) {
   showView(name);
   if (everyone) renderAll();
   if (name === 'new') return state.phone?.openNew(from);
+  if (name === 'search') return openSearchPage();
   if (name === 'manage') renderManage();
   else if (name === 'assistant') {
     // The Secretary opens at its newest end, however often it is opened (ADR-0041).
@@ -7381,6 +7560,7 @@ $('assistant-open').addEventListener('click', () => openPanel('assistant'));
 $('projects-refresh').addEventListener('click', () => void loadOverview());
 function openLeader(name, navigate = true) {
   selectNode(name);
+  if (!navigate) state.search?.take(history.state?.bossSearch);
   showOverview(navigate);
   renderAll();
   void loadHistory();
@@ -7433,7 +7613,9 @@ state.bars = createBarFolding({
   // A conversation's home is its newest end, where it follows what arrives; a list's is its top.
   home: (scroller) => (scroller === $('task-thread') ? taskThread.atEnd()
     : scroller === $('assistant-thread') ? assistant.atEnd() : scroller.scrollTop <= 4),
-  foldable: () => !panelSheet.open && !state.navigationOpen && !$('app').classList.contains('side-open') && !fileLayerOpen(),
+  // What is looked for stands in the bar, to be read and changed.
+  foldable: () => !panelSheet.open && !state.navigationOpen && !$('app').classList.contains('side-open') && !fileLayerOpen()
+    && $('search').hidden && !state.find?.on,
   // The box folds only while it is empty and nobody is in it; a plan waiting on the Boss keeps it open. A phone's is one line already.
   dockFoldable: () => {
     if (phoneWide.matches) return false;
@@ -7542,6 +7724,22 @@ $('side-handle').addEventListener('focus', () => {
   measurePanelRoom();
   setEdgeValue($('side-handle'), $('task-side').getBoundingClientRect().width, SIDE_MIN, panelState.room);
 });
+state.search = createSearch({
+  ask: (node, { text, archive, scope }) => {
+    const query = new URLSearchParams({ q: text, archive });
+    for (const name of ['project', 'repository']) if (scope[name] !== null) query.set(name, scope[name]);
+    return api('GET', `/api/v1/nodes/${enc(node)}/search?${query}`);
+  },
+  nodes: () => state.nodes, known: knownSession, user: () => state.me?.id ?? null, createFinder, changed: searchChanged,
+});
+state.find = createFind({
+  bar: $('find'), field: $('find-text'), count: $('find-count'), older: $('find-older'), newer: $('find-newer'), close: $('find-close'),
+  list: $('task-lines'), thread: taskThread, createFinder,
+  closed: () => {
+    state.layers?.closed('find');
+    if (!$('task').hidden && $('find').contains(document.activeElement)) $('task-thread').focus({ preventScroll: true });
+  },
+});
 state.phone = createPhone({
   $, el, icon, state, media: phoneWide, layers, isolate, keyOf, domKey, timeOf, taskHash, serverHash, inPlace,
   openTask, openServer, openShell, openCategory, taskSession, confirmation, killQuestion,
@@ -7552,6 +7750,16 @@ state.phone = createPhone({
   inView: visibleWaiting,
   redraw: renderSessions,
   archive: (session, archived) => void changeArchive(session, archived),
+  // What a search found, and what its page says around it (ADR-0061).
+  search: state.search,
+  searchLines: linesOfSearch,
+  searchPlace,
+  searchFor: (text) => {
+    $('search-text').blur();
+    searchFor(text);
+  },
+  openFound,
+  watchEnd: watchFoundEnd,
   kill: (session) => void steer(session, 'kill'),
   tabs: () => workspaceTabs,
   openList: clearOverviewScope,
@@ -7565,6 +7773,7 @@ state.phone = createPhone({
   },
   // Turned on its side, or a window dragged wide: the page is laid out again, and what only a phone has as a page gives way to the list.
   rearranged: () => {
+    if (state.phone.on && state.search.on && !$('overview').hidden) history.replaceState(overviewState(), '', '#search');
     followHash();
     renderAll();
     renderTask();
@@ -7703,7 +7912,55 @@ $('task-archive').addEventListener('click', () => {
   const session = taskSession();
   if (session) void changeArchive(session, !isArchived(session));
 });
+$('search-open').addEventListener('click', () => {
+  state.search.start({ filter: state.states, scope: listScope() });
+  openPanel('search');
+});
+const searchTyped = (event) => {
+  if (!written(event)) return;
+  const text = $('search-text').value;
+  // On a wide screen an empty field is no search: the list is itself again.
+  if (!state.phone.on && !text.trim()) return stopSearch();
+  if (!state.search.on) state.search.start({ filter: state.states, scope: listScope() });
+  $('search-clear').hidden = text === '';
+  renderRecentSearches();
+  state.search.type(text);
+};
+for (const type of ['input', 'compositionend']) $('search-text').addEventListener(type, searchTyped);
+// Enter, or the search key of a phone's keyboard: what was typed is looked for at once, and is offered again.
+$('search-field').addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (!state.search.on) return;
+  state.search.now();
+  state.search.remember();
+  if (state.phone.on) $('search-text').blur();
+});
+$('search-field').addEventListener('keydown', (event) => {
+  if (!escapePressed(event) || $('search-text').value === '') return;
+  event.preventDefault();
+  $('search-clear').click();
+});
+for (const type of ['focusin', 'focusout']) $('search-field').addEventListener(type, () => setTimeout(renderRecentSearches, 0));
+// A press in it leaves the cursor in the field.
+$('search-field').addEventListener('mousedown', (event) => { if (event.target.closest('button')) event.preventDefault(); });
+$('search-clear').addEventListener('click', () => {
+  if (!state.phone.on) stopSearch();
+  else {
+    $('search-text').value = '';
+    state.search.type('');
+  }
+  $('search-text').focus({ preventScroll: true });
+});
+$('search-everywhere').addEventListener('click', () => state.search.widen());
+$('search-in-all').addEventListener('click', () => state.search.show('all'));
+// The results are being read: a phone's keyboard gives them its room.
+$('search').addEventListener('touchmove', () => $('search-text').blur(), { passive: true });
+$('task-find').addEventListener('click', () => {
+  closePanelSheet(false);
+  openFind();
+});
 $('sessions-filter').addEventListener('change', (event) => {
+  if (state.search.on) return state.search.show(event.target.value);
   state.states = event.target.value;
   if (state.states === 'unarchived') localStorage.removeItem(STATES_KEY);
   else localStorage.setItem(STATES_KEY, state.states);

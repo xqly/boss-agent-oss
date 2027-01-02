@@ -8,7 +8,7 @@ import { open } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { EXEC_COMMAND_LIMIT, EXEC_DEFAULT_TIMEOUT_MS, EXEC_MAX_TIMEOUT_MS, validExecRun } from '@boss/protocol';
-import { COMMIT_ID, command, describeError, UNKNOWN_BUILD, validUpdateProgress, updateFinished, newRequestId, newSessionId, logsQuery, readServiceLog } from '@boss/protocol';
+import { COMMIT_ID, command, describeError, UNKNOWN_BUILD, validUpdateProgress, updateFinished, newRequestId, newSessionId, logsQuery, readServiceLog, SEARCH_HITS_MAX, SEARCH_TEXT_MAX } from '@boss/protocol';
 import type { ApprovalDecision, ApprovalOutcome, ControlEvent, Logger, LogsQuery, LogsResult, PromptOptions, SessionArchiveFilter, SessionOptions, SessionState, SessionSummary } from '@boss/protocol';
 import { AccountError, canUpdateHub, clientAddress, createUser, resetPassword } from './accounts.js';
 import type { Accounts, SignedIn } from './accounts.js';
@@ -949,6 +949,22 @@ async function nodeRoute(
         ctx.registry.disconnect(node, undefined, 'token rotated');
         ctx.logger.info('Node token rotated', { node });
         return sendJson(res, 200, { node, token });
+      }
+      case 'search': {
+        // What its tasks are called and what was said in them, looked through on the Node itself (ADR-0061).
+        allow(method, ['GET']);
+        const text = (url.searchParams.get('q') ?? '').trim();
+        if (!text || text.length > SEARCH_TEXT_MAX) throw new HttpError(400, 'bad_request', `"q" must be 1 to ${SEARCH_TEXT_MAX} characters`);
+        const archive = archiveParam(url);
+        if (!ctx.registry.isOnline(node)) throw new NodeOfflineError(node);
+        if (!ctx.registry.supports(node, 'session.search')) throw unsupported(node, ctx, 'search_unsupported', 'Update this Node to search its conversations');
+        const result = await ctx.registry.query(node, {
+          kind: 'search', text, archive, project: url.searchParams.get('project'), repository: url.searchParams.get('repository'),
+          limit: Math.min(Math.max(1, intParam(url, 'limit', SEARCH_HITS_MAX)), SEARCH_HITS_MAX),
+        });
+        if (ctx.store.node(node)?.owner_id !== ownerId) throw new HttpError(404, 'unknown_node', 'no such Node');
+        const hits = result.hits.map((hit) => ({ ...hit, session: ctx.state.describeSummary(node, hit.session) }));
+        return sendJson(res, 200, { node, hits, more: result.more, now: Date.now() });
       }
       case 'history': {
         allow(method, ['GET']);

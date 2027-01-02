@@ -470,6 +470,12 @@ export class EventLog {
     return rows.reverse().map((row) => ({ ...row, payload: safeParse(row.payload) }));
   }
 
+  /** Says whether the payload of any of a Session's events of these kinds matches a `LIKE` pattern, whose escape is a backslash. */
+  payloadSearch(kinds: readonly string[]): (sessionId: string, pattern: string) => boolean {
+    const match = this.db.prepare(`SELECT 1 FROM events WHERE session_id = ? AND kind IN (${kinds.map(() => '?').join(', ')}) AND payload LIKE ? ESCAPE '\\' LIMIT 1`);
+    return (sessionId, pattern) => match.get(sessionId, ...kinds, pattern) !== undefined;
+  }
+
   /** How many tool calls a Session's Turn has made, as `turn.activity` recorded them. */
   countTurnActivity(sessionId: string, turnId: string): number {
     const row = this.db
@@ -636,6 +642,7 @@ export class EventLog {
    * Filter before limiting; archived work is ordered by its completion marker. A side
    * chat is never a task of its own (ADR-0027), so no list of tasks has one, and an
    * unarchived terminal registration that has done no work yet is not one (ADR-0017).
+   * A limit below zero is none.
    */
   listTasks(limit: number, archive: SessionArchiveFilter = 'unarchived'): SessionRow[] {
     // A read-only look at an older database has no side chats to leave out.

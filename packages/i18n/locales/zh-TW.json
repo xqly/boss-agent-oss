@@ -587,6 +587,32 @@
       "originLive": "此處無法繼續",
       "originCodexServer": "Codex 服務未執行"
     },
+    "search": {
+      "title": "搜尋",
+      "placeholder": "標題、專案或對話內容",
+      "clear": "清除",
+      "recent": "最近搜尋",
+      "named": "標題、專案",
+      "said": "對話內容",
+      "only": "只搜尋 {place}",
+      "everywhere": "搜尋所有 Leader",
+      "none": "沒有找到。",
+      "noneIn": "「{show}」裡沒有找到。",
+      "inAll": "在「{show}」裡搜尋",
+      "places": {
+        "other": "{count} 處"
+      },
+      "you": "你：",
+      "looking": "正在搜尋…",
+      "more": "結果太多，只列出最近的。再加一個詞試試。",
+      "missing": "沒有搜尋：{leaders}",
+      "offline": "{node}（離線）",
+      "outdated": "{node}（需要更新）",
+      "failed": "{node}（沒有回應）",
+      "found": {
+        "other": "找到 {count} 個實習生"
+      }
+    },
     "ago": {
       "now": "剛剛",
       "seconds": "{n} 秒前",
@@ -759,6 +785,13 @@
       "codexServer": "Codex 共享服務沒有執行。在終端機中開啟 Codex 後即可繼續。",
       "deskBuild": "工作站版本",
       "deskBuildOld": "{commit} · 舊"
+    },
+    "find": {
+      "open": "尋找",
+      "title": "在對話裡尋找",
+      "older": "上一處",
+      "newer": "下一處",
+      "close": "關閉尋找"
     },
     "side": {
       "open": "順便問",
@@ -1181,6 +1214,13 @@
         "agent": "「{agentTurns}」指不是由你的訊息開始的工作有了結果，例如背景任務回報或定時喚醒。",
         "notices": "「{warnings}」也包括你在聊天中執行失敗的指令，關閉後這些提示也不會推播。",
         "labels": "每則訊息和每則動態都標示著它的類別；在動態裡點類別標籤，就能變更這一類的開關。卡片更新後類別不變。"
+      },
+      "search": {
+        "title": "找實習生",
+        "where": "點實習生清單上方的搜尋圖示（電腦上是表格上方的搜尋框），可以搜尋標題、專案名稱，以及你和實習生說過的話。",
+        "scope": "搜尋的就是清單的範圍：所有 Leader，或者你開啟的那個 Leader 或專案；「{show}」選了哪些實習生，就只搜尋哪些。沒找到時可以當場放寬。",
+        "words": "用空格隔開幾個詞，表示都要出現。點開對話內容裡的結果，會直接到那一句。",
+        "find": "在手機上想在開啟的對話裡尋找，點 ⋮，再點「{find}」。"
       },
       "continue": {
         "title": "繼續任務",

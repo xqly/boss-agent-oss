@@ -1,6 +1,7 @@
 import { isSessionArchived, isSideChat } from '@boss/protocol';
+import type { SearchHit } from '@boss/protocol';
 import { LIST_RESULT_LIMIT, ToolError } from '@boss/assistant';
-import type { AccountAspect, FleetReader, Json, LeaderQuery, TaskAspect, TaskQuery } from '@boss/assistant';
+import type { AccountAspect, FleetReader, Json, LeaderQuery, TaskAspect, TaskQuery, TaskSearch } from '@boss/assistant';
 import { loadCatalog } from '@boss/i18n';
 import type { ApiGet, InternalAnswer } from './api-internal.js';
 import type { NodeRegistry } from './registry.js';
@@ -225,19 +226,47 @@ export class UserFleetView implements FleetReader {
         && (input.new_report === undefined || !!session.unread_result === input.new_report))
       .sort((a, b) => input.archived ? (b.session.archived_at ?? 0) - (a.session.archived_at ?? 0) : rank(a.row) - rank(b.row)
         || (rank(a.row) === PINNED ? a.place - b.place : b.session.last_activity_at - a.session.last_activity_at));
-    const limit = input.limit ?? 50;
-    const tasks: Json[] = [];
-    let size = 0;
-    for (const { row } of matching.slice(0, limit)) {
-      const cost = JSON.stringify(row).length + 1;
-      if (tasks.length > 0 && size + cost > LIST_BUDGET) break;
-      tasks.push(row);
-      size += cost;
-    }
+    const tasks = wholeRows(matching.slice(0, input.limit ?? 50).map(({ row }) => row));
     return {
       tasks,
       ...(matching.length > tasks.length ? { more: matching.length - tasks.length, narrow: 'ask with a filter or a smaller limit for the rest' } : {}),
       ...(problems.length ? { not_listed: problems } : {}),
+    };
+  }
+
+  /**
+   * Finds tasks as the page's search does (ADR-0061), each Node in its own conversations, and the archived ones too
+   * unless the others alone are asked for: the Secretary has no Show to read the Operator's choice from.
+   */
+  async search(input: TaskSearch): Promise<Json> {
+    const names = input.node ? [this.node(input.node)] : [...this.owned()];
+    const limit = input.limit ?? 20;
+    const query = new URLSearchParams({ q: input.text, archive: input.archived === undefined ? 'all' : input.archived ? 'archived' : 'unarchived', limit: String(limit) });
+    if (input.project) query.set('project', input.project);
+    if (input.repository) query.set('repository', input.repository);
+    const problems: Json[] = [];
+    let more = false;
+    const hits = (await Promise.all(names.map(async (node) => {
+      try {
+        const answer = await this.read(`/api/v1/nodes/${encodeURIComponent(node)}/search?${query}`);
+        more ||= answer.more === true;
+        return answer.hits as Array<SearchHit & { session: HubSession }>;
+      } catch (error) {
+        problems.push({ node, reason: error instanceof Error ? error.message : String(error) });
+        return [];
+      }
+    }))).flat().sort((a, b) => Number(b.named) - Number(a.named) || b.session.last_activity_at - a.session.last_activity_at);
+    const tasks = wholeRows(hits.slice(0, limit).map(({ session, said, places }) => {
+      const { node, session_id, project, agent, state, title, last_activity_at, archived_at } = taskRow(this.deps.state.session(session.node, session.session_id) ?? session, 0);
+      return {
+        node, session_id, project, agent, state, title, last_activity_at, ...(archived_at ? { archived_at } : {}),
+        ...(said ? { said: { at: said.at, [said.kind === 'prompt' ? 'operator' : 'agent']: said.text }, places } : {}),
+      } as Json;
+    }));
+    return {
+      tasks,
+      ...(more || hits.length > tasks.length ? { more: true, narrow: 'ask with more words, a filter or a larger limit for the rest' } : {}),
+      ...(problems.length ? { not_searched: problems } : {}),
     };
   }
 
@@ -706,6 +735,16 @@ function taskRow(session: HubSession, text: number): Record<string, Json> {
     row.last_turn = { outcome: session.last_turn.outcome, at: session.last_turn.at, ...(said ? { text: said.length > text ? `${said.slice(0, text)}…` : said } : {}) };
   }
   return row;
+}
+
+/** As many of a list's first rows, each whole, as fit in what the model is sent of one. */
+function wholeRows(rows: Json[]): Json[] {
+  let size = 0;
+  const end = rows.findIndex((row, index) => {
+    size += JSON.stringify(row).length + 1;
+    return index > 0 && size > LIST_BUDGET;
+  });
+  return end < 0 ? rows : rows.slice(0, end);
 }
 
 /** Where the pinned tasks stand in the page's order, in the order they were pinned. */

@@ -93,6 +93,7 @@ Every error has the same shape. Some errors add fields beside `error`:
 | 409 | `shell_limit` | The Leader already has as many Terminals as it allows. Close one first. |
 | 409 | `session_options_unsupported` | The Leader needs an update before model/effort/work-mode discovery or an explicit conversation override. Nothing was sent. |
 | 409 | `session_archive_unsupported` | The Leader needs an update before it can archive or restore work. Nothing was sent. |
+| 409 | `search_unsupported` | The Leader needs an update before its interns can be searched. Nothing was sent. |
 | 409 | `session_busy` | The intern is working or waiting for a response, or a prompt is being prepared. Finish the instruction and resolve its requests before archiving. |
 | 409 | `credential_in_use` | A bot/app credential is already assigned on this HQ, including in a disabled entry. No owner or credential is disclosed. |
 | 409 | `settings_changed` | Channel settings changed on disk outside the page; safely restart HQ before retrying. |
@@ -865,6 +866,22 @@ history. Archived results are ordered by `archived_at`, newest first; other
 results are ordered by task activity. An older Leader has no archive markers.
 A terminal registration that has done no work is left out unless it is archived;
 a Leader built before 2026-12-02 still lists it under `all`.
+
+### `GET /api/v1/nodes/:node/search?q=[&archive=&project=&repository=&limit=]`
+Finds a Leader's interns by their Titles, their Projects' names and what the Boss and the agents said in them ([ADR-0061](./adr/0061-interns-are-found-by-what-was-said.md)): `{node, hits, more, now}`.
+
+- `q` is 1 to 200 characters. Spaces part the words, and the first ten count. Every word has to be in the Title, the Project's name or the conversation, in any case, exactly as written.
+- `archive` is as for [history](#get-apiv1nodesnodehistorylimitarchive), and no cap applies to what is looked through. `project` is a Project's name on that Leader, `repository` a Repository as the lists give it.
+- `limit` is 1 to 200, and 200 when left out; `more` is true when there were others.
+
+```json
+{ "session": { …SessionSummary… }, "named": false, "places": 3,
+  "said": { "kind": "prompt" | "output", "at": 1767000000000, "text": "…the sentence that has the words" } }
+```
+
+Hits that are `named` come first: their Title and Project have every word, their conversation was not read, and `said` is null. Then come those whose conversation has them, each group most recently active first. `places` counts where the conversation says what was typed, or each of its words where it says that nowhere. `said.text` is one line of at most 240 characters with Markdown's marks left out. Tool calls and side chats are never looked through.
+
+A client that shows all of a User's Leaders asks each of them. An offline Leader is `503 node_offline`, one too old `409 search_unsupported` (the feature is `session.search`), and one that takes longer than 8 s `504 node_timeout`. The page marks the words by the same rule, which HQ serves as `/finder.js`.
 
 ### `GET /api/v1/nodes/:node/sessions/:sid/history`
 What happened in one intern's conversation, oldest first: `{node, session, entries, truncated, activity?, prompt_options, side_chats, attachments, session_attachments, attachment_limit, pull_requests, background_details}`, or `404 unknown_session`. `prompt_options` is true only when the connected Leader advertises support for mode changes on follow-ups, `side_chats` only when it starts side chats (below), `attachments` only when it keeps files for messages ([Files attached to messages](#files-attached-to-messages)), `session_attachments` only when a side chat's question can carry them too, `attachment_limit` is the largest file it takes, in bytes, `pull_requests` is true only when it lists the pull requests an intern names (below), and `background_details` only when its `background` snapshots carry `details`. `entries` are the Boss's prompts, the agent's replies, how each instruction ended, the Approvals and questions it raised with how they were answered, and how the intern ended:

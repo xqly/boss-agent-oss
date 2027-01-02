@@ -15,12 +15,15 @@
  *   grows, requests docked beside it.
  * - While the Boss writes in a field inside the conversation (a Secretary's card), what
  *   arrives does not move it.
+ * - Opened at a place that was looked for (ADR-0061), it stays there until the Boss scrolls on.
  *
  * Every other page stays where the Boss has it (ADR-0051); see `createPlace`.
  */
 
 /** Within this many pixels of its end, a conversation follows what arrives. */
 export const FOLLOW_SLACK = 48;
+/** The room a place that was looked for has above and below it. */
+const SHOWN_ROOM = 24;
 
 const EDITABLE = 'input, textarea, select, [contenteditable]';
 
@@ -37,6 +40,8 @@ export function createThread({ scroller, list = scroller, jump = null }) {
   /** At the end the last time it was looked at, so a change of room keeps it there. */
   let pinned = true;
   let lastTop = 0;
+  /** The place the conversation was taken to, while the Boss has not scrolled on from it. */
+  let held = null;
 
   const shown = () => scroller.isConnected !== false && !scroller.closest('[hidden]');
 
@@ -52,7 +57,7 @@ export function createThread({ scroller, list = scroller, jump = null }) {
 
   /** Where the Boss is reading: the end, or a row and how far down the screen it is. */
   function position() {
-    if (pending || (atEnd() && !editing())) return { end: true };
+    if (pending || (atEnd() && !editing() && !held)) return { end: true };
     const top = scroller.getBoundingClientRect().top;
     for (const row of list.children) {
       const box = row.getBoundingClientRect();
@@ -109,12 +114,40 @@ export function createThread({ scroller, list = scroller, jump = null }) {
   /** The next redraw goes to the newest end: the conversation was opened, or sent to. */
   function follow() {
     pending = true;
+    held = null;
+  }
+
+  /**
+   * Takes the conversation to a place in it, an element or a range, and keeps it in sight until the
+   * Boss scrolls on. One that is well in sight already moves nothing.
+   */
+  function show(place) {
+    // The row it was in has been drawn again: nothing moves until it is found there anew.
+    if (place.collapsed ?? !place.isConnected) return;
+    held = place;
+    pending = false;
+    for (let at = place.startContainer?.parentElement ?? place.parentElement; at && at !== scroller; at = at.parentElement) bringIn(at, place, SHOWN_ROOM);
+    const room = scroller.getBoundingClientRect();
+    const top = room.top + (parseFloat(view.getComputedStyle(scroller).scrollPaddingTop) || 0);
+    const box = place.getBoundingClientRect();
+    if (box.top < top + SHOWN_ROOM || box.bottom > room.bottom - SHOWN_ROOM) {
+      scroller.scrollTop += box.top - top - Math.max(0, room.bottom - top - box.height) / 3;
+    }
+    lastTop = scroller.scrollTop;
+    pinned = atEnd();
+    renderJump();
+  }
+
+  /** The place shown is one like any other again. */
+  function release() {
+    held = null;
   }
 
   /** The round button: back to the newest, and following again. */
   function toEnd() {
     pending = true;
     pinned = true;
+    held = null;
     const smooth = view?.matchMedia?.('(prefers-reduced-motion: no-preference)').matches === true;
     scroller.scrollTo({ top: scroller.scrollHeight, behavior: smooth ? 'smooth' : 'instant' });
   }
@@ -123,6 +156,7 @@ export function createThread({ scroller, list = scroller, jump = null }) {
     const top = scroller.scrollTop;
     // Scrolled back by the Boss: the end they jumped to, or the one just opened, no longer holds.
     if (top < lastTop) pending = false;
+    if (Math.abs(top - lastTop) > 1) held = null;
     lastTop = top;
     pinned = atEnd();
     renderJump();
@@ -134,7 +168,8 @@ export function createThread({ scroller, list = scroller, jump = null }) {
   if (Observer) {
     const observer = new Observer(() => {
       if (!shown()) return;
-      if ((pinned || pending) && !editing()) {
+      if (held) show(held);
+      else if ((pinned || pending) && !editing()) {
         scroller.scrollTop = scroller.scrollHeight;
         lastTop = scroller.scrollTop;
       }
@@ -144,7 +179,7 @@ export function createThread({ scroller, list = scroller, jump = null }) {
     if (list !== scroller) observer.observe(list);
   }
 
-  return { atEnd, keep, follow, toEnd, renderJump, bookmark };
+  return { atEnd, keep, follow, show, release, toEnd, renderJump, bookmark, get held() { return held !== null; } };
 }
 
 /** What each row on the page was drawn from. */
@@ -632,14 +667,14 @@ export function reveal(node, where = 'near') {
   node?.scrollIntoView?.({ block: where === 'near' ? 'nearest' : where });
 }
 
-/** Moves a row of controls that is wider than its box, or a list that is taller, until `node` is in it. */
-function bringIn(box, node) {
+/** Moves a row of controls that is wider than its box, or a list that is taller, until `node` is in it, with `room` beside it. */
+function bringIn(box, node, room = 0) {
   const [wide, tall] = [box.scrollWidth > box.clientWidth, box.scrollHeight > box.clientHeight];
   if (!wide && !tall) return;
   const { overflowX, overflowY } = box.ownerDocument.defaultView.getComputedStyle(box);
-  const [at, room] = [node.getBoundingClientRect(), box.getBoundingClientRect()];
-  if (wide && /auto|scroll/.test(overflowX) && at.width < room.width) box.scrollLeft += Math.min(0, at.left - room.left) || Math.max(0, at.right - room.right);
-  if (tall && /auto|scroll/.test(overflowY) && at.height < room.height) box.scrollTop += Math.min(0, at.top - room.top) || Math.max(0, at.bottom - room.bottom);
+  const [at, around] = [node.getBoundingClientRect(), box.getBoundingClientRect()];
+  if (wide && /auto|scroll/.test(overflowX) && at.width < around.width) box.scrollLeft += Math.min(0, at.left - room - around.left) || Math.max(0, at.right + room - around.right);
+  if (tall && /auto|scroll/.test(overflowY) && at.height < around.height) box.scrollTop += Math.min(0, at.top - room - around.top) || Math.max(0, at.bottom + room - around.bottom);
 }
 
 /** Opens a box of code with `line` near its top. Its lines are as tall as each other, drawn or not. */

@@ -46,6 +46,9 @@ const FILES: Record<string, { file: string; type: string; headers?: Readonly<Rec
   // A phone's own layout, and what Back does there (ADR-0053).
   '/phone.js': { file: 'phone.js', type: 'text/javascript; charset=utf-8' },
   '/layers.js': { file: 'layers.js', type: 'text/javascript; charset=utf-8' },
+  // Searching the Interns, and finding words in an open conversation (ADR-0061).
+  '/search.js': { file: 'search.js', type: 'text/javascript; charset=utf-8' },
+  '/find.js': { file: 'find.js', type: 'text/javascript; charset=utf-8' },
   // A Shell's own document, framed by the page (ADR-0024), and what it loads.
   '/shell.html': { file: 'shell.html', type: 'text/html; charset=utf-8', headers: SHELL_DOCUMENT_HEADERS },
   '/shell-frame.js': { file: 'shell-frame.js', type: 'text/javascript; charset=utf-8' },
@@ -71,6 +74,8 @@ const SCRIPTS: Record<string, string> = {
   '/file-reference.js': fileURLToPath(import.meta.resolve('@boss/protocol/file-reference')),
   // Every message's category, by the same rule HQ and the channels use (ADR-0044).
   '/categories.js': fileURLToPath(import.meta.resolve('@boss/protocol/notifications')),
+  // What counts as found, by the same rule a Leader finds it with (ADR-0061).
+  '/finder.js': fileURLToPath(import.meta.resolve('@boss/protocol/search')),
   '/i18n.js': fileURLToPath(import.meta.resolve('@boss/i18n/core')),
   '/marked.js': fileURLToPath(import.meta.resolve('marked')),
   '/marked-cjk.js': fileURLToPath(import.meta.resolve('marked-cjk-friendly')),

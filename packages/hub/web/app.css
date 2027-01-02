@@ -1116,6 +1116,72 @@ legend { padding: 0; font-weight: 600; }
 .todos-done { margin-top: 32px; }
 .todos-done > summary { width: fit-content; cursor: pointer; font-size: 14px; font-weight: 500; color: var(--muted); }
 
+/* ── Searching the Interns, and finding words in a conversation (ADR-0061) ── */
+
+/*
+ * What was looked for is marked in greys: a hue is a state's. In a conversation the browser paints
+ * the marks over the words (find.js); colours of its own there, as not every one knows a variable.
+ */
+mark { padding: 0 1px; border-radius: 3px; background: #dcdcdc; color: #0a0a0a; font-weight: 600; }
+::highlight(found) { background-color: #dcdcdc; color: #0a0a0a; }
+::highlight(found-now) { background-color: #171717; color: #fafafa; }
+@media (prefers-color-scheme: dark) {
+  mark { background: #4d4d4d; color: #fafafa; }
+  ::highlight(found) { background-color: #4d4d4d; color: #fafafa; }
+  ::highlight(found-now) { background-color: #e5e5e5; color: #171717; }
+}
+
+/* A field with what belongs to it inside: the box is the field's, and the field has none. */
+.search-field {
+  position: relative; display: flex; align-items: center; min-width: 0; height: var(--control-size);
+  background: var(--input-fill); border: 1px solid var(--line-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-xs);
+  transition: border-color .15s, box-shadow .15s;
+}
+.search-field:focus-within { border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent); }
+.search-field > input {
+  flex: 1; align-self: stretch; min-width: 0; padding: 0 10px; border: 0; background: none; appearance: none; font-size: var(--field-font-size); text-overflow: ellipsis;
+}
+.search-field > input:focus { box-shadow: none; }
+.search-field > input::-webkit-search-cancel-button { display: none; }
+.search-field > .icon { margin: 0 -2px 0 10px; color: var(--muted); }
+.search-field > button { min-height: 0; height: 100%; color: var(--muted); }
+.search-field > button:hover:not(:disabled) { background: none; color: var(--text); }
+.search-field > output { padding-right: 10px; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+
+/* Over the Interns' table, beside Show: what was found takes the table's rows. */
+#search-field { flex: 0 1 320px; margin-left: auto; }
+.search-recent {
+  position: absolute; z-index: 5; inset: calc(100% + 5px) -1px auto; margin: 0; padding: 5px; list-style: none;
+  border: 1px solid var(--line); border-radius: var(--radius-xl); background: var(--float); box-shadow: var(--shadow-float);
+}
+.search-recent button { width: 100%; justify-content: flex-start; padding: 6px 7px; border-radius: var(--radius-md); font-size: 14px; font-weight: 400; }
+.search-recent button:hover:not(:disabled) { background: var(--lit); }
+.search-recent .icon { color: var(--muted); }
+.search-recent span:not(.icon) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-only { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: var(--control-size); font-size: 13px; color: var(--muted); }
+.search-only > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-only b { font-weight: 600; color: var(--text); }
+.search-only > button { flex: none; padding: 0; border: 0; background: none; box-shadow: none; font-size: 13px; font-weight: 400; color: var(--live); }
+.search-only > button:hover:not(:disabled) { background: none; text-decoration: underline; text-underline-offset: 2px; }
+.search-none > button { margin-top: 14px; color: var(--text); }
+:is(.search-tail, .search-looking) { padding: 12px 0; font-size: 13px; color: var(--muted); }
+/* An answer mostly comes sooner than this is said. */
+.search-looking { animation: search-looking 0s .4s backwards; }
+@keyframes search-looking { from { visibility: hidden; } }
+.sessions .group-row th { height: 32px; padding-top: 4px; }
+.group-row .group-count { margin-left: 6px; font-variant-numeric: tabular-nums; }
+.sessions td .found-line { display: flex; gap: 8px; margin-top: 3px; }
+.sessions td .found-line > :is(.last, .second) { margin: 0; }
+.sessions td .found-line > .second { flex: none; }
+
+/* Over the conversation on a wide screen, out of the way of what is read first. */
+.find:not([hidden]) {
+  position: absolute; z-index: 3; top: 8px; right: 24px; display: flex; align-items: center; gap: 2px; padding: 5px;
+  border: 1px solid var(--line); border-radius: var(--radius-xl); background: var(--float); box-shadow: var(--shadow-float);
+}
+.find > .search-field { width: 240px; margin-right: 2px; }
+.thread-wrap:has(> .find:not([hidden])) > .thread { scroll-padding-top: 56px; }
+
 /* ── Tables: plain, no header fill and no stripes ───────────────────────── */
 
 /*
@@ -2231,7 +2297,7 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
  * One column of rows, the pages in a bar at the foot, and a conversation with the screen to itself.
  * phone.js draws what is not on a wide screen at all; `data-view` names the page that shows.
  */
-.phone-filter, .phone-nav, .phone-notice, .phone-rows, .open-tabs, .phone-icon, .when-more, .task-pin, #task-pin-result, .task-dismiss, .rail-title-task, .card-kind, .file-named, .file-more, .file-menu { display: none; }
+.phone-filter, .phone-search, .phone-nav, .phone-notice, .phone-rows, .open-tabs, .phone-icon, .when-more, .task-find, .task-pin, #task-pin-result, .task-dismiss, .rail-title-task, .card-kind, .file-named, .file-more, .file-menu { display: none; }
 .phone-back:not([data-kind=back]) .when-back, .phone-back:not([data-kind=close]) .when-close { display: none; }
 
 @media (max-width: 760px) {
@@ -2247,7 +2313,7 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
   .crumbs li:last-child > span, .crumb-link.crumb-current { font-size: 16px; }
   .crumb-title { font-size: 15px; line-height: 20px; }
   .crumb-sub { font-size: 12px; }
-  .app:is([data-view=task], [data-view=new], [data-view=shell]) .navigation-toggle#navigation-open, .app[data-view=new] #open-tabs-toggle { display: none; }
+  .app:is([data-view=task], [data-view=new], [data-view=shell], [data-view=search]) .navigation-toggle#navigation-open, .app:is([data-view=new], [data-view=search]) #open-tabs-toggle { display: none; }
   .app[data-view]:not([data-view=task]) .panel-toggle { display: none !important; }
 
   /*
@@ -2312,7 +2378,7 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
   .app.typing > .phone-nav { display: none; }
 
   /* The Interns, in groups by what they need of the Boss. */
-  .app[data-view=overview] > .content { padding-inline: 0; padding-bottom: 0; }
+  .app:is([data-view=overview], [data-view=search]) > .content { padding-inline: 0; padding-bottom: 0; }
   .app[data-view=overview] #overview > :not(section, .visually-hidden), #sessions-section > :is(.result, .empty), #overview > .setup-tip { margin-inline: 16px; }
   #sessions-section > .empty { margin-top: 16px; }
   #sessions-section > :is(.section-head, .table-wrap, #archive-result) { display: none; }
@@ -2352,6 +2418,30 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
   .phone-row.one-line .phone-row-title { display: block; flex: 1; min-width: 0; font-weight: 400; white-space: nowrap; text-overflow: ellipsis; }
   .phone-row.one-line .phone-age { flex: none; font-size: 12px; color: var(--muted); }
   .phone-row.one-line.away .phone-row-title { color: var(--muted); }
+  .phone-row-facts > .whole { flex: none; }
+
+  /*
+   * The search page (ADR-0061): what is looked for stands in the bar, in place of where you are, and what was
+   * found in rows as the list's. Words looked for in a conversation have the whole bar.
+   */
+  .app[data-view=search] .crumbs { display: none; }
+  .app[data-view=search] .phone-search { flex: 1; display: block; min-width: 0; }
+  .search-field, .search-field:focus-within { height: 36px; border: 0; border-radius: var(--radius-lg); background: var(--sunken); box-shadow: none; }
+  /* It looks 36px high and takes 44. */
+  .search-field > :is(input, button) { align-self: auto; height: 44px; margin-block: -4px; }
+  .search-field > button > .icon { width: 18px; height: 18px; }
+  .search-none { padding: 56px 16px 24px; border: 0; }
+  .phone-rows > .search-only { padding: 0 16px; border-bottom: 1px solid var(--line); }
+  .phone-rows > :is(.search-looking, .search-tail) { padding: 12px 16px; }
+  .phone-rows > .search-none { color: var(--muted); font-size: 14px; text-align: center; }
+  .phone-rows > .search-tail > p + p { margin-top: 4px; }
+  .phone-row.one-line .phone-row-open > .icon { color: var(--muted); }
+  .app:has(#find:not([hidden])) > .topbar > :not(#find) { display: none; }
+  .topbar > .find:not([hidden]) { position: static; flex: 1; min-width: 0; gap: 0; padding: 0 0 0 8px; border: 0; background: none; box-shadow: none; }
+  .topbar > .find > .search-field { flex: 1; width: auto; margin: 0; }
+  .topbar > .find ~ * { display: none; }
+  /* A touch screen keeps a tapped one hovered: it would stay lit while the Boss reads. */
+  .topbar > .find > button:hover:not(:disabled, :active) { background: none; }
 
   /*
    * A management page's table, one row to a line of the screen as the Interns are (ADR-0057): its name and
@@ -2684,7 +2774,7 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
   .rail-head > .rail-title:has(.rail-title-task) { font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .rail-head .panel-close .icon { width: 20px; height: 20px; }
   .app.panel-sheet:not(.side-open) .task-summary > .session-actions {
-    order: 1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0; margin: 0; padding: 6px 8px 10px;
+    order: 1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(max-content, 1fr); gap: 4px; margin: 0; padding: 6px 4px 10px;
     border-top: 0; border-bottom: 1px solid var(--line);
   }
   .app.panel-sheet:not(.side-open) .task-summary .session-actions button {

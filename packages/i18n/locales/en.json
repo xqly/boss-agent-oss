@@ -592,6 +592,34 @@
       "originLive": "can't continue here",
       "originCodexServer": "Codex server not running"
     },
+    "search": {
+      "title": "Search",
+      "placeholder": "Title or words",
+      "clear": "Clear",
+      "recent": "Recent searches",
+      "named": "Titles, projects",
+      "said": "Conversations",
+      "only": "Only in {place}",
+      "everywhere": "Search all Leaders",
+      "none": "Nothing found.",
+      "noneIn": "Nothing found in “{show}”.",
+      "inAll": "Search in “{show}”",
+      "places": {
+        "one": "{count} place",
+        "other": "{count} places"
+      },
+      "you": "You: ",
+      "looking": "Searching…",
+      "more": "Too many to list: these are the newest. Add a word.",
+      "missing": "Not searched: {leaders}",
+      "offline": "{node} (offline)",
+      "outdated": "{node} (needs an update)",
+      "failed": "{node} (no answer)",
+      "found": {
+        "one": "{count} intern found",
+        "other": "{count} interns found"
+      }
+    },
     "ago": {
       "now": "just now",
       "seconds": "{n}s ago",
@@ -769,6 +797,13 @@
       "codexServer": "Codex's shared server is not running. Open Codex in a terminal to continue.",
       "deskBuild": "Desk build",
       "deskBuildOld": "{commit} · old"
+    },
+    "find": {
+      "open": "Find",
+      "title": "Find in conversation",
+      "older": "Previous match",
+      "newer": "Next match",
+      "close": "Close search"
     },
     "side": {
       "open": "Side chats",
@@ -1191,6 +1226,13 @@
         "agent": "{agentTurns} marks the results of work no message of yours began, such as a background task reporting back or a scheduled wake-up.",
         "notices": "{warnings} covers a chat command of yours that failed too, so switching it off hides that as well.",
         "labels": "Every message, and every line in Activity, is labelled with its kind. In Activity, tap the label to change that kind's switches. A card that is updated keeps its kind."
+      },
+      "search": {
+        "title": "Find an intern",
+        "where": "The magnifier over the list of interns, or the box above the table on a wide screen, looks through titles, project names and what you and the interns have said.",
+        "scope": "It searches what the list shows: all Leaders, or the Leader or project you opened, and only the interns {show} covers. Where nothing is found, you can widen it on the spot.",
+        "words": "Several words with spaces between them must all be there. A result from a conversation opens it at that sentence.",
+        "find": "To look for words in an open conversation on a phone, tap ⋮ and then {find}."
       },
       "continue": {
         "title": "Continue a task",

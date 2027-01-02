@@ -60,6 +60,8 @@
         <button id="workspace-toggle" type="button" class="ghost icon-button workspace-toggle" aria-controls="navigation" aria-expanded="true"><span class="icon" data-icon="panel-left"></span><span id="workspace-toggle-label" class="visually-hidden" data-i18n="web.panel.hideWorkspace">Hide Workspace</span></button>
         <h1 class="visually-hidden">Boss Agent</h1>
         <nav class="crumbs" aria-label="Breadcrumb" data-i18n-aria-label="web.navigation.breadcrumb"><ol id="crumbs"></ol></nav>
+        <!-- On a phone's search page the field to write in stands here, in place of where you are (phone.js). -->
+        <div id="phone-search" class="phone-search"></div>
         <!-- The open view's own buttons stand after its title; on a phone they are a menu from ⋯ (renderBarActions). -->
         <button id="view-menu-open" type="button" class="ghost icon-button view-menu-open" popovertarget="view-menu" data-i18n-aria-label="web.sessions.actions" aria-label="Actions" hidden><span class="icon" data-icon="ellipsis"></span></button>
         <div id="view-menu" class="view-menu" popover>
@@ -107,6 +109,8 @@
           </div>
         </div>
         <div class="toolbar">
+          <!-- A phone's way into its search page (ADR-0061). -->
+          <button id="search-open" type="button" class="ghost icon-button search-open" data-i18n-aria-label="web.search.title" aria-label="Search" hidden><span class="icon" data-icon="search"></span></button>
           <!-- On a phone the list's filter stands here (phone.js). -->
           <div id="phone-filter" class="phone-filter"></div>
           <!-- Says that the link is lost, and only that. -->
@@ -191,6 +195,16 @@
         <!-- A task's conversation, as Paperclip's chat: oldest first, its own scroll, and the box to write in at the foot. -->
         <section id="task" class="task" aria-labelledby="task-title" hidden>
           <div class="thread-wrap">
+            <!-- Words found in the conversation (find.js, ADR-0061): over it, and in the bar of a phone. -->
+            <div id="find" class="find" role="search" aria-label="Find in conversation" data-i18n-aria-label="web.find.title" hidden>
+              <div class="search-field">
+                <input id="find-text" type="search" enterkeyhint="search" maxlength="200" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Find in conversation" data-i18n-aria-label="web.find.title" />
+                <output id="find-count" for="find-text"></output>
+              </div>
+              <button id="find-older" type="button" class="ghost icon-button" data-i18n-aria-label="web.find.older" aria-label="Previous match"><span class="icon" data-icon="chevron-up"></span></button>
+              <button id="find-newer" type="button" class="ghost icon-button" data-i18n-aria-label="web.find.newer" aria-label="Next match"><span class="icon" data-icon="chevron-down"></span></button>
+              <button id="find-close" type="button" class="ghost icon-button" data-i18n-aria-label="web.find.close" aria-label="Close search"><span class="icon" data-icon="x"></span></button>
+            </div>
             <div id="task-thread" class="thread" tabindex="-1">
               <div class="thread-column">
                 <!-- Beside the work on a wide screen; below that width, over the work from the bar's panel button.
@@ -215,6 +229,8 @@
                     <!-- A phone's bar has no room for Side chats; they open from here. -->
                     <button id="task-side-sheet" type="button" class="rail-side-open" aria-controls="task-side" hidden><span class="icon" data-icon="message-square"></span><span data-i18n="web.side.open">Side chats</span><span id="task-side-sheet-count" class="side-count"></span></button>
                     <button id="task-files" type="button"><span class="icon phone-icon" data-icon="folder-open"></span><span data-i18n="files.browse">Browse files</span></button>
+                    <!-- A browser on a wide screen finds words on a page itself. -->
+                    <button id="task-find" type="button" class="task-find"><span class="icon phone-icon" data-icon="search"></span><span data-i18n="web.find.open">Find</span></button>
                     <!-- On a wide screen the pin stands after the title in the bar. -->
                     <button id="task-pin" type="button" class="pin task-pin" hidden><span class="icon phone-icon" data-icon="pin"></span><span id="task-pin-label" data-i18n="web.pins.pin">Pin</span></button>
                     <button id="task-stop" type="button" hidden><span class="icon phone-icon" data-icon="square"></span><span data-i18n="web.sessions.stop">Halt</span></button>
@@ -597,12 +613,21 @@
         <section id="sessions-section" aria-labelledby="sessions-title">
           <div class="section-head">
             <h2 id="sessions-title" data-i18n="web.sessions.title">Interns</h2>
+            <form id="search-field" class="search-field" role="search">
+              <span class="icon" data-icon="search"></span>
+              <input id="search-text" type="search" enterkeyhint="search" maxlength="200" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Title or words" data-i18n-placeholder="web.search.placeholder" aria-label="Search" data-i18n-aria-label="web.search.title" />
+              <button id="search-clear" type="button" class="ghost icon-button" data-i18n-aria-label="web.search.clear" aria-label="Clear" hidden><span class="icon" data-icon="x"></span></button>
+              <ul id="search-recent" class="search-recent" aria-label="Recent searches" data-i18n-aria-label="web.search.recent" hidden></ul>
+            </form>
             <label id="sessions-filter-field" class="filter"><span data-i18n="web.sessions.show">Show</span> <select id="sessions-filter"></select></label>
           </div>
           <p id="sessions-result" class="result" role="status"></p>
           <p id="sessions-empty" class="empty" data-i18n="web.loading">Loading…</p>
           <p id="sessions-none" class="empty" data-i18n="web.sessions.noMatch" hidden>No tasks match this filter.</p>
           <p id="archive-result" class="result" role="status"></p>
+          <!-- Around what a search found, in the table's place (ADR-0061); a phone has a page for it. -->
+          <p id="search-only" class="search-only" hidden><span></span><button id="search-everywhere" type="button" data-i18n="web.search.everywhere">Search all Leaders</button></p>
+          <div id="search-none" class="empty search-none" hidden><p id="search-none-text"></p><button id="search-in-all" type="button"></button></div>
           <!-- A phone's list, in groups by what each Intern needs of the Boss; a wide screen has the table (ADR-0053). -->
           <ul id="phone-list" class="phone-rows" hidden></ul>
           <div class="table-wrap">
@@ -620,8 +645,16 @@
               <tbody></tbody>
             </table>
           </div>
+          <p id="search-looking" class="search-looking" role="status" data-i18n="web.search.looking" hidden>Searching…</p>
+          <p id="search-tail" class="search-tail" hidden></p>
         </section>
         </div>
+
+        <!-- A phone's search: the field is in the bar, and what was found is drawn by phone.js. -->
+        <section id="search" class="search" aria-labelledby="search-title" hidden>
+          <h2 id="search-title" class="visually-hidden" tabindex="-1" data-i18n="web.search.title">Search</h2>
+          <ul id="search-list" class="phone-rows"></ul>
+        </section>
 
         <!-- Beside the work on a wide screen; below that width, over the work from the bar's panel button. -->
         <section id="activity" class="activity" aria-labelledby="feed-title">
