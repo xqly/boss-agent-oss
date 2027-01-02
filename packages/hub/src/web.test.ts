@@ -1042,4 +1042,17 @@ describe('web logic: Interns in the Workspace', () => {
     const offline = logic.internMark(intern('away', { state: 'working', runtime_state: 'working', stale: true }));
     assert.deepEqual([offline.group, offline.tone, offline.stale], [2, 'neutral', true]);
   });
+
+  it('lists the pinned ones over the Leaders and not again under them, and none of it hides what awaits the Boss', () => {
+    const find = (node: string, id: string) => sessions.find((session) => session.node === node && session.session_id === id);
+    const pins = new Map([['node-a', 'idle'], ['node-a', 'shelved'], ['node-a', 'asked'], ['node-b', 'elsewhere']].map(([node, id]) => [`${node}\u0000${id}`, find(node!, id!)]));
+    const asked = logic.requestsByIntern(requests, { now: 100, known: find });
+    // Its side chat's request is on the pinned one; an archived one is not listed.
+    assert.deepEqual(rows(logic.pinnedInterns(pins, asked)), [['idle', 'settled'], ['asked', 'waiting'], ['elsewhere', 'working']]);
+    const tree = logic.workspaceInterns('node-a', sessions, requests, projects, { session_id: 'idle', group: 1, at: 41 }, pins);
+    assert.deepEqual(rows(tree.byProject.get('app')), [['reported', 'unread'], ['busy-early', 'working'], ['busy-late', 'working'], ['subagents', 'settled']]);
+    const list = logic.inListOrder([...sessions.filter((session: any) => !session.side_of), intern('parked', { state: 'parked', runtime_state: 'parked', waiting_on: ['approval'] })],
+      'unarchived', { requests: asked, pins });
+    assert.deepEqual(list.slice(0, 5).map((session: any) => session.session_id), ['asked', 'parked', 'idle', 'elsewhere', 'reported']);
+  });
 });

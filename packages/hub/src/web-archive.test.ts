@@ -20,7 +20,7 @@ function page(extra: string[] = []): { view: any; context: any; elements: Map<st
   const names = [
     'applyArchiveMarker', 'changeArchive', 'archiveOutcomeText', 'renderArchiveOutcome',
     'taskSession', 'renderTaskHead', 'taskSendable', 'attachmentsAvailable', 'renderSendButton', 'setResult', 'rememberSessionProjects',
-    'el', 'clear', 'sessionFacts', 'pullRequestFacts', 'backgroundFacts', 'renderSessionState', ...extra,
+    'el', 'clear', 'sessionFacts', 'pullRequestFacts', 'backgroundFacts', 'renderSessionState', 'pinState', 'pinFailed', ...extra,
   ];
   const functions = source.statements.filter((statement) => ts.isFunctionDeclaration(statement) && names.includes(statement.name!.text));
   assert.equal(functions.length, names.length, 'all exercised handlers still exist in app.js');
@@ -169,7 +169,7 @@ describe('web archive interactions', () => {
   });
 
   it('ignores an older current-list response after completed work has been removed', async () => {
-    const { view, context, timers } = page(['scheduleRefresh', 'refreshLists', 'takeLists', 'takeSessions', 'takeNodes', 'setApprovals']);
+    const { view, context, timers } = page(['scheduleRefresh', 'refreshLists', 'takeLists', 'takeSessions', 'freshenPins', 'takeNodes', 'setApprovals']);
     open(view);
     const answers: Array<(result: any) => void> = [];
     context.api = () => new Promise((done) => answers.push(done));

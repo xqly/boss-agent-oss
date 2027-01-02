@@ -1,4 +1,4 @@
-import { appearsOn, validAgentsChange, isNotificationCategory, isNotificationSurface, isSideChat, LOCKED_NOTIFICATIONS, validSkillSelection, validShellId, validShellSize, type ShellsResultEvent, type SkillSelection } from '@boss/protocol';
+import { appearsOn, validAgentsChange, isNotificationCategory, isNotificationSurface, isSessionArchived, isSideChat, LOCKED_NOTIFICATIONS, validSkillSelection, validShellId, validShellSize, type ShellsResultEvent, type SkillSelection } from '@boss/protocol';
 import { FileClient, validSettingsPatch, validSettingsOperationId, type SessionSettingsSnapshot } from '@boss/protocol';
 import { nodeFiles, serveFiles } from './files.js';
 import { attachmentLimit, AttachmentUploadError, readUpload, requestAttachments, storeAttachment } from './attachments.js';
@@ -31,7 +31,8 @@ import type { ProjectKnowledge } from './knowledge.js';
 import type { KnowledgeRow } from './store.js';
 import type { HubApproval, HubSession, HubState } from './state.js';
 import type { DevicePlatform, HubStore, TodoRow, TodoStepRow, UserRow } from './store.js';
-import { HubStoreError, MAX_TODOS } from './store.js';
+import { HubStoreError, MAX_PINS, MAX_TODOS } from './store.js';
+import { pinnedSessions } from './pins.js';
 import type { HubMetrics } from './hub-metrics.js';
 import { METRIC_RANGES, metricHistory, type MetricRange } from './metrics.js';
 import { bearerToken, generateToken, hashToken, tokenScope } from './tokens.js';
@@ -76,6 +77,8 @@ export interface ApiContext {
   todoChanged: (userId: string, todoId: string) => void;
   /** Tells the User's open pages that what Activity shows, or the channels send, changed (ADR-0044). */
   notificationsChanged?: (userId: string) => void;
+  /** Tells the User's open pages that what they pinned changed (ADR-0059). */
+  pinsChanged: (userId: string) => void;
   /** Cuts off a Node that was just removed, and forgets what the Hub knew of it. */
   forgetNode: (node: string) => void;
   version: string;
@@ -433,6 +436,10 @@ async function route(req: IncomingMessage, res: ServerResponse, url: URL, ctx: A
       return deviceRoute(req, res, method, rest.slice(1), user, ctx);
     case 'todos':
       return todoRoute(req, res, method, rest.slice(1), user, ctx);
+    case 'pins':
+      if (rest.length !== 1) throw new HttpError(404, 'not_found', 'no such endpoint');
+      allow(method, ['GET']);
+      return sendJson(res, 200, { pins: pinnedSessions(ctx.store, ctx.state, user.id), now: Date.now() });
     case 'assistant':
       return assistantRoute(req, res, url, method, rest.slice(1), user, decidedBy, ctx);
     default:
@@ -1118,6 +1125,13 @@ async function nodeRoute(
     return changeSessionArchive(req, res, node, parts[2]!, parts[3] === 'archive', ctx);
   }
 
+  // The Hub alone keeps what is pinned (ADR-0059): a Node that is away need not be asked.
+  if (parts.length === 4 && parts[1] === 'sessions' && (parts[3] === 'pin' || parts[3] === 'unpin')) {
+    allow(method, ['POST']);
+    await readBody(req);
+    return parts[3] === 'pin' ? pinSession(res, node, parts[2]!, ownerId, ctx) : unpinSession(res, node, parts[2]!, ownerId, ctx);
+  }
+
   // /nodes/:node/sessions/:sid/(interrupt|kill)
   if (parts.length === 4 && parts[1] === 'sessions') {
     const sessionId = parts[2]!;
@@ -1140,6 +1154,32 @@ async function nodeRoute(
   }
 
   throw new HttpError(404, 'not_found', 'no such endpoint');
+}
+
+/** Keeps a Session at hand, after those already there; one that is there stays where it is. */
+async function pinSession(res: ServerResponse, node: string, sessionId: string, ownerId: string, ctx: ApiContext): Promise<void> {
+  let pin = ctx.store.pin(node, sessionId);
+  if (!pin) {
+    const historical = ctx.state.summary(node, sessionId) ? null : (await ctx.registry.query(node, { kind: 'history', sessionId })).session;
+    if (ctx.store.node(node)?.owner_id !== ownerId) throw new HttpError(404, 'unknown_node', 'no such Node');
+    const session = ctx.state.summary(node, sessionId) ?? historical;
+    if (!session) throw new HttpError(404, 'unknown_session', 'no such Session');
+    if (isSideChat(session)) throw new HttpError(409, 'side_chat', 'a side chat is pinned with its Session');
+    if (isSessionArchived(session)) throw new HttpError(409, 'session_archived', '', {}, 'web.archive.marked');
+    try {
+      pin = ctx.store.addPin(ownerId, node, sessionId, JSON.stringify(session));
+    } catch (error) {
+      if (error instanceof HubStoreError && error.message === 'pin_limit') throw new HttpError(409, 'pin_limit', '', {}, 'web.pins.full', { count: MAX_PINS });
+      throw error;
+    }
+    ctx.pinsChanged(ownerId);
+  }
+  sendJson(res, 200, { session_id: sessionId, pinned_at: pin.pinned_at });
+}
+
+function unpinSession(res: ServerResponse, node: string, sessionId: string, ownerId: string, ctx: ApiContext): void {
+  if (ctx.store.removePin(node, sessionId)) ctx.pinsChanged(ownerId);
+  sendJson(res, 200, { session_id: sessionId, pinned_at: null });
 }
 
 /** Waits for this Node's durable marker rather than treating command delivery as success. */

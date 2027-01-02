@@ -18,10 +18,11 @@ const request = (id: string, more: Record<string, unknown> = {}): any => ({
   node: 'node-a', approval_id: `ap_${id}`, session_id: id, project: 'app', cwd: '/srv/app', kind: 'approval', tool_name: 'Bash', tool_input: { command: 'ls' },
   requested_at: NOW - 30_000, expires_at: NOW + 600_000, ...more,
 });
-/** The groups as `{name: ['s_1', …]}`. */
-const listed = (sessions: any[], requests: any[] = [], others: any[] = []) => {
+/** The groups as `{name: ['s_1', …]}`. `pinned` are the ids of node-a's, in order. */
+const listed = (sessions: any[], requests: any[] = [], others: any[] = [], pinned: string[] = []) => {
   const known = (node: string, id: string) => [...sessions, ...others].find((entry) => entry.node === node && entry.session_id === id);
-  return Object.fromEntries(phoneGroups(sessions, requests, { now: NOW, known })
+  const pins = new Map(pinned.map((id) => [`node-a\u0000${id}`, known('node-a', id)]));
+  return Object.fromEntries(phoneGroups(sessions, requests, { now: NOW, known, pins })
     .map((group: any) => [group.name, group.rows.map((row: any) => row.session.session_id)]));
 };
 
@@ -69,6 +70,20 @@ describe("a phone's list of Interns", () => {
       idle: ['s_idle', 's_scheduled'],
       quiet: ['s_quiet'],
       exited: ['s_gone'],
+    });
+  });
+
+  it('keeps what waits on the Boss before the pinned ones, whether it is pinned or not', () => {
+    const sessions = [
+      session('s_idle'), session('s_gone', { runtime_state: 'exited' }), session('s_report', { unread_result: 'r_1' }), session('s_working', { runtime_state: 'working' }),
+      session('s_asked', { runtime_state: 'parked' }), session('s_plan', { plan_confirmation: { state: 'pending', requested_at: NOW - 9_000 } }), session('s_host'),
+    ];
+    const side = session('s_side', { side_of: 's_host' });
+    assert.deepEqual(listed(sessions, [request('s_asked'), request('s_side', { requested_at: NOW - 20_000 })], [side], ['s_host', 's_plan', 's_report', 's_asked', 's_gone']), {
+      waiting: ['s_plan', 's_host', 's_asked'],
+      pinned: ['s_report', 's_gone'],
+      working: ['s_working'],
+      idle: ['s_idle'],
     });
   });
 });

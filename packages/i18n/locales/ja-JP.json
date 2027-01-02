@@ -298,6 +298,12 @@
   "web": {
     "language": "言語",
     "loading": "読み込み中…",
+    "pins": {
+      "title": "ピン留め",
+      "pin": "ピン留めする",
+      "unpin": "ピン留めを外す",
+      "full": "ピン留めできるインターンは{count}人までです。先に1人外してください。"
+    },
     "archive": {
       "action": "アーカイブ",
       "restore": "復元",
@@ -1549,6 +1555,8 @@
       "action": {
         "taskArchive": "{node} の {task} をアーカイブ",
         "taskUnarchive": "{node} の {task} を復元",
+        "taskPin": "{node} の {task} をピン留め",
+        "taskUnpin": "{node} の {task} のピン留めを外す",
         "taskMessage": "{node} の {task} にメッセージを送る",
         "taskInterrupt": "{node} の {task} を中止",
         "taskRead": "{node} の {task} の新しい報告を既読にする",

@@ -24,6 +24,7 @@ import { AssistantKeys } from './assistant-keys.js';
 import { AssistantAccounts } from './assistant-account.js';
 import { AssistantPrices } from './assistant-prices.js';
 import { ProjectKnowledge } from './knowledge.js';
+import { PinKeeper } from './pins.js';
 import { deepseekRoot } from '@boss/assistant';
 import type { ModelClient } from '@boss/assistant';
 import type { HubServerConfig } from './config.js';
@@ -246,6 +247,10 @@ export class HubServer {
     });
     this.cardWatcher = new CardWatcher(this.cardDeps());
     this.feed.subscribe((frame, owner) => this.cardWatcher.onFeed(frame, owner));
+    const pins = new PinKeeper({
+      store: options.store, state: this.state, registry: this.registry, logger: this.logger, changed: (userId) => this.pinsChanged(userId),
+    });
+    this.feed.subscribe((frame, owner) => pins.onFeed(frame, owner));
     this.follow = new LeaderFollow({
       store: options.store, registry: this.registry, feed: this.feed, logger: this.logger,
       i18n: translator(options.config.language),
@@ -388,6 +393,14 @@ export class HubServer {
     }
   }
 
+  /** Tells the User's open pages, and nobody else, that what they pinned changed (ADR-0059). */
+  pinsChanged(userId: string): void {
+    const frame: StreamFrame = { t: 'pins.changed', seq: null, hub_epoch: this.feed.epoch, received_at: Date.now() };
+    for (const client of this.clients) {
+      if (client.userId === userId) client.send(frame);
+    }
+  }
+
   /** The Assistant's frames go to the User's own streams, as `todo.changed` does, and never into the feed. */
   private publishAssistant(userId: string, signal: AssistantSignal): void {
     const frame = { ...signal, seq: null, hub_epoch: this.feed.epoch } as StreamFrame;
@@ -409,6 +422,7 @@ export class HubServer {
       revoke: (userId) => this.revoke(userId),
       todoChanged: (userId, todoId) => this.todoChanged(userId, todoId),
       notificationsChanged: (userId) => this.notificationsChanged(userId),
+      pinsChanged: (userId) => this.pinsChanged(userId),
       forgetNode: (node) => this.forgetNode(node),
       version: this.options.version,
       build: this.options.build,

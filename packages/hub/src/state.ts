@@ -351,6 +351,11 @@ export class HubState {
     return picture && session ? this.describe(node, picture, session) : null;
   }
 
+  /** The Node's own summary of a Session, without what the Hub reads into it: `describeSummary` takes it back. */
+  summary(node: string, sessionId: string): SessionSummary | null {
+    return this.nodes.get(node)?.sessions.get(sessionId) ?? null;
+  }
+
   /**
    * How many of a Node's tasks are in each state; ended ones count for a day. A side chat
    * is not a task of its own (ADR-0027).

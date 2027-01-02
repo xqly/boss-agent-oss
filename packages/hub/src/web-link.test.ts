@@ -476,7 +476,7 @@ describe('the sign-in and what is on screen, over a line that comes and goes', (
       $: (id: string) => (id === 'link-line' ? line : { replaceChildren() {} }), el: () => null, t: (_key: string, { time: at }: any = {}) => String(at), momentOf: (at: number) => at,
       pageFreshness: freshness, changesHistory: () => true, assistant: { state: {}, keep: (change: () => void) => change() }, taskThread: { keep: (change: () => void) => change() },
       refreshLists: () => read('lists'), refreshAll: () => read('all'), loadTask: () => read('conversation'), todos: quiet, notifications: quiet,
-      ...Object.fromEntries(['scheduleHistory', 'scheduleOverview', 'scheduleRefresh', 'scheduleFeed', 'readUnread', 'syncShells', 'addToFeed'].map((name) => [name, () => {}])),
+      ...Object.fromEntries(['scheduleHistory', 'scheduleOverview', 'scheduleRefresh', 'scheduleFeed', 'readUnread', 'syncShells', 'addToFeed', 'loadPins'].map((name) => [name, () => {}])),
     });
     state.startedAt = time.now();
     page.connect();

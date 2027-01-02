@@ -102,6 +102,7 @@ import {
   OTHER_MODEL,
   orderApprovals,
   isSideChat,
+  pinnedInterns,
   plainWords,
   pressingState,
   requestLabel,
@@ -126,8 +127,8 @@ import {
   repositoryLabel,
   runsOn,
   sessionActions,
-  compareSessions,
   historyArchiveFor,
+  inListOrder,
   sessionRuntimeState,
   sessionAtWork,
   mergeSessionSnapshot,
@@ -317,6 +318,15 @@ const state = {
   unsent: new Map(),
   /** The one row whose folded actions a ⋯ opened: `{table, key}` by ids, or null. */
   openActions: null,
+  /**
+   * What the Boss pinned (ADR-0059), by `keyOf` and in the order they pinned it: each Intern as HQ
+   * lists it now, else as HQ last knew it. Null until HQ has said, and with an HQ that keeps none.
+   */
+  pins: null,
+  pinsRequest: 0,
+  /** The Interns whose pin is on its way in or out, by `keyOf`; and why the last one failed: `{key, at, text}`. */
+  pinning: new Set(),
+  pinFailure: null,
   archiving: new Set(),
   archiveOutcome: null,
   archiveRevision: 0,
@@ -891,7 +901,7 @@ async function ask(token) {
   // The browser may still hold a connection from before the phone slept.
   hq.doubt();
   const read = (path, limits) => apiRequest('GET', path, undefined, undefined, limits);
-  const lists = Promise.all([read('/api/v1/approvals'), read('/api/v1/sessions?include=exited')]);
+  const lists = Promise.all([read('/api/v1/approvals'), read('/api/v1/sessions?include=exited'), read('/api/v1/pins')]);
   const [me, nodes] = await Promise.all(['/api/v1/me', '/api/v1/nodes'].map((path) => read(path, { within: ENTER_LIMIT })));
   if (me.status === 401 || me.status === 403) return { ended: true };
   // Without its Leaders the page would say that the User has none. The Admin has none.
@@ -1021,15 +1031,17 @@ function start(lists) {
   if (state.nodes.length === 0 && !location.hash) openPanel('manage');
 }
 
-/** HQ's own picture of what waits on the Boss and of the Interns. */
-function takeLists([approvals, sessions]) {
+/** HQ's own picture of what waits on the Boss and of the Interns, and what they pinned when that was read too. */
+function takeLists([approvals, sessions, pins]) {
   if (approvals.status === 200) setApprovals(approvals.body.approvals);
   if (sessions.status === 200) takeSessions(sessions.body.sessions);
+  if (pins) takePins(pins);
 }
 
 function takeSessions(sessions) {
   state.sessions = sessions;
   state.listsRead++;
+  freshenPins();
 }
 
 /**
@@ -1050,6 +1062,7 @@ async function refreshAll() {
   void loadHistory();
   void loadOverview(true);
   void todos.load();
+  void loadPins();
   const answer = await inventory;
   const heard = nodes.status !== 0 && answer.status !== 0;
   if (answer.status !== 0) state.inventoried = true;
@@ -1230,6 +1243,7 @@ async function catchUp() {
     scheduleHistory(0);
     scheduleOverview(true);
     todos.schedule();
+    void loadPins();
   }
   if (assistant.state.loaded) assistant.schedule();
   void notifications.load({ quiet: true });
@@ -1344,6 +1358,9 @@ function onFrame(frame) {
     case 'todo.changed':
       todos.schedule();
       return;
+    case 'pins.changed':
+      void loadPins();
+      return;
     case 'notifications.changed':
       void notifications.load({ quiet: true });
       return;
@@ -1443,12 +1460,13 @@ function renderNodes() {
     history.replaceState(overviewState(), '', overviewAddress());
   }
   const list = $('nodes');
-  const focused = list.contains(document.activeElement) ? document.activeElement.dataset.navigationKey : undefined;
+  const focused = $('navigation').contains(document.activeElement) ? document.activeElement.dataset.navigationKey : undefined;
   clear(list);
   const now = Date.now();
   const items = waitingItems();
   const all = waitingCounts(items, now, state.skew);
-  const listings = listInterns(items);
+  const { pinned, listings } = listInterns(items);
+  renderPinned(pinned);
   list.append(nodeButton(null, t('web.nodes.all'), null, all));
   // Keep the existing connection and character order, including names with digits.
   const nodes = [...state.nodes].sort((a, b) =>
@@ -1463,7 +1481,7 @@ function renderNodes() {
     list.append(nodeButton(node.name, node.name, node.online, waitingCounts(own, now, state.skew), node, phone ? null : listings.get(node.name), waiting));
   }
   workspaceTabs?.refresh();
-  if (focused !== undefined) list.querySelector(`[data-navigation-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+  if (focused !== undefined) $('navigation').querySelector(`[data-navigation-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
   $('nodes-none').hidden = state.nodes.length > 0;
   const scoped = waitingCounts(items.filter(visibleWaiting), now, state.skew);
   $('waiting-count').textContent = scoped.open > 0 ? String(scoped.open) : '';
@@ -1484,22 +1502,23 @@ function renderNodes() {
 }
 
 /**
- * Each Leader's Interns as the Workspace lists them under its Projects, and what each
- * shows there and on its tab. Nothing is listed before the Projects first arrive, when
- * every Intern would land in a folder of its own. The open Intern stays where it was
- * first listed until another page opens.
+ * The Interns as the Workspace lists them, the pinned ones and then each Leader's under its
+ * Projects, and what each shows there and on its tab. A Leader's are not listed before the
+ * Projects first arrive, when every Intern would land in a folder of its own. The open Intern
+ * stays where it was first listed until another page opens.
  */
 function listInterns(items) {
   const requests = items.filter((item) => item.kind !== 'plan' && item.kind !== 'unread');
   const open = state.task && !$('task').hidden ? state.task : null;
   const kept = state.keptIntern;
   if (kept && (kept.node !== open?.node || kept.session_id !== open?.session_id)) state.keptIntern = null;
+  const pinned = pinnedInterns(state.pins ?? new Map(), requestsByIntern(requests, { now: Date.now(), skew: state.skew, known: knownSession }));
   const listings = new Map();
-  state.internMarks = new Map();
-  if (!state.overview && !state.overviewError) return listings;
+  state.internMarks = new Map(pinned.filter(({ mark }) => !mark.resting).map(({ session, mark }) => [keyOf(session), mark]));
+  if (!state.overview && !state.overviewError) return { pinned, listings };
   for (const node of state.nodes) {
     const keep = state.keptIntern?.node === node.name ? state.keptIntern : null;
-    const listing = workspaceInterns(node.name, state.sessions, requests, projectsOnNode(state.overview, node.name), keep);
+    const listing = workspaceInterns(node.name, state.sessions, requests, projectsOnNode(state.overview, node.name), keep, state.pins ?? undefined);
     listings.set(node.name, listing);
     for (const entry of listing.entries) {
       if (!entry.mark.resting) state.internMarks.set(`${node.name}\u0000${entry.session.session_id}`, entry.mark);
@@ -1508,20 +1527,36 @@ function listInterns(items) {
       }
     }
   }
-  return listings;
+  return { pinned, listings };
 }
 
-/** A Project's Interns listed in the Workspace, each opening its conversation. */
-function internEntries(node, interns) {
-  return el('ul', { class: 'node-interns' }, interns.map(({ session, mark }) => {
+/**
+ * Interns listed in the Workspace, each opening its conversation; under the pointer its pin takes
+ * the place of its state. `placed` says in the title where each works, when nothing over it does.
+ */
+function internEntries(interns, placed = false) {
+  return interns.map(({ session, mark }) => {
+    const { node } = session;
     const name = sessionTitle(session);
     const label = [name, mark.stale ? t('web.sessions.lastKnown', { status: mark.word }) : mark.word].join(' · ');
-    return el('li', {}, el('button', {
-      type: 'button', class: mark.stale ? 'intern-entry stale' : 'intern-entry', title: label, 'aria-label': label,
-      'data-intern-node': node, 'data-intern': session.session_id, 'data-navigation-key': `intern:${enc(node)}/${session.session_id}`,
+    const key = `${enc(node)}/${session.session_id}`;
+    const pin = pinButton(session, 'navigation', { 'data-navigation-key': `pin:${key}` });
+    const failure = pinFailed(session, 'navigation');
+    return el('li', { class: 'intern' }, el('button', {
+      type: 'button', class: mark.stale ? 'intern-entry stale' : 'intern-entry', 'aria-label': label,
+      title: placed ? `${label}\n${[projectDisplayName(session.project, session.cwd), node].filter(Boolean).join(' · ')}` : label,
+      'data-intern-node': node, 'data-intern': session.session_id, 'data-navigation-key': `intern:${key}`,
       on: { click: () => openTask(node, session.session_id) },
-    }, el('span', { class: 'intern-name' }, name), el('span', { class: `intern-state tone-${mark.tone}` }, mark.word)));
-  }));
+    }, el('span', { class: 'intern-name' }, name), el('span', { class: `intern-state tone-${mark.tone}` }, mark.word)),
+    pin, failure ? el('p', { class: 'result error' }, failure.text) : null);
+  });
+}
+
+/** What the Boss pinned, of every Leader, over the Leaders; a phone's menu leaves it to the list. */
+function renderPinned(pinned) {
+  const shown = pinned.length > 0 && !state.phone?.on;
+  $('pinned').hidden = !shown;
+  $('pinned-interns').replaceChildren(...(shown ? internEntries(pinned, true) : []));
 }
 
 function selectNode(name) {
@@ -1609,12 +1644,12 @@ function nodeButton(name, label, online, counts, node, listing, waiting) {
     }, el('span', { class: 'project-name' }, display),
       names.filter((value) => value === display).length > 1 ? el('span', { class: 'project-location' }, project.cwd) : null,
       ...waitingBadge(asked),
-    ), interns.length ? internEntries(name, interns) : null);
+    ), interns.length ? el('ul', { class: 'node-interns' }, internEntries(interns)) : null);
     children.append(interns.length || asked.open > 0 ? item : unlessFolded(item));
   }
   // A folder that is no Project is only a heading over the Interns that run in it.
   for (const folder of listing?.folders ?? []) {
-    children.append(el('li', {}, el('span', { class: 'intern-folder', title: folder.cwd }, folder.name), internEntries(name, folder.interns)));
+    children.append(el('li', {}, el('span', { class: 'intern-folder', title: folder.cwd }, folder.name), el('ul', { class: 'node-interns' }, internEntries(folder.interns))));
   }
   // On a phone it has no Interns to head, and leads to the Leader's list, which has them first.
   for (const { cwd, name: folder, counts: asked } of waiting?.folders ?? []) {
@@ -2550,12 +2585,12 @@ function renderSessions() {
     ? { key: document.activeElement.closest('[data-key]')?.dataset.key, role: document.activeElement.dataset.role }
     : null;
   clear(body);
-  // The Hub's own rows are current; the Nodes' answers add what has ended or been archived.
-  const rows = sessionRows(state.sessions, state.history)
+  const requests = requestsByIntern(waitingItems().filter((item) => item.kind !== 'unread'), { now: Date.now(), skew: state.skew, known: knownSession });
+  // The Hub's own rows are current; the Nodes' answers add what has ended or been archived, and HQ remembers the pinned ones.
+  const rows = inListOrder(sessionRows(state.sessions, state.history, [...(state.pins?.values() ?? [])])
     .filter((session) => !isSideChat(session))
     .filter(visibleSession)
-    .filter((session) => showsSession(session, state.states, state.repository))
-    .sort(compareSessions(state.states));
+    .filter((session) => showsSession(session, state.states, state.repository)), state.states, { requests, pins: state.pins ?? undefined });
   sayEmpty('sessions-empty', 'web.sessions.empty', internsKnown());
   $('sessions-empty').hidden = rows.length > 0 || state.states !== 'unarchived';
   $('sessions-none').hidden = rows.length > 0 || state.states === 'unarchived';
@@ -2569,7 +2604,6 @@ function renderSessions() {
   if (!rows.some((session) => keyOf(session) === state.confirmKill)) state.confirmKill = null;
   for (const key of state.steering.keys()) if (!state.sessions.some((session) => keyOf(session) === key)) state.steering.delete(key);
   const now = Date.now() + state.skew;
-  const requests = requestsByIntern(waitingItems().filter((item) => item.kind !== 'unread'), { now: Date.now(), skew: state.skew, known: knownSession });
   const words = newestWords(state.feed);
   for (const session of listed ? [] : rows) {
     const key = keyOf(session);
@@ -2578,7 +2612,7 @@ function renderSessions() {
     const actions = sessionActions(session, online);
     const confirming = state.confirmKill === key;
     const steering = state.steering.get(key);
-    const status = steering ?? archiveHeld(session);
+    const status = steering ?? archiveHeld(session) ?? pinFailed(session, 'list');
     const archived = isArchived(session);
     const live = session.state !== 'exited' && !archived;
     // Each place that shows the actions gets its own buttons: the row, and the ⋯ row under it.
@@ -2616,7 +2650,8 @@ function renderSessions() {
         el(
           'td',
           { class: 'session' },
-          taskLink(session, sessionTitle(session), `${sessionLabel(session)}\n${session.cwd ?? ''}\n${session.session_id}`),
+          el('div', { class: 'session-name' },
+            taskLink(session, sessionTitle(session), `${sessionLabel(session)}\n${session.cwd ?? ''}\n${session.session_id}`), pinButton(session, 'list')),
           // One at work keeps its line though it has said nothing yet: its words come into it (refreshRowWords).
           last || speaks ? el('span', { class: `last ${last?.tone ?? 'quiet'}`, title: last?.title, 'data-speaks': speaks ? '' : null }, last?.text ?? '') : null,
         ),
@@ -3489,8 +3524,8 @@ function archiveButton(session) {
 function applyArchiveMarker(node, sessionId, at, summary = null) {
   state.archiveRevision++;
   const matches = (session) => session.node === node && session.session_id === sessionId;
-  for (const list of [state.sessions, state.history]) {
-    const known = list.find(matches);
+  // A pinned one is most often the very same Session as HQ's list has.
+  for (const known of new Set([state.sessions, state.history, [...(state.pins?.values() ?? [])]].map((list) => list.find(matches)))) {
     if (known) Object.assign(known, mergeSessionSnapshot(known, { ...summary, archived_at: at ?? null, archive_reason: at == null ? null : summary?.archive_reason ?? 'manual' }));
   }
   if (state.task?.node === node && state.task.session_id === sessionId) {
@@ -3559,6 +3594,72 @@ function renderArchiveOutcome() {
     setResult($(id), relevant ? tone : '', relevant ? archiveOutcomeText(outcome) : '');
   }
   state.phone?.archived(outcome, outcome && archiveOutcomeText(outcome), tone);
+}
+
+/* ── What the Boss pinned (ADR-0059) ────────────────────────────────────── */
+
+async function loadPins() {
+  const request = ++state.pinsRequest;
+  const answer = await api('GET', '/api/v1/pins');
+  if (request === state.pinsRequest && takePins(answer)) renderAll();
+}
+
+/** False when HQ did not say: it is out of reach, or older than pins. */
+function takePins({ status, body }) {
+  if (status !== 200) return false;
+  state.pins = new Map(body.pins.map(({ session }) => [keyOf(session), session]));
+  freshenPins();
+  return true;
+}
+
+/** A pinned Intern is the one HQ lists while it does, and stays as it was last known once it does not. */
+function freshenPins() {
+  for (const session of state.sessions) if (state.pins?.has(keyOf(session))) state.pins.set(keyOf(session), session);
+}
+
+/** Whether an Intern is pinned. Null for what cannot be, an archived one or a side chat, and while HQ has not said what is. */
+function pinState(session) {
+  return !session || !state.pins || isArchived(session) || isSideChat(session) ? null : state.pins.has(keyOf(session));
+}
+
+/** Pins an Intern, or unpins it. `at` is where it stands: the list, the navigation or the bar of its conversation. */
+function pinButton(session, at, attributes = {}) {
+  const pinned = pinState(session);
+  if (pinned === null) return null;
+  const action = t(pinned ? 'web.pins.unpin' : 'web.pins.pin');
+  return el('button', {
+    type: 'button', class: `ghost icon-button pin${pinned ? ' is-pinned' : ''}`, 'data-role': 'pin', title: action, 'aria-label': `${action} · ${sessionTitle(session)}`,
+    ...attributes, on: { click: () => void changePin(session, at) },
+  }, icon('pin'));
+}
+
+/** HQ alone keeps the pins: the Intern's Leader may be away. */
+async function changePin(session, at) {
+  const key = keyOf(session);
+  const pinned = pinState(session);
+  if (pinned === null || state.pinning.has(key)) return;
+  state.pinning.add(key);
+  const { status, body } = await api('POST', `/api/v1/nodes/${enc(session.node)}/sessions/${enc(session.session_id)}/${pinned ? 'unpin' : 'pin'}`, {});
+  state.pinning.delete(key);
+  const failure = state.pinFailure = status === 200 ? null : { key, at, text: errorText(status, body) };
+  if (failure) {
+    announce(failure.text);
+    setTimeout(() => {
+      if (state.pinFailure !== failure) return;
+      state.pinFailure = null;
+      renderAll();
+    }, 20_000);
+  } else {
+    if (pinned) state.pins.delete(key);
+    else state.pins.set(key, session);
+    void loadPins();
+  }
+  renderAll();
+}
+
+/** Where the pin was pressed: why it did nothing. */
+function pinFailed(session, at) {
+  return state.pinFailure?.key === keyOf(session) && state.pinFailure.at === at ? { tone: 'error', text: state.pinFailure.text } : null;
 }
 
 /* ── One task ───────────────────────────────────────────────────────────── */
@@ -3791,8 +3892,8 @@ function renderNavigation() {
   const project = task ? taskSession()?.project ?? null : state.project;
   // The open Intern's own row when it is listed, else its Project, else its Leader while folded. A phone's closed menu
   // is hidden as a whole, which folds nothing.
-  const intern = task ? [...$('nodes').querySelectorAll('button[data-intern]')]
-    .find((button) => button.dataset.internNode === node && button.dataset.intern === state.task?.session_id) : null;
+  const interns = [...$('navigation').querySelectorAll('button[data-intern]')];
+  const intern = task ? interns.find((button) => button.dataset.internNode === node && button.dataset.intern === state.task?.session_id) : null;
   const projectButton = intern ? null : [...$('nodes').querySelectorAll('button[data-project]')]
     .find((button) => !button.closest('#nodes [hidden]') && button.dataset.projectNode === node && button.dataset.project === project);
   const nodes = !$('overview').hidden || task;
@@ -3800,7 +3901,7 @@ function renderNavigation() {
     markCurrent(button, nodes && !intern && !projectButton && button.dataset.node === node);
   }
   for (const button of $('nodes').querySelectorAll('button[data-project]')) markCurrent(button, nodes && button === projectButton);
-  for (const button of $('nodes').querySelectorAll('button[data-intern]')) markCurrent(button, button === intern);
+  for (const button of interns) markCurrent(button, button === intern);
   const shell = !$('shell').hidden ? state.shellViews?.current : null;
   for (const button of $('nodes').querySelectorAll('button[data-shell-id]')) {
     markCurrent(button, !!shell && button.dataset.shellNode === shell.node && button.dataset.shellId === shell.shellId);
@@ -3851,11 +3952,14 @@ function renderCrumbs() {
   }
   const last = crumbs.at(-1);
   const facts = last?.task ? taskCrumbFacts() : last?.shell && phoneWide.matches ? shellCrumbFacts() : null;
+  // A phone pins from the conversation's ⋮ page.
+  const session = last?.task && !phoneWide.matches ? taskSession() : null;
   const list = $('crumbs');
-  const signature = JSON.stringify([crumbs.map((crumb) => [crumb.label, !!crumb.open, !!crumb.task]), facts?.signature ?? null]);
+  const signature = JSON.stringify([crumbs.map((crumb) => [crumb.label, !!crumb.open, !!crumb.task]), facts?.signature ?? null, pinState(session)]);
   if (list.dataset.signature === signature) return;
   list.dataset.signature = signature;
   list.classList.toggle('single', crumbs.length === 1);
+  const onPin = list.contains(document.activeElement) && document.activeElement.dataset.role === 'pin';
   clear(list);
   crumbs.forEach((crumb, index) => {
     const current = crumb === last;
@@ -3870,8 +3974,10 @@ function renderCrumbs() {
           ? el('button', { type: 'button', class: 'crumb-link', on: { click: crumb.open } }, crumb.label)
           : current && facts
             ? el('span', { class: 'crumb-current', title: crumb.label, 'aria-current': 'page' }, el('span', { class: 'crumb-title' }, crumb.label), facts.element)
-            : el('span', { title: crumb.label, 'aria-current': current ? 'page' : null }, crumb.label)));
+            : el('span', { title: crumb.label, 'aria-current': current ? 'page' : null }, crumb.label),
+      current && session ? pinButton(session, 'task') : null));
   });
+  if (onPin) list.querySelector('[data-role=pin]')?.focus({ preventScroll: true });
 }
 
 /** The selected Project's name in the overview's trail: its folder's name, as everywhere else. */
@@ -4304,11 +4410,12 @@ function onTaskEvent(node, event) {
   state.taskTimer = setTimeout(() => void loadTask(), 200);
 }
 
-/** The task as the Hub sees it now, else as its history last said. */
+/** The task as the Hub sees it now, else as its history last said, else as HQ remembers a pinned one. */
 function taskSession() {
   const task = state.task;
   if (!task) return null;
-  return state.sessions.find((session) => session.node === task.node && session.session_id === task.session_id) ?? task.session;
+  return state.sessions.find((session) => session.node === task.node && session.session_id === task.session_id) ?? task.session
+    ?? state.pins?.get(keyOf(task)) ?? null;
 }
 
 function renderTaskHead() {
@@ -4350,7 +4457,8 @@ function renderTaskHead() {
   const background = backgroundView(session, task.backgroundDetails !== false);
   renderSessionState($('task-state'), session);
   // A phone's bar says the state under the task's title; it is drawn again only when that changes.
-  const crumbFacts = JSON.stringify([$('task-state').className, $('task-state').textContent, $('task-project').textContent]);
+  const pinned = pinState(session);
+  const crumbFacts = JSON.stringify([$('task-state').className, $('task-state').textContent, $('task-project').textContent, pinned]);
   if (crumbFacts !== state.crumbFacts) {
     state.crumbFacts = crumbFacts;
     renderCrumbs();
@@ -4364,6 +4472,11 @@ function renderTaskHead() {
   clear($('task-meta'));
   $('task-meta').append(...(state.phone?.facts(task, session, facts, work) ?? [...facts, ...work]));
   $('task-stop').hidden = !(session && sessionActions(session, online).stop);
+  $('task-pin').hidden = pinned === null;
+  $('task-pin').classList.toggle('is-pinned', pinned === true);
+  $('task-pin-label').textContent = t(pinned ? 'web.pins.unpin' : 'web.pins.pin');
+  const unpinnable = session && pinFailed(session, 'task');
+  setResult($('task-pin-result'), 'error', unpinnable?.text);
   const archived = session && isArchived(session);
   const archive = $('task-archive');
   archive.hidden = !session;
@@ -4372,6 +4485,7 @@ function renderTaskHead() {
   archive.title = session && !archived && !canArchive(session) ? t('notice.sessionArchiveBusy') : '';
 
   const note = [];
+  if (unpinnable) note.push({ tone: 'warn', text: unpinnable.text });
   if (archived) note.push({ tone: '', text: t(session.archive_reason === 'empty' ? 'web.archive.empty' : 'web.archive.marked') });
   if (task.error) note.push({ tone: 'warn', text: task.error });
   else if (session && !archived) {
@@ -7605,6 +7719,10 @@ $('task-send').addEventListener('click', (event) => {
 $('task-stop').addEventListener('click', () => {
   const session = taskSession();
   if (session) void steer(session, 'interrupt');
+});
+$('task-pin').addEventListener('click', () => {
+  const session = taskSession();
+  if (session) void changePin(session, 'task');
 });
 $('task-archive').addEventListener('click', () => {
   const session = taskSession();

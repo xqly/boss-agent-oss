@@ -39,7 +39,7 @@ function page(extra: string[] = []) {
   const functions = [
     'el', 'clear', 'setResult', 'waitingItems', 'visibleWaiting', 'renderNodes', 'nodeButton', 'waitingBadge', 'listInterns', 'internEntries', 'selectNode', 'openProject', 'renderScope', 'clearOverviewScope',
     'renderNavigation', 'overviewHash', 'overviewAddress', 'overviewState', 'restoreOverviewScope', 'showOverview', 'followHash', 'showView', 'setNavigationOpen',
-    'openLeader', 'syncWorkspaceTab', 'navigateWorkspaceTab', 'placeOf',
+    'openLeader', 'syncWorkspaceTab', 'navigateWorkspaceTab', 'placeOf', 'renderPinned', 'pinState', 'pinButton', 'pinFailed', 'knownSession',
     'onNavigationKey', 'onKey', 'loadOverview', 'scheduleOverview', 'rememberSessionProjects', 'visibleActivity',
     'fileLayerOpen', 'openFiles', 'closeFiles', 'fileEntryState', 'leaveFiles', ...extra,
   ];

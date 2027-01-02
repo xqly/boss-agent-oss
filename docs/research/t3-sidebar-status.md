@@ -60,6 +60,8 @@ dot when interrupted and a green dot when done
 - A finished report that leaves once it is read, as Done and Failed do, with the read
   kept on the server for every device, as HQ already did.
 - A request ahead of work, and work kept apart from a report.
+- Since 2027-01-02, pinned ones in a section of their own over the rest, whatever Leader and
+  Project they are of ([ADR-0059](../adr/0059-pinned-interns-stay-at-hand.md)).
 
 **Left out:**
 - The inbox across projects: the Boss wanted each intern under its Leader and Project.

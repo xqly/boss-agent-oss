@@ -187,6 +187,10 @@ export async function runAction(deps: CardDeps, userId: string, card: AssistantC
       const answer = await call({ method: 'POST', path: `${task()}/${action.type === 'task.archive' ? 'archive' : 'unarchive'}` });
       return done(answer, answer.status === 202 ? { pending: true } : undefined);
     }
+    case 'task.pin':
+      return done(await call({ method: 'POST', path: `${task()}/pin` }));
+    case 'task.unpin':
+      return done(await call({ method: 'POST', path: `${task()}/unpin` }));
     case 'task.message': {
       // As the task's own page sends it, with what rides on it: 200 when its Turn has started, 202 when the Leader has it but has not said so yet.
       const riding: Record<string, Json> = {};

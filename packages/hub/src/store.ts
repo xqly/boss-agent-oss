@@ -118,6 +118,18 @@ export interface TodoRow {
 /** Enough for a list kept by hand, and a bound on what one User can put on a shared Hub. */
 export const MAX_TODOS = 5000;
 
+/** A Session its User pinned (ADR-0059). Its Node says whose it is. */
+export interface PinRow {
+  node: string;
+  session_id: string;
+  pinned_at: number;
+  /** JSON: the Node's own summary of it, as the Hub last had it. */
+  session: string;
+}
+
+/** Far more than anyone keeps at hand, and a bound on what one User can put on a shared Hub. */
+export const MAX_PINS = 100;
+
 export class HubStoreError extends Error {
   constructor(message: string) {
     super(message);
@@ -499,6 +511,19 @@ MIGRATIONS.push(['notifications_off', 'activity_off'].map((column) => `
     WHEN 1 THEN json_insert(notifications_off, '$[#]', 'progress') ELSE '["progress"]' END;
   UPDATE users SET activity_off = json_insert(activity_off, '$[#]', 'progress')
     WHERE json_valid(activity_off) = 1 AND EXISTS (SELECT 1 FROM json_each(activity_off) WHERE value = 'output');
+`);
+
+// v25: the Sessions each User pinned (ADR-0059), `id` giving their order, with what the Hub last
+// knew of each: a pinned one stays listed while its Node is away, and long after it ended.
+MIGRATIONS.push(`
+  CREATE TABLE session_pins (
+    id INTEGER PRIMARY KEY,
+    node TEXT NOT NULL REFERENCES nodes (name) ON DELETE CASCADE,
+    session_id TEXT NOT NULL,
+    pinned_at INTEGER NOT NULL,
+    session TEXT NOT NULL,
+    UNIQUE (node, session_id)
+  );
 `);
 
 /** The column each surface's switched-off categories are kept in; never built from a request. */
@@ -1234,6 +1259,39 @@ export class HubStore {
   removeTodoStep(ownerId: string, todoId: string, stepId: string): boolean {
     if (!this.todo(ownerId, todoId)) return false;
     return this.db.prepare('DELETE FROM todo_steps WHERE id = ? AND todo_id = ?').run(stepId, todoId).changes > 0;
+  }
+
+  /* ── pinned Sessions ─────────────────────────────────────────────────── */
+
+  /** A User's pins, the first pinned first. */
+  pins(ownerId: string): PinRow[] {
+    return this.db.prepare(
+      'SELECT p.node, p.session_id, p.pinned_at, p.session FROM session_pins p JOIN nodes n ON n.name = p.node WHERE n.owner_id = ? ORDER BY p.id',
+    ).all(ownerId) as PinRow[];
+  }
+
+  pin(node: string, sessionId: string): PinRow | null {
+    return (this.db.prepare('SELECT node, session_id, pinned_at, session FROM session_pins WHERE node = ? AND session_id = ?').get(node, sessionId) as PinRow | undefined) ?? null;
+  }
+
+  /** Pins a Session after the others, or leaves it where it is when it is pinned already. */
+  addPin(ownerId: string, node: string, sessionId: string, session: string, now = Date.now()): PinRow {
+    return this.db.transaction(() => {
+      const kept = this.pin(node, sessionId);
+      if (kept) return kept;
+      if (this.pins(ownerId).length >= MAX_PINS) throw new HubStoreError('pin_limit');
+      this.db.prepare('INSERT INTO session_pins (node, session_id, pinned_at, session) VALUES (?, ?, ?, ?)').run(node, sessionId, now, session);
+      return this.pin(node, sessionId)!;
+    }).immediate();
+  }
+
+  removePin(node: string, sessionId: string): boolean {
+    return this.db.prepare('DELETE FROM session_pins WHERE node = ? AND session_id = ?').run(node, sessionId).changes > 0;
+  }
+
+  /** What a pinned Session is now. True when that is another thing than before. */
+  rememberPin(node: string, sessionId: string, session: string): boolean {
+    return this.db.prepare('UPDATE session_pins SET session = ? WHERE node = ? AND session_id = ? AND session <> ?').run(session, node, sessionId, session).changes > 0;
   }
 
   /* ── Project knowledge ───────────────────────────────────────────────── */

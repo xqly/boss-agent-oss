@@ -89,6 +89,11 @@ export const ACTIONS: ActionSpec[] = [
   { type: 'task.archive', description: 'Archive a task, with its side chats.', required: ['node', 'session_id'], direct: always },
   { type: 'task.unarchive', description: 'Bring an archived task back.', required: ['node', 'session_id'], direct: always },
   {
+    type: 'task.pin', description: 'Pin a task: the page keeps it at hand, above the others, whatever it is doing. Newly pinned ones go last; to move one there, unpin it and pin it again.',
+    required: ['node', 'session_id'], direct: always,
+  },
+  { type: 'task.unpin', description: 'Unpin a task; nothing else about it changes.', required: ['node', 'session_id'], direct: always },
+  {
     type: 'task.message', description: 'Send a task\'s agent a message, as the Operator does from the task\'s page; it starts an instruction. ' +
       'A model, reasoning effort, Codex work mode or skill given rides on it, as the page sends them.',
     required: ['node', 'session_id', 'text'], optional: ['model', 'reasoning_effort', 'work_mode', 'skill'], direct: always, directOnly: true,

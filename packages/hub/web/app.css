@@ -339,6 +339,12 @@ input[type=checkbox], input[type=radio] { flex: none; width: 16px; height: 16px;
 .crumb-title { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crumb-sub { display: none; }
 
+/* An Intern's pin (ADR-0059): an outline to press, filled once it is in. */
+:is(.crumbs, .session-name, .node-projects) .pin { flex: none; color: var(--muted); }
+:is(.crumbs, .session-name, .node-projects) .pin:hover { color: var(--text); }
+.pin.is-pinned > .icon, .phone-row-title > .icon { fill: currentColor; }
+.crumbs .pin { margin-left: 4px; }
+
 .toolbar { display: flex; align-items: center; gap: 4px; flex: none; min-width: 0; }
 .waiting-open { gap: 6px; padding: 0 10px; font-size: 13px; }
 /* The open view's own buttons, after its title: inline on a wide bar, a menu from ⋯ on a phone (below). */
@@ -800,6 +806,19 @@ div.confirm-row > .note { margin: 8px 0; }
 .intern-state.tone-settled, .workspace-tab-state.tone-settled { --sc: var(--hue-blue); --sc-ink: var(--live); }
 .intern-state.tone-neutral, .workspace-tab-state.tone-neutral { --sc: var(--muted); --sc-ink: var(--muted); }
 .node-projects .intern-entry.stale { color: var(--muted); }
+/* What the Boss pinned, over the Leaders: a heading, which leads nowhere, and its Interns as under a Project. */
+.pinned > h3 { display: flex; align-items: center; gap: 10px; min-height: var(--control-size); margin: 0; padding: 6px 8px; font-size: 13px; font-weight: 500; color: var(--muted); }
+/* A pin stands where the state does, for as long as the pointer is on the row, or the focus on the pin. */
+.intern { position: relative; }
+.node-projects .pin { position: absolute; top: 0; right: 0; display: flex; justify-content: center; width: 32px; min-width: 32px; opacity: 0; pointer-events: none; }
+.node-projects .pin:focus-visible { opacity: 1; }
+.intern:has(> .pin:focus-visible) .intern-state { visibility: hidden; }
+@media (hover: hover) {
+  .intern:hover > .pin { opacity: 1; pointer-events: auto; }
+  .intern:hover .intern-state { visibility: hidden; }
+  .intern:hover > .intern-entry { background: var(--sidebar-accent); color: var(--text); }
+}
+.intern > .result { margin: 2px 8px 8px; }
 .node-projects .intern-folder { display: block; padding: 6px 8px; font-weight: 500; line-height: calc(var(--control-size) - 12px); color: var(--muted); }
 .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 1.5px var(--muted); }
 .dot.online { background: var(--hue-green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--hue-green) 20%, transparent); }
@@ -1051,7 +1070,16 @@ fieldset > p { margin-bottom: 4px; }
 #sessions td { height: 60px; }
 #sessions td:is(.session, .state, .project, .origin) { vertical-align: top; }
 #sessions td.session { width: 100%; max-width: 0; min-width: min(200px, 42cqw); }
-#sessions td.session .label { display: block; overflow: hidden; text-overflow: ellipsis; }
+#sessions td.session .label { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The pin after the title shows under the pointer, and always once it is in. It looks 24px and takes a control's height, over the rest. */
+.session-name { display: flex; align-items: center; gap: 4px; }
+.session-name > .pin { position: relative; width: 24px; min-width: 24px; height: 24px; min-height: 24px; margin-block: -2px; }
+.session-name > .pin::after { content: ''; position: absolute; inset: calc((24px - var(--control-size)) / 2) -4px; }
+.session-name > .pin:not(.is-pinned, :focus-visible) { opacity: .5; }
+@media (hover: hover) {
+  .session-name > .pin:not(.is-pinned, :focus-visible) { opacity: 0; }
+  .sessions tr:hover .session-name > .pin { opacity: 1; }
+}
 #sessions td.state .session-badge { max-width: 100%; margin-block: -1px; vertical-align: top; }
 /* A Project is its folder's name; the full path is on hover. */
 #sessions td:is(.project, .origin) > span { max-width: 20ch; overflow: hidden; text-overflow: ellipsis; }
@@ -2091,7 +2119,7 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
  * One column of rows, the pages in a bar at the foot, and a conversation with the screen to itself.
  * phone.js draws what is not on a wide screen at all; `data-view` names the page that shows.
  */
-.phone-filter, .phone-nav, .phone-notice, .phone-rows, .open-tabs, .phone-icon, .when-more, .task-dismiss, .rail-title-task, .card-kind, .file-named, .file-more, .file-menu { display: none; }
+.phone-filter, .phone-nav, .phone-notice, .phone-rows, .open-tabs, .phone-icon, .when-more, .task-pin, #task-pin-result, .task-dismiss, .rail-title-task, .card-kind, .file-named, .file-more, .file-menu { display: none; }
 .phone-back:not([data-kind=back]) .when-back, .phone-back:not([data-kind=close]) .when-close { display: none; }
 
 @media (max-width: 760px) {
@@ -2193,6 +2221,7 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
   .phone-row-title { font-size: 15px; font-weight: 600; line-height: 21px; }
   .phone-row-words { margin-top: 2px; font-size: 13px; line-height: 19px; }
   .phone-row-words.lines-3 { -webkit-line-clamp: 3; }
+  .phone-row-title > .icon { display: inline-block; width: 14px; height: 14px; margin-right: 5px; vertical-align: -1px; color: var(--muted); }
   .phone-row:is(.is-idle, .is-quiet, .is-exited) .phone-row-title { font-weight: 500; }
   .phone-row:is(.is-idle, .is-quiet, .is-exited) .phone-row-words { color: var(--muted); }
   .phone-row-facts { display: flex; align-items: center; margin-top: 3px; overflow: hidden; font-size: 12px; line-height: 17px; color: var(--muted); white-space: nowrap; }
@@ -2215,6 +2244,7 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
   .phone-row.one-line .phone-row-open { display: flex; align-items: center; gap: 10px; height: var(--control-size); padding-block: 0; }
   .phone-row.one-line .phone-row-title { display: block; flex: 1; min-width: 0; font-weight: 400; white-space: nowrap; text-overflow: ellipsis; }
   .phone-row.one-line .phone-age { flex: none; font-size: 12px; color: var(--muted); }
+  .phone-row.one-line.away .phone-row-title { color: var(--muted); }
 
   /*
    * A management page's table, one row to a line of the screen as the Interns are (ADR-0057): its name and
@@ -2560,8 +2590,9 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
   .task-summary .session-actions .icon { display: block; width: 20px; height: 20px; }
   .task-summary .session-actions .side-count { position: absolute; top: 2px; left: calc(50% + 8px); min-width: 16px; padding: 0 4px; font: 600 10px/16px var(--sans); }
   #task-stop:not([hidden]) ~ #task-archive { display: none; }
-  .task-summary > #task-archive-result { order: 2; }
-  .task-summary > #task-archive-result:empty { display: none; }
+  #task-pin-result { display: block; }
+  .task-summary > :is(#task-pin-result, #task-archive-result) { order: 2; }
+  .task-summary > :is(#task-pin-result, #task-archive-result):empty { display: none; }
   .task-summary > .task-facts { order: 3; }
   .app.panel-sheet:not(.side-open) .session-facts { gap: 9px; margin-top: 12px; }
   .app.panel-sheet:not(.side-open) .session-fact { grid-template-columns: 76px minmax(0, 1fr); gap: 12px; margin: 0; padding: 0; border: 0; }
