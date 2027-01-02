@@ -4,6 +4,7 @@ description: One quiet page for a whole fleet of coding agents, in Paperclip's n
 colors:
   ground: "#ffffff"
   panel: "#ffffff"
+  float: "#ffffff"
   recess: "#f5f5f5"
   ink: "#0a0a0a"
   muted: "#737373"
@@ -29,6 +30,7 @@ colors:
   hue-gold: "#eab308"
   ground-night: "#171717"
   panel-night: "#171717"
+  float-night: "#212121"
   recess-night: "#262626"
   ink-night: "#fafafa"
   muted-night: "#a1a1a1"
@@ -196,10 +198,14 @@ components:
     backgroundColor: "{colors.panel}"
     borderColor: "{colors.border}"
     width: "320px"
-  account-menu:
-    backgroundColor: "{colors.panel}"
+  menu:
+    backgroundColor: "{colors.float}"
+    borderColor: "{colors.border}"
+    rounded: "{rounded.xl}"
+    padding: "5px"
+  menu-row:
     rounded: "{rounded.md}"
-    width: "280px"
+    padding: "6px 7px"
   bubble-own:
     backgroundColor: "{colors.hue-blue}"
     textColor: "#ffffff"
@@ -251,7 +257,8 @@ A colourless workbench with one hue per state.
 
 ### Neutral
 - **Ground** (`ground`; night `ground-night`): the page behind the work, and the bar.
-- **Panel** (`panel`): cards, tables, the right panel and popovers. Equal to the ground: a panel is separated by its border, not by a fill.
+- **Panel** (`panel`): cards, tables and the right panel. Equal to the ground: a panel is separated by its border, not by a fill.
+- **Float** (`float`): what opens over the page, a list or a menu. White by day, and a step lighter than the ground at night, where a shadow is hardly seen.
 - **Recess** (`recess`): code, hover fills, the idle chip, the setup tip and a confirm row.
 - **Ink** (`ink`): primary text.
 - **Muted** (`muted`): secondary text: labels, meta, timestamps, placeholders, section labels.
@@ -331,7 +338,7 @@ One shell on CSS grid, the height of the screen. Only the work scrolls.
   - **Activity** is a page of its own, and Properties are a conversation's ⋯ page over the whole screen.
   - **Back** closes what lies over the page, then goes to the page before, and leaves the app only from the whole list.
 - **A phone folds its bars while the Boss reads**, in portrait or landscape (≤760px wide, or ≤500px tall on a touch screen). The work runs under the bar and the tabs and starts below them. Scrolled by the Boss more than 40px either way, the bar folds into a 32px strip that names the page, and on a phone on its side the tabs slide away and the box to write in keeps its words and Send; upright, it is one line already. The page's own scrolling (following a reply, opening at the newest, Jump to latest) never folds them. They come back at the page's home end (a conversation's newest message, a list's top), on a tap on the strip or the box, and on another page or tab. A Terminal never folds; nothing folds under a sheet, the drawer, side chats or a file. The fold slides for 0.2s unless motion is reduced.
-- **Narrow or touch (`any-pointer: coarse`), any width:** standalone controls use the shared `--control-size` of 44px, and fields use `--field-font-size` of 16px. Desktop controls use 36px and 14px respectively. Component selectors retain these variables so they cannot undo touch sizing. Inline file references keep the surrounding sentence's metrics and wrap with it.
+- **Narrow or touch (`any-pointer: coarse`), any width:** standalone controls use the shared `--control-size` of 44px, and fields use `--field-font-size` of 16px. Desktop controls use 36px and 14px respectively. Component selectors retain these variables so they cannot undo touch sizing. A finger's press flashes in the ink at 10%, not in the browser's blue. Inline file references keep the surrounding sentence's metrics and wrap with it.
 - **Lists:** every list is a table with its header row. A phone has rows of its own instead, for [the Interns](#interns-on-a-phone-signature-component) and for [the Leaders and the Projects](#leaders-and-projects-on-a-phone). The rows of a table are one height: 48px where a cell has one line, 60 where it has two, 72 where it has three, and 36 for the header. The second line of a cell is 13px and muted. What does not fit its line is cut with an ellipsis, and the whole of it shows on hover. When the columns do not fit the table's own container it scrolls sideways inside its panel: the name column stays pinned at the left edge and the actions at the right, each behind a hairline. A column is left out only where it says the same on every row or nothing on any, and rows never stack into blocks. While the whole table fits, a row's actions are its buttons; once it would scroll, a row with more than one folds them into a ⋯. The table is measured with its buttons showing, and the viewport width alone never decides.
 
 The overview's work runs in priority order: **Awaiting your call**, while it holds a card, then **New conversation**, then **Interns**. On a phone it is the Interns alone, those that await the Boss's call first; New conversation is ＋'s page.
@@ -353,7 +360,8 @@ Flat and bordered. Surfaces separate by a one-pixel border and the sidebar's fil
 - **xs** (`0 1px 2px rgb(0 0 0 / .05)`): outline buttons and fields, as Paperclip's.
 - **sm** (`0 1px 3px …/.1, 0 1px 2px -1px …/.1`): a waiting card while it can be answered, the sign-in box, a task's request panel and Jump to latest.
 - **Composer** (`0 2px 8px -2px …/.07, 0 12px 32px -8px …/.12`): the box to write in, on day only.
-- **md** (`0 4px 6px -1px …/.1, 0 2px 4px -2px …/.1`): the account menu and the phone drawer.
+- **md** (`0 4px 6px -1px …/.1, 0 2px 4px -2px …/.1`): the phone drawer.
+- **Float** (`0 2px 6px -2px …/.08, 0 12px 28px -6px …/.16`): every list and menu that opens over the page.
 - **Reminder ring** (`0 0 0 2px` waiting violet, over sm): a card whose reminder has fired.
 - **Focus halo** (`0 0 0 3px` ring at 50%): a focused field.
 
@@ -364,7 +372,7 @@ Night values use darker alphas of the same shapes.
 
 ## Shapes
 
-Paperclip's scale on an 8px base: **sm** 4.8px (code, menu items), **md** 6.4px (buttons, fields, option rows), **lg** 8px (cards, tables, nav items, the setup tip), **xl** 11.2px (the sign-in box), **2xl** 14.4px (the Boss's message bubble), and **full** for chips, counts, dots and round icon-only buttons. A button with a word is never a pill. The recurring mark is the small filled circle: 6–8px dots for Leader presence, intern state, feed tone and the link pill. A waiting card carries a 3px violet edge flush with its left side.
+Paperclip's scale on an 8px base: **sm** 4.8px (code, checkboxes), **md** 6.4px (buttons, fields, the rows of a list or a menu, a question's options), **lg** 8px (cards, tables, nav items, the setup tip), **xl** 11.2px (the sign-in box, lists and menus), **2xl** 14.4px (the Boss's message bubble), and **full** for chips, counts, dots and round icon-only buttons. A button with a word is never a pill. The recurring mark is the small filled circle: 6–8px dots for Leader presence, intern state, feed tone and the link pill. A waiting card carries a 3px violet edge flush with its left side.
 
 ## Mark
 
@@ -395,8 +403,18 @@ Paperclip's: compact, uniform, and labelled plainly, each doing exactly one thin
 ### Inputs / Fields
 - **Style:** transparent (white at 4.5% on night), input border, 6.4px radius, at least the shared control size, the xs shadow, the label above at 13px 500. Fields use the shared field font size and may shrink within their grid column; hidden model fields leave no empty label cell.
 - **Focus:** the border turns the ring with a 3px halo of the ring at 50%; no outline.
-- **Selects** keep their native arrow: a drawn one would need a `data:` image, which the CSP forbids. Those of a settings page are 240px wide, each as wide as the next.
-- **Checkboxes and radios:** native, 16px, tinted the primary.
+- **Selects** are fields with a small chevron at the end, drawn by two gradients, since the CSP forbids a `data:` image. A value too long for its box ends in an ellipsis. While its list is open the border turns the ring, with no halo. Those of a settings page are 240px wide, each as wide as the next; a filter over a table is 160px.
+- **Checkboxes and radios:** 16px, drawn by the page: an edge in muted ink, 4.8px corners or round, and once chosen filled with the primary, with a tick or a dot in the primary ink. A name beside one is pressed with it.
+
+### Lists & Menus
+What opens over the page is one thing everywhere: a select's list, the account menu, a phone's ⋮ and the skills under a `/` ([ADR-0060](./docs/adr/0060-the-page-draws-its-own-lists.md)).
+- **Panel:** the float fill, a border, 11.2px radius, the float shadow and 5px inside. Nothing dims the page behind it.
+- **Rows:** the shared control size high, 6.4px radius, 14px (15px on a phone), their words in line with those in the box above. One row is lit, the ink at 7%: the one that Enter takes. The arrows and the mouse move the same light. The chosen row ends in a tick.
+- **Groups** are set off by a hairline, with their name over them, 12px and muted.
+- **A list says each choice once.** What only names an empty select, as *Choose a Leader*, is in the box and not in the list. In a conversation's box the choice it has now keeps its own place in the order.
+- **Place:** 4px under its box from the box's left edge, and at least as wide as the box; over it where there is no room under. It is 400px wide at most and keeps 12px from the screen's sides, and a name longer than that wraps. One too long for either side takes the larger and scrolls. The skills are as wide as the box they are written in, and stand over it, or under the line where the bar leaves no room.
+- **Opening and closing:** a press anywhere on a select's label opens its list, and another closes it, as do Escape, a press elsewhere and, on a phone, Back. None of them does anything else. News that comes meanwhile leaves an open list as it is.
+- **Without it:** a browser that cannot draw a select's list opens the system's own from the same box.
 
 ### Cards / Containers
 - **Corner style:** 8px. **Background:** the panel. **Border:** 1px border. **Shadow:** none, except a waiting card.
@@ -410,7 +428,7 @@ Paperclip's: compact, uniform, and labelled plainly, each doing exactly one thin
 - **Section labels:** the nav label style, 16px apart.
 - **Breadcrumbs:** in the bar, the page's one heading. The overview reads **Workspace › its scope** (**Workspace › Leader › Project** for a Project); a task reads **Workspace › Leader › Project › Title**; a Terminal reads **Workspace › Leader › its folder · command**; a Leader's details read **Your Leaders › its details**. Every step before the last is a button to its own list: Workspace to every Leader, a Leader to its overview, a Project to its own. A task's Title opens its Properties, and its pin stands right after it; a phone has that on the ⋯ page. A management view is its one title. Crumbs are separated by a 14px chevron and cut with an ellipsis, the title last and keeping at least 10em; the current one is in full ink, 600, with `aria-current="page"`. The view's heading stays in the work for screen readers only, and takes focus when the view opens.
 - **The view's own buttons** stand in the bar after the trail, all ghost at 13px: Browse files and New terminal on the overview, Side chats on a task, a Terminal's state, Copy, Paste and Close terminal, Add project, Add Leader, Refresh and Help where a view has them. On a phone they are the ⋯ menu.
-- **Account controls:** the account name, the version and Sign out, in a native popover from the account button (6.4px radius, the md shadow) at every width, which Escape or a click outside closes. Without popover support they stay inline. On a phone they end the menu, under Your account.
+- **Account controls:** the account name, the version and Sign out, in a [menu](#lists--menus) from the account button at every width, 280px wide, which Escape or a click outside closes. Without popover support they stay inline. On a phone they end the menu, under Your account.
 
 ### Waiting Card (signature component)
 The request for the Boss, and the reason the page exists.
@@ -418,11 +436,11 @@ The request for the Boss, and the reason the page exists.
 - Agent text sits in recess `pre` blocks; the full tool input folds behind a `details` summary.
 - The answer row sits below a border and holds three buttons: Approve once (primary), Approve for this intern, and Reject (danger, sends no reason). The two Approve buttons stand 16px apart, so one slip cannot turn one into the other. When the agent said what approving for the whole internship would grant, a muted line names it, with the rule in mono.
 - The rarer answers fold behind "Reject with a reason, or cancel".
-- Questions and forms use fieldsets of option rows and an "other" field. A Terminal-origin card says the terminal is asking too, and that whichever is answered first wins.
+- A question is its name, its words and its options, in no frame of their own. An option is a row pressed anywhere: its box, its words and, muted under them, what they mean. The pointer's row and the chosen ones are on the recess. An "other" field follows. A Terminal-origin card says the terminal is asking too, and that whichever is answered first wins.
 - **Order:** answerable cards first, soonest to expire on top; then expired; then stale; answered last. The overview lists and counts only cards for the selected Leader, Project or Repository. The top bar counts all Leaders and opens the full list.
 - **States:** *reminded* adds the violet ring. *expired* goes flat with an input-border edge, and Approve once loses its fill. *stale* (Leader offline) goes flat; the request and its disabled buttons fade to 50% while the head and the amber explanation stay at full strength. *done* goes flat, folds its answer row, and shows its outcome as a state-coloured result line with a Dismiss button.
 - **Keyboard:** each card is a focusable, labelled `article` with a `#card-…` address. j and k move between open cards; on a card, a is Approve once and d is Reject. No single key grants a whole internship.
-- **On a phone** the list has no cards: a request is a row there, and its card stands in its conversation, straight over the box with no panel round it. The headline opens with the request's kind; the meta line goes, since the bar names the intern and its Project; the answers share one row, Reject at the narrow end; "Reject with a reason, or cancel" and the full input are two quiet links on one line under them. A question's options stand as close as their words allow, and a press anywhere on one takes it.
+- **On a phone** the list has no cards: a request is a row there, and its card stands in its conversation, straight over the box with no panel round it. The headline opens with the request's kind; the meta line goes, since the bar names the intern and its Project; the answers share one row, Reject at the narrow end; "Reject with a reason, or cancel" and the full input are two quiet links on one line under them. A question's options stand as close as their words allow.
 - **Arrival:** it slides up 8px and fades in over 0.45s.
 
 ### Intern State
@@ -537,11 +555,11 @@ Projects, Leader management, Message channels, Notifications, System status, Hel
 - **Forms** are as wide as what they ask for: Add Leader and Create account hold one name field beside their button, and Add project is one column: the Leader, then its folders under the path box, which names the folder to add until another path is typed. Add Leader opens from the bar's **Add Leader**, as Add project does from **Add project**, and stands open while there is no Leader yet.
 - **Settings** are rows of 48px with a hairline under each: the choice's name in a 224px column, then its select, its checkbox or its button. The Secretary's follow under a heading of their own, and end with a table of what it used. On a phone each period of that table is a row: the period and its cost, over the other numbers with their names.
 - **A Leader's agents** are one bordered row each, 8px apart: a 28px tile, the name over its version and state, and at the end its buttons and its switch.
-- **Notifications** (推送) is Management's item after Message channels: its title and Help in the bar, then its four groups, each a heading over its own table of *Category*, *Activity* and *Channels*, which stand at the same places in all four. A row is the category's name and a native checkbox for each surface; a change saves at once and is announced. A category that cannot be switched off says *Always* instead, and one that never appears on a surface has a dash there. What each category holds is Help's to say, not the view's.
+- **Notifications** (推送) is Management's item after Message channels: its title and Help in the bar, then its four groups, each a heading over its own table of *Category*, *Activity* and *Channels*, which stand at the same places in all four. A row is the category's name and a checkbox for each surface; a change saves at once and is announced. A category that cannot be switched off says *Always* instead, and one that never appears on a surface has a dash there. What each category holds is Help's to say, not the view's.
 
 ### Todos
 The User's own list, a management view with no panel: under the bar, one row to add by (the field, named *New todo*, and the primary **Add**), and the open Todos, newest first, in a bordered list with border dividers.
-- **A row:** a native checkbox named by the Todo's title, inside a label with the shared control target size; the title in 14px, with up to three lines of its notes muted under it; its age, the full time on hover. **Plan**, **Edit** and **Delete**, all ghost and Delete in red, stand at the end of the title's line, after the age, at the shared control size. Each conversation a Todo started shows its prompt on one line, and has *View conversation* at its end. On a phone the list runs from edge to edge with its titles at 15px; the three fold behind a ⋯ (named Actions) that opens them under the words, the age moves below the title, and › stands for *View conversation*.
+- **A row:** a checkbox named by the Todo's title, inside a label with the shared control target size; the title in 14px, with up to three lines of its notes muted under it; its age, the full time on hover. **Plan**, **Edit** and **Delete**, all ghost and Delete in red, stand at the end of the title's line, after the age, at the shared control size. Each conversation a Todo started shows its prompt on one line, and has *View conversation* at its end. On a phone the list runs from edge to edge with its titles at 15px; the three fold behind a ⋯ (named Actions) that opens them under the words, the age moves below the title, and › stands for *View conversation*.
 - **Ticking** moves the Todo at once, and focus stays where it stood in the list it left. Done Todos fold under **Done** and their count, the most recently done first, struck through and muted.
 - **Edit** turns the row into its form: Title, Notes, **Save** (primary) and Cancel; Escape cancels. Another device's change redraws around an open form, never through it, so its words, caret and input method stay put.
 - **Delete** asks in a recess row under it, with Delete and Keep; left alone, it withdraws after 15 seconds.

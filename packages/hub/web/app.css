@@ -17,6 +17,10 @@
 :root {
   --bg: #ffffff;
   --panel: #ffffff;
+  /* What opens over the page: a menu, a list of choices. Lighter than the ground at night, where a shadow is not seen. */
+  --float: #ffffff;
+  /* The row of a list that Enter or a press would take. */
+  --lit: color-mix(in srgb, var(--text) 7%, transparent);
   --sunken: #f5f5f5;
   --text: #0a0a0a;
   --muted: #737373;
@@ -48,6 +52,7 @@
   --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / .05);
   --shadow-sm: 0 1px 3px 0 rgb(0 0 0 / .1), 0 1px 2px -1px rgb(0 0 0 / .1);
   --shadow-md: 0 4px 6px -1px rgb(0 0 0 / .1), 0 2px 4px -2px rgb(0 0 0 / .1);
+  --shadow-float: 0 2px 6px -2px rgb(0 0 0 / .08), 0 12px 28px -6px rgb(0 0 0 / .16);
 
   --radius-sm: 4.8px;
   --radius-md: 6.4px;
@@ -111,6 +116,7 @@
   :root {
     --bg: #171717;
     --panel: #171717;
+    --float: #212121;
     --sunken: #262626;
     --text: #fafafa;
     --muted: #a1a1a1;
@@ -133,6 +139,7 @@
     --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / .3);
     --shadow-sm: 0 1px 3px 0 rgb(0 0 0 / .4), 0 1px 2px -1px rgb(0 0 0 / .4);
     --shadow-md: 0 4px 6px -1px rgb(0 0 0 / .45), 0 2px 4px -2px rgb(0 0 0 / .45);
+    --shadow-float: 0 2px 6px -2px rgb(0 0 0 / .4), 0 12px 28px -6px rgb(0 0 0 / .6);
     --term-bg: #171717;
     --term-fg: #e5e5e5;
     --term-cursor: #e5e5e5;
@@ -161,7 +168,8 @@
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; background: var(--bg); color: var(--text); overflow-wrap: anywhere; }
+/* A finger's press flashes in the page's own grey: the browser's is blue. */
+body { margin: 0; background: var(--bg); color: var(--text); overflow-wrap: anywhere; -webkit-tap-highlight-color: color-mix(in srgb, var(--text) 10%, transparent); }
 h1 { margin: 0; }
 h2 { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; line-height: 20px; margin: 32px 0 12px; }
 h1, h2, h3 { text-wrap: balance; }
@@ -205,12 +213,100 @@ input[type=text], input[type=password], input:not([type]), select, textarea {
   box-shadow: var(--shadow-xs);
   transition: border-color .15s, box-shadow .15s;
 }
-select { background-color: var(--bg); }
-@media (prefers-color-scheme: dark) { select { background-color: #1f1f1f; } }
-input:focus, select:focus, textarea:focus { outline: none; border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent); }
+input:focus, textarea:focus, select:focus-visible { outline: none; border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent); }
 ::placeholder { color: var(--muted); opacity: 1; }
 textarea { resize: vertical; line-height: 1.5; }
-input[type=checkbox], input[type=radio] { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
+
+/*
+ * A box to tick, and one of several: a field's edge, and the primary once it is chosen. The mark is an icon's line as
+ * a shape, for the CSP allows no `data:` image.
+ */
+input:is([type=checkbox], [type=radio]) {
+  appearance: none; flex: none; display: inline-grid; place-content: center; width: 16px; height: 16px; margin: 0;
+  border: 1px solid var(--muted); border-radius: var(--radius-sm); background: var(--bg); cursor: pointer;
+  transition: background-color .15s, border-color .15s, box-shadow .15s;
+}
+input[type=radio] { border-radius: 50%; }
+input:is([type=checkbox], [type=radio]):checked { border-color: var(--primary); background: var(--primary); }
+input:is([type=checkbox], [type=radio]):checked::before { content: ''; width: 14px; height: 14px; background: var(--primary-ink); }
+input[type=checkbox]:checked::before { clip-path: path('M11.05 2.88A.88 .88 0 0 1 12.29 4.12L5.87 10.54A.88 .88 0 0 1 4.63 10.54L1.71 7.62A.88 .88 0 0 1 2.95 6.38L5.25 8.68Z'); }
+input[type=radio]:checked::before { clip-path: circle(3px); }
+input:is([type=checkbox], [type=radio]):disabled { opacity: .5; cursor: not-allowed; }
+
+/* ── A choice: the box that says it, and the list it opens (ADR-0060) ───── */
+
+/* The box is a field's, its arrow two gradients: a select has no ::after, and the CSP allows no `data:` image. */
+select {
+  --arrow: var(--muted);
+  --arrow-at: 12px;
+  appearance: none; padding-right: 32px; color: var(--text); text-overflow: ellipsis; cursor: pointer;
+  background:
+    linear-gradient(to top right, transparent calc(50% - 1.1px), var(--arrow) calc(50% - .7px) calc(50% + .7px), transparent calc(50% + 1.1px)) right calc(var(--arrow-at) + 4px) center / 4px 4px no-repeat,
+    linear-gradient(to top left, transparent calc(50% - 1.1px), var(--arrow) calc(50% - .7px) calc(50% + .7px), transparent calc(50% + 1.1px)) right var(--arrow-at) center / 4px 4px no-repeat,
+    var(--bg);
+  transition: background-color .15s, border-color .15s, box-shadow .15s;
+}
+
+/* Where the browser lets the page draw the list (Chrome and Android's WebView 135, Safari 27); elsewhere it opens the system's. */
+@supports (appearance: base-select) {
+  select, ::picker(select) { appearance: base-select; }
+  select::picker-icon { display: none; }
+  /* A line that is cut ends in an ellipsis: in this look a select is a flex box, where text-overflow does nothing. */
+  select {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; word-break: break-all;
+    white-space: normal; padding-block: 0; line-height: calc(var(--control-size) - 2px); background-color: var(--input-fill);
+  }
+  /* The list under it says that it is open: the box keeps to its edge. */
+  select:open { border-color: var(--ring); }
+
+  /*
+   * Under its box from the box's left edge, else wherever the screen has the width for it, else over the box. One too
+   * tall for either side takes the larger and scrolls. Chrome tries no more than five places after the first.
+   */
+  ::picker(select) {
+    box-sizing: border-box; width: max-content; min-width: anchor-size(width); max-width: min(400px, calc(100vw - 24px)); max-height: none;
+    margin: 4px 0; padding: 5px; border: 1px solid var(--line); border-radius: var(--radius-xl);
+    background: var(--float); color: var(--text); box-shadow: var(--shadow-float);
+    font-size: 14px; font-weight: 400; line-height: 20px; word-break: normal; cursor: default;
+    overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--ring) transparent;
+    position-area: block-end span-inline-end; position-try-order: normal;
+    position-try-fallbacks: --under-anywhere, flip-block, --over-anywhere, --under-tall, --over-tall;
+  }
+  @position-try --under-anywhere { position-area: block-end span-all; margin: 4px 12px; }
+  @position-try --over-anywhere { position-area: block-start span-all; margin: 4px 12px; }
+  @position-try --under-tall { min-height: calc(50dvh - 48px); max-height: stretch; margin: 4px 0 8px; }
+  @position-try --over-tall { position-area: block-start span-inline-end; max-height: stretch; margin: 8px 0 4px; }
+  @media (max-width: 760px) {
+    @position-try --under-tall { position-area: block-end span-all; min-height: calc(50dvh - 48px); max-height: stretch; margin: 4px 12px 8px; }
+    @position-try --over-tall { position-area: block-start span-all; max-height: stretch; margin: 8px 12px 4px; }
+  }
+
+  option {
+    display: flex; align-items: center; gap: 16px; min-height: var(--control-size); padding: 6px 7px; border-radius: var(--radius-md);
+    background: none; white-space: normal; text-wrap: balance; overflow-wrap: anywhere; cursor: pointer;
+  }
+  option:focus-visible { outline: none; }
+  /* One row is lit, the one Enter takes: the mouse gives the row it moves onto the focus (choices.js). */
+  option:focus { background: var(--lit); }
+  option:disabled { opacity: .5; cursor: not-allowed; }
+  /* The chosen one is ticked at the row's end, in the line of the page's own icons. */
+  option::checkmark {
+    content: ''; order: 1; flex: none; width: 16px; height: 16px; margin-left: auto; background: currentColor;
+    clip-path: path('M12.8 3.47A.75 .75 0 0 1 13.86 4.53L6.53 11.86A.75 .75 0 0 1 5.47 11.86L2.14 8.53A.75 .75 0 0 1 3.2 7.47L6 10.27Z');
+  }
+  /* A group is set off by a hairline on either side; the browser sets its name in by half a letter, 6px. */
+  optgroup { padding: 0 1px; font-size: 12px; font-weight: 500; line-height: 28px; color: var(--muted); }
+  optgroup > option { margin-inline: -1px; font-size: 14px; font-weight: 400; line-height: 20px; color: var(--text); }
+  :is(option:not([hidden]), optgroup) + optgroup { margin-top: 5px; padding-top: 4px; border-top: 1px solid var(--line); }
+  optgroup:has(+ option) { margin-bottom: 5px; padding-bottom: 5px; border-bottom: 1px solid var(--line); }
+  @media (max-width: 760px), (any-pointer: coarse) { option, optgroup > option { font-size: 15px; } }
+}
+@media (hover: hover) { select:where(:hover:not(:disabled)) { background-color: var(--sunken); } }
+/* Colours of the system's own, as Windows' high contrast has: its controls say what is chosen, and a drawn mark would not. */
+@media (forced-colors: active) {
+  select, input:is([type=checkbox], [type=radio]) { appearance: auto; background-image: none; }
+  input:is([type=checkbox], [type=radio]):checked::before { content: none; }
+}
 
 .muted { color: var(--muted); }
 .aside { color: var(--muted); font-size: 13px; }
@@ -259,7 +355,7 @@ input[type=checkbox], input[type=radio] { flex: none; width: 16px; height: 16px;
 .login-box button.primary { min-height: max(40px, var(--control-size)); margin-top: 4px; }
 .check { display: flex; gap: 8px; align-items: center; min-height: var(--control-size); color: var(--muted); cursor: pointer; }
 .language { display: flex; gap: 8px; align-items: center; justify-self: end; color: var(--muted); font-size: 13px; }
-.language select, .topbar select { width: auto; min-height: var(--control-size); padding: 2px 8px; }
+.language select { width: 132px; }
 
 /* ── Frame: a full-height sidebar, a bar over the work, and the work scrolling under it ── */
 
@@ -552,7 +648,7 @@ body.panel-dragging { cursor: col-resize; user-select: none; }
 :is(.section-head, .agents-group-head) > .ghost:last-child { margin-right: -15px; }
 .status-section > h3 { display: flex; align-items: center; min-height: 36px; margin: 0 0 12px; }
 .filter { display: flex; flex-wrap: wrap; max-width: 100%; gap: 8px; align-items: center; color: var(--muted); font-size: 13px; }
-.filter select { width: auto; min-height: var(--control-size); padding: 2px 8px; color: var(--text); }
+.filter select { width: 160px; }
 
 /* ── Account setup and server details ───────────────────────────────────── */
 
@@ -684,7 +780,7 @@ div.confirm-row > .note { margin: 8px 0; }
 .status-chart-controls { justify-content: flex-start; gap: 8px 16px; }
 .section-head.status-chart-controls h3 { margin-right: auto; }
 .status-chart-controls label { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--muted); font-size: 13px; }
-.status-chart-controls select { width: 160px; color: var(--text); }
+.status-chart-controls select { width: 160px; }
 .trend-grid-layout { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 16px; }
 .trend-chart { min-width: 0; margin: 0; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); }
 .trend-chart h4 { font-size: 15px; line-height: 20px; margin: 0 0 4px; }
@@ -891,14 +987,24 @@ details summary:hover { color: var(--text); }
 /* Folded at a card's foot, its words end as far from the edge as anything else would. */
 @media (min-width: 761px) { :is(.card, .metric-panel) > details:last-child:not([open]) { margin-bottom: -8px; } }
 
-fieldset { min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-md); margin: 12px 0 0; padding: 10px 12px 12px; display: grid; gap: 4px; }
-legend { font-weight: 600; padding: 0 6px; }
-fieldset > p { margin-bottom: 4px; }
-.option { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-items: center; padding: 6px 8px; margin: 0 -8px; border-radius: var(--radius-md); }
-.option:hover { background: var(--sunken); }
-.option > input { align-self: center; }
-.option > label { cursor: pointer; min-height: var(--control-size); display: flex; align-items: center; overflow-wrap: anywhere; }
-.option .desc { grid-column: 2; color: var(--muted); font-size: 13px; }
+/* A question: its name, its words and its choices, in no box of their own. */
+fieldset { display: grid; gap: 2px; min-width: 0; margin: 14px 0 0; padding: 0; border: 0; }
+.card > fieldset + fieldset { margin-top: 18px; }
+legend { padding: 0; font-weight: 600; }
+.question-body { margin-bottom: 4px; }
+/* A choice is a row, pressed anywhere: its box, its words, and under them what they mean. */
+.option {
+  position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-items: start;
+  margin: 0 -8px; padding: 8px; border-radius: var(--radius-md);
+}
+.option:has(> input:checked) { background: var(--sunken); }
+@media (hover: hover) { .option:hover { background: var(--sunken); } }
+.option > input { margin-top: 2px; }
+.option > label { line-height: 20px; overflow-wrap: anywhere; cursor: pointer; }
+.option > label::after { content: ''; position: absolute; inset: 0; }
+.option .desc { grid-column: 2; margin-top: 2px; color: var(--muted); font-size: 13px; line-height: 18px; }
+.option .desc > :last-child { margin-bottom: 0; }
+.option .desc a { position: relative; z-index: 1; }
 .other { margin-top: 6px; }
 
 /* ── Settings: each choice's name beside its control ─────────────────── */
@@ -1408,6 +1514,8 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
   :is(.takeover, .side-requests) { scroll-padding-bottom: 8rem; }
   :is(.takeover, .side-requests) .card:first-child:not(:has(> .more[open])) > .card-foot {
     position: sticky; bottom: 0; z-index: 1; margin-bottom: -12px; padding-bottom: 12px; background: var(--panel);
+    /* As wide as the choices that pass behind it, which reach past the card's words. */
+    box-shadow: -8px 0 var(--panel), 8px 0 var(--panel);
   }
 }
 
@@ -1452,31 +1560,28 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
 /* Model, effort and permissions are the mode's peers. */
 .composer-settings { display: contents; }
 .composer-options > *, .composer-settings > * { flex: none; }
-/* A chip: the choice's name, then its value. */
+/* A chip: the choice's name, then its value. Its list opens from the chip's edge, not from the value's. */
 .composer-field {
-  position: relative; display: inline-flex; align-items: center; gap: 6px; height: var(--control-size); padding-left: 12px;
+  anchor-name: --chip; anchor-scope: --chip; position: relative; display: inline-flex; align-items: center; gap: 6px; height: var(--control-size); padding-left: 12px;
   border: 1px solid var(--line-strong); border-radius: var(--radius-full);
   font-size: 12px; color: var(--muted); white-space: nowrap; cursor: pointer;
   transition: background-color .15s, border-color .15s, color .15s;
 }
 .composer-field:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
-.composer-field:focus-within { border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent); }
+.composer-field:has(select:is(:focus-visible, :open)) { border-color: var(--ring); }
+.composer-field:has(select:focus-visible) { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent); }
 .composer-field select {
-  appearance: none; width: auto; min-width: 0; max-width: 16em; height: 100%; min-height: 0; padding: 0 28px 0 0;
-  border: 0; border-radius: 0; background: transparent; box-shadow: none; field-sizing: content;
-  font-size: var(--field-font-size); color: var(--text); text-overflow: ellipsis; cursor: inherit;
+  width: auto; min-width: 0; max-width: 16em; height: 100%; min-height: 0; padding: 0 28px 0 0;
+  border: 0; border-radius: 0; background-color: transparent; box-shadow: none; field-sizing: content;
+  font-size: var(--field-font-size); cursor: inherit;
 }
-.composer-field select:focus { box-shadow: none; }
+@supports (appearance: base-select) { .composer-field ::picker(select) { position-anchor: --chip; } }
 .composer-field:has(select:disabled) { opacity: .6; cursor: not-allowed; }
 .composer-field:has(select:disabled):hover { background: none; }
 .composer-field select:disabled { opacity: 1; pointer-events: none; }
-/* The chevron is drawn: the page loads no image it does not serve. */
-.composer-field::after {
-  content: ''; position: absolute; top: 50%; right: 13px; width: 5px; height: 5px;
-  border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-70%) rotate(45deg); pointer-events: none;
-}
 /* What the next message changes stands out from what it keeps. */
 .composer-settings .composer-field:has(option:checked:not([value=''])) { border-color: var(--text); color: var(--text); }
+.composer-settings select:has(option:checked:not([value=''])) { --arrow: var(--text); }
 .composer-toolbar .composer-model-id { width: 14em; padding: 4px 12px; border-radius: var(--radius-full); }
 .send {
   margin-left: auto; width: var(--control-size); min-width: var(--control-size); height: var(--control-size); min-height: var(--control-size); padding: 0;
@@ -1574,7 +1679,7 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
 .markdown li { margin: .25em 0; }
 .markdown li > ul, .markdown li > ol { margin: .25em 0; }
 .markdown .task-list-item { list-style: none; }
-.markdown input[type="checkbox"] { width: 1em; height: 1em; min-width: 0; margin: 0 .45em 0 -1.45em; padding: 0; vertical-align: -.1em; accent-color: var(--primary); }
+.markdown input[type="checkbox"] { width: 1em; height: 1em; margin: 0 .45em 0 -1.45em; vertical-align: -.1em; opacity: 1; cursor: inherit; }
 .markdown blockquote { margin-inline: 0; padding-inline-start: 12px; border-inline-start: 3px solid var(--line-strong); color: var(--muted); }
 .markdown code { white-space: break-spaces; }
 .markdown :is(h1, h2, h3, h4, h5, h6) code { font-size: inherit; font-weight: inherit; }
@@ -1631,13 +1736,14 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
   #account-menu { display: none; }
   :is(#account-menu, #view-menu, #files-menu):popover-open {
     position: fixed; inset: auto; top: calc(var(--bar-h) - 6px); right: 12px; margin: 0;
-    display: grid; gap: 2px; width: min(280px, calc(100vw - 24px)); padding: 6px;
-    border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); color: var(--text);
-    box-shadow: var(--shadow-md);
+    display: grid; gap: 2px; width: min(280px, calc(100vw - 24px)); padding: 5px;
+    border: 1px solid var(--line); border-radius: var(--radius-xl); background: var(--float); color: var(--text);
+    box-shadow: var(--shadow-float);
   }
   #account-menu .version { order: 9; padding: 6px 8px 2px; border-top: 1px solid var(--line); margin-top: 4px; }
   /* Open only: closed on a wide bar, the view's buttons stand in it, each as wide as its words. */
-  :is(#account-menu, #view-menu, #files-menu):popover-open button { width: 100%; justify-content: flex-start; min-height: var(--control-size); padding: 6px 8px; border-radius: var(--radius-sm); }
+  :is(#account-menu, #view-menu, #files-menu):popover-open button { width: 100%; justify-content: flex-start; min-height: var(--control-size); padding: 6px 8px; border-radius: var(--radius-md); }
+  :is(#account-menu, #view-menu, #files-menu):popover-open button:hover:not(:disabled) { background: var(--lit); }
   #account-menu .account-name { max-width: none; }
   @media (max-width: 760px) {
     .view-menu-open:not([hidden]) { display: inline-flex; }
@@ -1766,6 +1872,7 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
   :root { --control-size: 44px; --field-font-size: 16px; --bar-h: 56px; }
   .nodes .node-expand { width: 44px; min-width: 44px; margin-inline: -6px; }
   input.todo-check { width: 22px; height: 22px; }
+  .todo-check::before { scale: 1.35; }
   .actions { gap: 10px; }
   .actions.answer > :first-child { margin-right: 12px; }
   details summary { padding-block: 10px; }
@@ -2012,19 +2119,24 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
   .token.property { color: #8cb8f9; }
 }
 
-/* The same skill list sits above either prompt box, within the viewport. */
-.skill-input { position: relative; min-width: 0; }
+/* The same skill list for either box, as wide as the box: over it, or under the line being written (skills.js). */
+.composer:has(> .skill-input) { position: relative; }
+.skill-input { min-width: 0; }
 .skill-input textarea { display: block; width: 100%; }
 .new-task .skill-input textarea { font-size: var(--field-font-size); font-weight: 400; }
-.skill-menu { position: absolute; z-index: 20; bottom: calc(100% + 6px); left: 0; right: 0; padding: 8px; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: var(--shadow-composer); font-size: 14px; font-weight: 400; }
-.skill-menu[data-side=below] { bottom: auto; top: calc(100% + 6px); }
-.skill-menu-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 6px 6px; }
-.skill-menu .note { margin: 4px 6px; }
-.skill-options { list-style: none; margin: 0; padding: 0; max-height: min(260px, 35dvh); overflow: auto; overscroll-behavior: contain; }
-.skill-option { padding: 9px 10px; min-height: 44px; border-radius: 6px; cursor: pointer; overflow-wrap: anywhere; }
-.skill-option:hover, .skill-option[aria-selected=true] { background: var(--sunken); outline: 1px solid var(--ring); outline-offset: -1px; }
-.skill-description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 3px; color: var(--muted); font-size: 12px; }
-.skill-arguments { margin-left: 8px; font-size: 12px; color: var(--muted); }
+.skill-menu { position: absolute; z-index: 20; bottom: calc(100% + 5px); left: -1px; right: -1px; padding: 5px; border: 1px solid var(--line); border-radius: var(--radius-xl); background: var(--float); box-shadow: var(--shadow-float); font-size: 14px; font-weight: 400; }
+.skill-menu[data-side=below] { bottom: auto; }
+.skill-menu-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-left: 7px; color: var(--muted); font-size: 12px; }
+.skill-menu-head > strong { font-weight: 500; }
+.skill-menu-head > button { padding: 0 7px; border-radius: var(--radius-md); color: inherit; font-size: inherit; }
+.skill-menu .note { margin: 4px 7px 8px; }
+/* Its last row passes under the panel's own edge. */
+.skill-options { max-height: min(260px, 35dvh); margin: 0 0 -5px; padding: 0 0 5px; list-style: none; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--ring) transparent; }
+.skill-option { min-height: var(--control-size); padding: 7px; border-radius: var(--radius-md); align-content: center; line-height: 20px; cursor: pointer; overflow-wrap: anywhere; }
+.skill-option[aria-selected=true] { background: var(--lit); }
+.skill-option > strong { font-weight: 500; }
+.skill-description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--muted); font-size: 12px; line-height: 18px; }
+.skill-arguments { margin-left: 8px; padding: 0; background: none; color: var(--muted); font-size: 12px; }
 
 /* The Assistant's window (ADR-0032): one conversation, its cards beside the words that made them. */
 /* As a task's (ADR-0041): its head and its box stay put, and the conversation scrolls between them. */
@@ -2171,13 +2283,8 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
   .phone-back .count { top: 4px; right: 4px; }
   .phone-filter:not([hidden]) { display: flex; }
   .phone-filter select {
-    width: auto; max-width: 9.5em; min-height: var(--control-size); padding: 0 18px 0 8px; border: 0; background: none; box-shadow: none;
-    appearance: none; field-sizing: content; font-size: 13px; color: var(--muted); text-overflow: ellipsis;
-  }
-  .phone-filter { position: relative; align-items: center; color: var(--muted); }
-  .phone-filter::after {
-    content: ''; position: absolute; top: 50%; right: 6px; width: 5px; height: 5px;
-    border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-70%) rotate(45deg); pointer-events: none;
+    --arrow-at: 6px; width: auto; max-width: 9.5em; padding: 0 18px 0 8px; border: 0; background-color: transparent; box-shadow: none;
+    field-sizing: content; font-size: 13px; color: var(--muted);
   }
   .open-tabs-count {
     display: grid; place-items: center; min-width: 22px; height: 22px; padding: 0 2px; border: 2px solid currentColor;
@@ -2385,7 +2492,7 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
   .place:is([aria-pressed=true], .chosen) { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
   .place > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .place.composer-field { padding-right: 0; color: var(--text); }
-  .place.composer-field select { max-width: 60vw; font-size: 14px; }
+  .place.composer-field select { max-width: 60vw; font-size: 14px; line-height: 34px; }
   .new-page .new-conversation { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .new-page .new-conversation > .new-composer {
     flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 12px 0 10px; border: 0; border-radius: 0; background: none; box-shadow: none;
@@ -2401,8 +2508,7 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
   .composer-options { flex-wrap: wrap; overflow: visible; mask-image: none; animation: none; }
   .composer-options .composer-field { height: 36px; padding-left: 0; }
   .composer-options .composer-field > span:not(.composer-model-id) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .composer-options .composer-field select { max-width: 11em; padding: 0 21px 0 11px; font-size: 13px; }
-  .composer-options .composer-field::after { right: 10px; }
+  .composer-options .composer-field select { --arrow-at: 10px; max-width: 11em; padding: 0 22px 0 11px; font-size: 13px; line-height: 34px; }
   .copy-message, .composer :is(.send, .composer-attach) { position: relative; }
   :is(.composer-options .composer-field, .place)::before, .copy-message::after, .composer :is(.send, .composer-attach)::after { content: ''; position: absolute; inset: -4px; }
   .composer-options > .icon-button, .composer-settings > .icon-button { width: 36px; min-width: 36px; height: 36px; min-height: 36px; }
@@ -2483,19 +2589,16 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
   /* Over the answers' own room at the foot, which would take the top of the press. */
   :is(.takeover, .side-requests) .card > details > summary { position: relative; z-index: 2; margin-top: 0; padding-block: 13px; line-height: 18px; list-style: none; }
   /* A question's choices, each as close as its words allow: a press anywhere on one takes it. */
-  .card > fieldset { gap: 0; margin-top: 8px; padding: 0; border: 0; }
-  .card > fieldset > legend { padding: 0; font-size: 13px; line-height: 19px; }
+  .card > fieldset { margin-top: 8px; }
+  .card > fieldset + fieldset { margin-top: 12px; }
+  .card > fieldset > legend { font-size: 13px; line-height: 19px; }
+  .card > fieldset > .question-body { margin-bottom: 0; }
   .card > fieldset > .question-body > :first-child { margin-top: 2px; }
   .card > fieldset > .question-body > :last-child { margin-bottom: 6px; }
-  .option { position: relative; align-items: start; padding-block: 9px; }
-  .option > input { align-self: start; margin-top: 3px; }
-  .option > label { min-height: 26px; line-height: 21px; align-items: start; }
-  .option:not(:has(> .desc)) > label { padding-block: 2px; }
-  .option > label::after { content: ''; position: absolute; inset: 0; }
-  .option .desc { font-size: 13px; line-height: 19px; }
-  .option .desc > :first-child { margin-top: -3px; }
-  .option .desc > :last-child { margin-bottom: 0; }
-  .option .desc a { position: relative; z-index: 1; }
+  .option { padding-block: 9px; }
+  .option > label { line-height: 21px; }
+  .option:not(:has(> .desc)) { padding-block: 11px 12px; }
+  .option .desc { line-height: 19px; }
   .card > fieldset > .other { margin-top: 6px; }
   :is(.takeover, .side-requests) .card > details > summary::-webkit-details-marker { display: none; }
 }
@@ -2544,7 +2647,7 @@ button.doing-head { min-width: 0; padding: 0 8px 0 0; justify-content: flex-star
     #files-menu .phone-icon { display: block; color: var(--muted); }
     #files-menu > .aside { order: -1; padding: 6px 8px 8px; border-bottom: 1px solid var(--line); }
     #files-menu > .aside:empty { display: none; }
-    #files-menu > .file-controls { margin: 4px 0 -6px; padding: 10px 0; border-top: 1px solid var(--line); background: var(--panel); }
+    #files-menu > .file-controls { margin: 4px 0 -6px; padding: 10px 0; border-top: 1px solid var(--line); background: var(--float); }
     /* The path is written with the keyboard over half of the screen: it stays at the menu's foot, and what is above it scrolls. */
     #files-menu > .file-controls:focus-within { position: sticky; bottom: -6px; }
     #files-menu > .file-controls > select { flex: 0 0 100%; }

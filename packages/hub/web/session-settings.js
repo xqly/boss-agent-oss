@@ -1,4 +1,5 @@
 import { modelChoices, OTHER_MODEL, agentModelOption, reasoningEfforts, reasoningLabel, modeLabel, sessionRuntimeState, conversationMode, canContinue } from './logic.js';
+import { setChoices } from './choices.js';
 import { reveal } from './threads.js';
 
 /**
@@ -14,12 +15,13 @@ export function createSettingsEditor({ root, api, t, context, saved, changed, mi
   let error = '';
   const find = (id) => root.querySelector(`#task-settings-${id}`);
   function fill(select, choices, value) {
-    select.replaceChildren();
-    for (const [id, label] of choices) {
-      const option = document.createElement('option'); option.value = id; option.textContent = label; select.append(option);
-    }
-    select.value = choices.some(([id]) => id === value) ? value : '';
+    const options = choices.map(([id, label]) => Object.assign(document.createElement('option'), { value: id, textContent: label }));
+    setChoices(select, options, choices.some(([id]) => id === value) ? value : '');
   }
+  /** The row that keeps what the conversation has, '', in the place of that very choice, which would say it twice, or else first. */
+  const among = (has, label, choices) => (choices.some(([id]) => id === has)
+    ? choices.map(([id, name]) => (id === has ? ['', label] : [id, name]))
+    : [['', label], ...choices]);
   /** Another task starts over: nothing loaded, nothing failed, no answer for the last one. */
   function follow(task) {
     if (owner !== task) { owner = task; ++generation; snapshot = null; loading = false; error = ''; }
@@ -47,11 +49,11 @@ export function createSettingsEditor({ root, api, t, context, saved, changed, mi
     // Until the choices arrive, each field shows only what the conversation has now.
     const draft = snapshot ? task.settingsDraft ?? {} : {};
     const current = session.configured_model ?? snapshot?.session.configured_model;
-    const known = snapshot ? modelChoices(snapshot.options, current, brief() ? draft.model : null).filter((entry) => entry.value) : [];
-    const model = draft.model ? known.some((entry) => entry.value === draft.model) ? draft.model : OTHER_MODEL : '';
+    const known = snapshot ? modelChoices(snapshot.options, null, brief() ? draft.model : null).filter((entry) => entry.value).map((entry) => [entry.value, entry.label]) : [];
+    const model = draft.model ? known.some(([id]) => id === draft.model) ? draft.model : OTHER_MODEL : '';
     // A chip shows what it has now; Keep stands in only where the Node has not said.
     const keep = (value) => value || t('settings.keep');
-    fill(find('model'), [['', keep(current)], ...known.map((entry) => [entry.value, entry.label])], model);
+    fill(find('model'), among(current, keep(current), known), model);
     find('model-id').hidden = model !== OTHER_MODEL;
     if (model === OTHER_MODEL && document.activeElement !== find('model-id')) find('model-id').value = draft.model === OTHER_MODEL ? '' : draft.model;
     const selectedModel = model === OTHER_MODEL ? draft.model : model || current;
@@ -61,9 +63,10 @@ export function createSettingsEditor({ root, api, t, context, saved, changed, mi
     const fallback = native && native.reasoning_efforts_known !== false && inherited && !efforts.includes(inherited);
     const effortDefault = fallback ? native.default_reasoning_effort ? t('web.newTask.effortDefault', { effort: reasoningLabel(native.default_reasoning_effort) }) : t('common.mode.default') : keep(inherited && reasoningLabel(inherited));
     const choices = draft.reasoning_effort && !efforts.includes(draft.reasoning_effort) ? [...efforts, draft.reasoning_effort] : efforts;
-    fill(find('effort'), [['', effortDefault], ...choices.map((effort) => [effort, reasoningLabel(effort)])], draft.reasoning_effort);
+    // With another model chosen, '' may come to mean that model's own default: the present effort is then offered by name too.
+    fill(find('effort'), among(draft.model ? null : inherited, effortDefault, choices.map((effort) => [effort, reasoningLabel(effort)])), draft.reasoning_effort);
     const modes = (snapshot?.modes ?? []).filter((mode) => session.agent !== 'claude' || mode !== 'plan');
-    fill(find('mode'), [['', keep(session.mode && modeLabel(session.agent, session.mode))], ...modes.map((mode) => [mode, modeLabel(session.agent, mode)])], draft.mode);
+    fill(find('mode'), among(session.mode, keep(session.mode && modeLabel(session.agent, session.mode)), modes.map((mode) => [mode, modeLabel(session.agent, mode)])), draft.mode);
     if (session.agent === 'claude' && (task.nextMode ?? conversationMode(session)) === 'plan') find('mode').disabled = true;
   }
   async function load() {

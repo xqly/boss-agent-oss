@@ -9,6 +9,7 @@
  * `app.js`'s, handed over in `app`.
  */
 import { escapePressed } from './boxes.js';
+import { afterLists } from './choices.js';
 import { drawRows } from './threads.js';
 import {
   agentLabel, canArchive, countdown, formatAge, formatDays, isArchived, isSideChat, modeLabel, newestWords, phoneGroups, phoneLines, plainWords,
@@ -525,7 +526,7 @@ export function createPhone(app) {
   }
 
   /** The project the new conversation runs in: the one ＋ was pressed on, else the one last used. */
-  function places() {
+  const places = afterLists($('new-places'), () => {
     if (!media.matches || view() !== 'new' || !state.overview) return;
     const all = projects();
     if (place && !all.some((entry) => same(entry, place))) place = null;
@@ -566,7 +567,7 @@ export function createPhone(app) {
       } });
     }
     drawRows($('new-places'), rows);
-  }
+  });
 
   /** ＋ was pressed with this Leader's or Project's list open, if either was. */
   function openNew(scope) {
@@ -651,14 +652,26 @@ export function createPhone(app) {
 
   const box = $('task-composer');
 
+  /** Set while the focus has just left the box: a press on a choice in it takes it out for a moment too, and nothing may fold the box under the finger. */
+  let leaving = null;
+
   /** Nobody is in the box, and nothing waits in it: no words, no files, no plan to answer. */
   function rest() {
+    if (leaving) return;
     box.classList.toggle('at-rest', media.matches && !box.contains(doc.activeElement) && !$('task-text').value
       && !box.querySelector('.composer-attachments > li') && !box.querySelector('.plan-confirmation:not([hidden])'));
   }
 
-  box.addEventListener('focusin', rest);
-  box.addEventListener('focusout', () => setTimeout(rest, REST_MS));
+  const settled = () => {
+    clearTimeout(leaving);
+    leaving = null;
+    rest();
+  };
+  box.addEventListener('focusin', settled);
+  box.addEventListener('blur', () => {
+    clearTimeout(leaving);
+    leaving = setTimeout(settled, REST_MS);
+  }, { capture: true });
   box.addEventListener('input', rest);
   new window.MutationObserver(rest).observe(box, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
 

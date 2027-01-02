@@ -9,6 +9,7 @@
  */
 
 import { fitToText, putBack } from './boxes.js';
+import { afterLists } from './choices.js';
 import { createThread } from './threads.js';
 import { agentOffered, agentUnusable } from './agents.js';
 
@@ -375,7 +376,7 @@ export function createAssistant({ elements, api, t, errorText, markdown, nodes, 
 
   function select(options, value, onChange, label) {
     const node = el('select', { 'aria-label': label, on: { change: (event) => onChange(event.target.value) } });
-    for (const [optionValue, text, disabled] of options) node.append(el('option', { value: optionValue, selected: optionValue === value, disabled: !!disabled }, text));
+    for (const [optionValue, text, disabled, hidden] of options) node.append(el('option', { value: optionValue, selected: optionValue === value, disabled: !!disabled, hidden: !!hidden }, text));
     if (!options.some(([optionValue]) => optionValue === value)) node.append(el('option', { value, selected: true }, value));
     return node;
   }
@@ -408,7 +409,7 @@ export function createAssistant({ elements, api, t, errorText, markdown, nodes, 
         void infoOf(value);
         redraw();
       }, t('web.assistant.stepNode'))),
-      field('web.assistant.stepProject', select([['', '—'], ...projects], step.project, (value) => { step.project = value; }, t('web.assistant.stepProject'))),
+      field('web.assistant.stepProject', select([['', '—', false, true], ...projects], step.project, (value) => { step.project = value; }, t('web.assistant.stepProject'))),
       field('web.assistant.stepAgent', select(agents, step.agent, (value) => {
         step.agent = value;
         step.mode = '';
@@ -746,7 +747,7 @@ export function createAssistant({ elements, api, t, errorText, markdown, nodes, 
     return node;
   }
 
-  function render() {
+  const render = afterLists(list, () => {
     // An input method is composing: redraw once it ends, never under the Operator's fingers.
     if (state.composing) {
       state.pending = true;
@@ -788,7 +789,7 @@ export function createAssistant({ elements, api, t, errorText, markdown, nodes, 
       renderDraft();
       restore(focus);
     });
-  }
+  });
 
   list.addEventListener('compositionstart', () => { state.composing = true; });
   list.addEventListener('compositionend', () => {

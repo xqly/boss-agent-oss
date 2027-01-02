@@ -1,3 +1,4 @@
+import { afterLists } from './choices.js';
 import { reveal } from './threads.js';
 
 /**
@@ -89,7 +90,7 @@ export function createSecretarySettings({ root, api, t, errorText, confirm, zone
     render();
   }
 
-  function render() {
+  const render = afterLists(root, () => {
     const view = state.view;
     if (!view) return;
     const nodes = [];
@@ -100,7 +101,7 @@ export function createSecretarySettings({ root, api, t, errorText, confirm, zone
     if (used) nodes.push(pricesRow(view.usage));
     rows.replaceChildren(...nodes);
     usageBox.replaceChildren(...(used ? [usageTable(view.usage)] : []));
-  }
+  });
 
   function modelRow(model) {
     const select = el('select', {

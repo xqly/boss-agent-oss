@@ -23,6 +23,8 @@ const FILES: Record<string, { file: string; type: string; headers?: Readonly<Rec
   '/workspace-tabs.js': { file: 'workspace-tabs.js', type: 'text/javascript; charset=utf-8' },
   '/skills.js': { file: 'skills.js', type: 'text/javascript; charset=utf-8' },
   '/boxes.js': { file: 'boxes.js', type: 'text/javascript; charset=utf-8' },
+  // Selects, and the lists the page draws for them (ADR-0060).
+  '/choices.js': { file: 'choices.js', type: 'text/javascript; charset=utf-8' },
   '/threads.js': { file: 'threads.js', type: 'text/javascript; charset=utf-8' },
   '/side-chats.js': { file: 'side-chats.js', type: 'text/javascript; charset=utf-8' },
   '/attachments.js': { file: 'attachments.js', type: 'text/javascript; charset=utf-8' },
