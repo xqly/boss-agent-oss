@@ -901,25 +901,37 @@ export function showsSession(session, filter, repository = null) {
 }
 
 /**
- * The list's rows: every Session in the Hub's picture, which is current and has no cap,
- * then each task a Node listed that the picture lacks, such as an ended or archived one.
+ * The list's rows: every Session in the Hub's picture, which is current and has no cap, then
+ * each one only `others` have: a task a Node listed, such as an ended or archived one, and
+ * then a pinned one as the Hub last knew it.
  */
-export function sessionRows(sessions, history) {
-  const key = (session) => `${session.node}\u0000${session.session_id}`;
-  const known = new Set(sessions.map(key));
-  return [...sessions, ...history.filter((task) => !known.has(key(task)))];
+export function sessionRows(sessions, ...others) {
+  const rows = new Map();
+  for (const session of [sessions, ...others].flat()) {
+    const key = internKey(session.node, session.session_id);
+    if (!rows.has(key)) rows.set(key, session);
+  }
+  return [...rows.values()];
 }
 
 /**
- * The list's order: what awaits the Operator, then the rest of the work on duty, then
- * what has ended or been archived, each most recent first. Archived tasks listed on
- * their own go by when they were archived.
+ * The rows in the list's order: what awaits the Operator, what they pinned (ADR-0059), what has
+ * a new report, the rest on duty, then what has ended or been archived. The pinned ones stand in
+ * the order they were pinned, each other group most recent first. Archived tasks listed on their
+ * own go by when they were archived. `requests` are those of each Intern (`requestsByIntern`),
+ * and `pins` the pinned ones, in order; both by key.
  */
-export function compareSessions(filter) {
-  const rank = (session) => session.state === 'exited' || isArchived(session) ? 2 : session.state === 'parked' ? 0 : 1;
-  return filter === 'archived'
-    ? (a, b) => b.archived_at - a.archived_at || b.last_activity_at - a.last_activity_at
-    : (a, b) => rank(a) - rank(b) || b.last_activity_at - a.last_activity_at;
+export function inListOrder(sessions, filter, { requests = new Map(), pins = new Map() } = {}) {
+  if (filter === 'archived') return [...sessions].sort((a, b) => b.archived_at - a.archived_at || b.last_activity_at - a.last_activity_at);
+  const places = pinPlaces(pins);
+  const rows = sessions.map((session) => {
+    const key = internKey(session.node, session.session_id);
+    const group = internMark(session, requests.get(key))?.group;
+    const pinned = !isArchived(session) && places.has(key);
+    const rank = group === AWAITING ? 0 : pinned ? 1 : group === UNREAD ? 2 : isArchived(session) || sessionRuntimeState(session) === 'exited' ? 4 : 3;
+    return { session, rank, place: rank === 1 ? places.get(key) : 0 };
+  });
+  return rows.sort((a, b) => a.rank - b.rank || a.place - b.place || b.session.last_activity_at - a.session.last_activity_at).map(({ session }) => session);
 }
 
 /** Whether a Session's detail is one that wants looking at: it failed, or crashed. */
@@ -1113,9 +1125,10 @@ function internState(session, requests) {
  * Project's, by its id; `folders` the Interns in no Project, under the folder they run
  * in, by its name; `entries` all of them. Each list is in its marks' order. `keep` is
  * the open Intern `{session_id, group, at}`: it stays where it was first listed until it
- * is closed, by its state, with a `resting` mark once it has nothing to show.
+ * is closed, by its state, with a `resting` mark once it has nothing to show. Those in
+ * `pins` stand over the Leaders instead (`pinnedInterns`).
  */
-export function workspaceInterns(node, sessions, requests, projects, keep = null) {
+export function workspaceInterns(node, sessions, requests, projects, keep = null, pins = new Map()) {
   const own = sessions.filter((session) => session.node === node);
   const parentOf = new Map(own.filter(isSideChat).map((session) => [session.session_id, session.side_of]));
   const asked = new Map();
@@ -1128,6 +1141,7 @@ export function workspaceInterns(node, sessions, requests, projects, keep = null
   const byProject = new Map();
   const folders = new Map();
   for (const session of own) {
+    if (pins.has(internKey(node, session.session_id))) continue;
     const mark = internMark(session, asked.get(session.session_id));
     const kept = keep?.session_id === session.session_id && !isSideChat(session) && !isArchived(session);
     if (!mark && !kept) continue;
@@ -1152,6 +1166,22 @@ export function workspaceInterns(node, sessions, requests, projects, keep = null
   const loose = [...folders.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.cwd < b.cwd ? -1 : 1));
   for (const folder of loose) folder.interns.sort(order);
   return { byProject, folders: loose, entries: [...byProject.values(), ...loose.map((folder) => folder.interns)].flat() };
+}
+
+/** Where each pinned Intern stands among them, by its key: a Map keeps the order they were pinned in. */
+const pinPlaces = (pins) => new Map([...pins.keys()].map((key, place) => [key, place]));
+
+/**
+ * The pinned Interns as the Workspace lists them over the Leaders (ADR-0059), in the order they
+ * were pinned: each until it is unpinned, whatever it is doing, but not while it is archived.
+ * With nothing to show, a `resting` mark says what the list does. `requests` are those of each
+ * Intern, by its key.
+ */
+export function pinnedInterns(pins, requests) {
+  return [...pins].filter(([, session]) => !isArchived(session)).map(([key, session]) => {
+    const { pressing: word, tone } = stateWords(session);
+    return { session, mark: internMark(session, requests.get(key)) ?? { word, tone: session.stale ? 'neutral' : tone, stale: !!session.stale, resting: true } };
+  });
 }
 
 /**
@@ -1185,7 +1215,7 @@ export const QUIET_AFTER = 3 * 86_400_000;
 
 const mostRecent = (a, b) => b.at - a.at || (a.key < b.key ? -1 : 1);
 
-/** An Intern's key in the maps below: its Node, a NUL, its id. */
+/** An Intern's key in the maps of this module: its Node, a NUL, its id. */
 const internKey = (node, id) => `${node}\u0000${id}`;
 
 /**
@@ -1221,38 +1251,43 @@ export function newestWords(feed) {
 }
 
 /**
- * The Interns a phone lists, in groups: those waiting on the Boss, those with a new report,
- * those at work or with work in the background, those standing by, those that have not moved
- * for three days, and those off duty. In each the most recent comes first.
+ * The Interns a phone lists, in groups: those waiting on the Boss, the pinned ones (ADR-0059),
+ * those with a new report, those at work or with work in the background, those standing by,
+ * those that have not moved for three days, and those off duty. The pinned ones stand in the
+ * order they were pinned; in each other group the most recent comes first.
  *
  * `requests` are the open Approvals, questions, forms and plans in view, and every one of
  * them has a row in the first group, whatever the page knows of its Intern: a side chat's
  * request is its task's, and one whose Intern is not among `sessions` stands by itself.
  * `known(node, id)` is a Session the page has heard of, listed or not. A row is
- * `{key, session, requests, mark, at}`; `mark` is the Workspace's, or null while it stands by.
+ * `{key, session, requests, mark, at, kind}`; `mark` is the Workspace's, or null while it
+ * stands by, and `kind` the group a pinned one would be in otherwise.
  */
-export function phoneGroups(sessions, requests, { now, skew = 0, known = () => undefined }) {
+export function phoneGroups(sessions, requests, { now, skew = 0, known = () => undefined, pins = new Map() }) {
   const listed = new Map(sessions.map((session) => [internKey(session.node, session.session_id), session]));
   const asked = requestsByIntern(requests, { now, skew, known });
-  const groups = { waiting: [], unread: [], working: [], idle: [], quiet: [], exited: [] };
+  const places = pinPlaces(pins);
+  const groups = { waiting: [], pinned: [], unread: [], working: [], idle: [], quiet: [], exited: [] };
   for (const [key, own] of asked) {
     const [node, id] = key.split('\u0000');
     const session = listed.get(key) ?? known(node, id) ?? { ...own[0], node, session_id: id };
-    groups.waiting.push({ key, session, requests: own, mark: internMark(session, own), at: own[0].requested_at, open: Number(canAnswer(own[0], now, skew)) });
+    groups.waiting.push({ key, session, requests: own, mark: internMark(session, own), at: own[0].requested_at, kind: 'waiting', open: Number(canAnswer(own[0], now, skew)) });
   }
   for (const [key, session] of listed) {
     if (asked.has(key)) continue;
     const mark = internMark(session);
     const moved = session.last_activity_at ?? session.created_at ?? 0;
-    const row = (at) => ({ key, session, requests: [], mark, at });
-    if (mark?.group === AWAITING) groups.waiting.push({ ...row(mark.at), open: session.stale ? 0 : 1 });
-    else if (mark?.group === UNREAD) groups.unread.push(row(mark.at));
+    const put = (kind, at, more) => groups[places.has(key) && !isArchived(session) && kind !== 'waiting' ? 'pinned' : kind]
+      .push({ key, session, requests: [], mark, at, kind, ...more });
+    if (mark?.group === AWAITING) put('waiting', mark.at, { open: session.stale ? 0 : 1 });
+    else if (mark?.group === UNREAD) put('unread', mark.at);
     // By when it last came to rest, not by its last step: a row does not move while its Intern works.
-    else if (mark) groups.working.push(row(session.last_turn?.at ?? session.created_at ?? 0));
-    else if (sessionRuntimeState(session) === 'exited') groups.exited.push(row(moved));
-    else groups[now + skew - moved >= QUIET_AFTER ? 'quiet' : 'idle'].push(row(moved));
+    else if (mark) put('working', session.last_turn?.at ?? session.created_at ?? 0);
+    else if (sessionRuntimeState(session) === 'exited') put('exited', moved);
+    else put(now + skew - moved >= QUIET_AFTER ? 'quiet' : 'idle', moved);
   }
   groups.waiting.sort((a, b) => b.open - a.open || mostRecent(a, b));
+  groups.pinned.sort((a, b) => places.get(a.key) - places.get(b.key));
   for (const name of ['unread', 'working', 'idle', 'quiet', 'exited']) groups[name].sort(mostRecent);
   return Object.entries(groups).filter(([, rows]) => rows.length > 0).map(([name, rows]) => ({ name, rows }));
 }

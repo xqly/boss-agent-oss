@@ -298,6 +298,12 @@
   "web": {
     "language": "언어",
     "loading": "불러오는 중…",
+    "pins": {
+      "title": "고정됨",
+      "pin": "고정",
+      "unpin": "고정 해제",
+      "full": "인턴은 최대 {count}명까지 고정할 수 있습니다. 먼저 한 명을 해제하세요."
+    },
     "archive": {
       "action": "보관",
       "restore": "복원",
@@ -1549,6 +1555,8 @@
       "action": {
         "taskArchive": "{node}의 {task} 보관",
         "taskUnarchive": "{node}의 {task} 복원",
+        "taskPin": "{node}의 {task} 고정",
+        "taskUnpin": "{node}의 {task} 고정 해제",
         "taskMessage": "{node}의 {task}에 메시지 보내기",
         "taskInterrupt": "{node}의 {task} 중지",
         "taskRead": "{node}의 {task} 새 보고를 읽음으로 표시",

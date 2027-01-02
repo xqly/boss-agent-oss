@@ -1,7 +1,7 @@
 import { finishesLater, ToolError } from '@boss/assistant';
 import type { AnswerProposal, Json, ProposedAction, SecretaryRole } from '@boss/assistant';
 import { appearsOn, isNotificationCategory, isSideChat, isUnattendedMode, LOCKED_NOTIFICATIONS, validShellId } from '@boss/protocol';
-import type { PermissionSuggestion } from '@boss/protocol';
+import type { PermissionSuggestion, SessionSummary } from '@boss/protocol';
 import type { InternalAnswer } from './api-internal.js';
 import { canUpdateHub } from './accounts.js';
 import type { NodeRegistry } from './registry.js';
@@ -92,6 +92,15 @@ async function checkOne(deps: ProposalDeps, userId: string, action: ProposedActi
     case 'task.unarchive': {
       const node = ownNode();
       const found = deps.state.session(node, text('session_id'));
+      return found ? taskAbout(found) : action;
+    }
+    case 'task.pin':
+    case 'task.unpin': {
+      // HQ's own to keep (ADR-0059): a Node that is offline is no obstacle.
+      const node = text('node');
+      ownNodeQuiet(deps, userId, node);
+      const pinned = deps.store.pin(node, text('session_id'));
+      const found = deps.state.session(node, text('session_id')) ?? (pinned && JSON.parse(pinned.session) as SessionSummary);
       return found ? taskAbout(found) : action;
     }
     case 'task.message': {

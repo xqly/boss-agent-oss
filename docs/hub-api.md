@@ -33,8 +33,8 @@ A sign-in token lasts 30 days. It ends early when it is signed out, when its Use
 
 **What each account may reach:**
 
-- A User reaches `/me`, `/signout`, `/status`, their own `/channels`, `/notifications` and `/todos`, and every route below about Leaders, interns, Approvals, events, devices and pushes, filtered to their own Leaders. A Leader that is another User's answers `404 unknown_node`, exactly as a name nobody has.
-- The Admin reaches `/me`, `/signout`, `/users`, `/status`, `/hub/metrics`, `/hub/logs` and `/hub/update`. Leader, channel, notification and Todo routes answer `403 users_only`.
+- A User reaches `/me`, `/signout`, `/status`, their own `/channels`, `/notifications`, `/todos` and `/pins`, and every route below about Leaders, interns, Approvals, events, devices and pushes, filtered to their own Leaders. A Leader that is another User's answers `404 unknown_node`, exactly as a name nobody has.
+- The Admin reaches `/me`, `/signout`, `/users`, `/status`, `/hub/metrics`, `/hub/logs` and `/hub/update`. Leader, channel, notification, Todo and pin routes answer `403 users_only`.
 - Only the Admin reaches `/users`; a User gets `403 admin_only`.
 - HQ's resource details, `/hub/metrics` and `/hub/logs` are Admin-only. A User's `/status` includes only HQ's version and reachability, never its machine readings or global counts.
 - `/hub/update` and `/hub/update/check` require the Admin role or `permissions.update: true`. This permission grants only HQ self-update and does not change the account's role or Leader ownership.
@@ -67,7 +67,7 @@ Every error has the same shape. Some errors add fields beside `error`:
 | 403 | `wrong_password` | `POST /me/password`: the current password is wrong |
 | 403 | `admin_only` | A User on `/users`, `/hub/metrics` or `/hub/logs` |
 | 403 | `update_forbidden` | A User without update permission on `/hub/update` or `/hub/update/check` |
-| 403 | `users_only` | The Admin on a route about Leaders, channels, notifications or Todos |
+| 403 | `users_only` | The Admin on a route about Leaders, channels, notifications, Todos or pins |
 | 404 | `not_found` | No such endpoint |
 | 404 | `unknown_node` | No Leader of yours with that name, whether nobody's or another User's |
 | 404 | `unknown_user` | No User with that name |
@@ -100,6 +100,8 @@ Every error has the same shape. Some errors add fields beside `error`:
 | 409 | `hub_update_refused` | `/hub/update`: HQ cannot update itself now. `error.key` says why, from `hubUpdate`. Nothing changed. |
 | 409 | `hub_updating` | `POST /nodes/:node/updates` while HQ updates itself. Nothing was sent. |
 | 409 | `todo_limit` | `POST /todos`: you already have 5000 Todos. Delete some first. |
+| 409 | `pin_limit` | `POST …/pin`: you already have 100 pinned interns. Unpin one first. |
+| 409 | `session_archived`, `side_chat` | `POST …/pin`: the intern is archived, so restore it first, or it is a side chat, which is not pinned by itself |
 | 409 | `category_locked` | `PUT /notifications/:category`: approvals, questions, plans to confirm, replies and the Secretary's answers are always sent and shown |
 | 409 | `category_not_on_surface` | `PUT /notifications/:category`: that category never appears on the `surface` named |
 | 413 | `too_large` | The body is over 64 KiB |
@@ -1030,6 +1032,21 @@ moving the original archive time. Confirmation is the matching
 `session.archived` or `session.unarchived` event. A rejection is a translated
 `notice` with that same request id.
 
+### `POST /api/v1/nodes/:node/sessions/:sid/pin` and `…/unpin`
+
+Keep an intern at hand, or stop keeping it ([Pinned interns](#pinned-interns-user)).
+The body is empty. HQ keeps the pin and tells the Leader nothing, so both work while
+the Leader is offline. Only an intern HQ does not know is asked for there.
+
+| Response | Meaning |
+|---|---|
+| `200 {"session_id", "pinned_at"}` | Pinned, after those already there; one that was pinned keeps its place and its time. Unpinning returns null, also for one that was not pinned. |
+| `404 unknown_session` | The Leader has no such intern. |
+| `409 session_archived` | Restore it first. |
+| `409 side_chat` | A side chat is not pinned by itself. |
+| `409 pin_limit` | You have 100 already. `error.key` and `params` say so in the page's words. |
+| `503 node_offline` | HQ does not know this intern, and the Leader cannot be asked. |
+
 ### `POST /api/v1/nodes/:node/sessions/:sid/interrupt` and `…/kill`
 Halts the intern's current instruction, or lets the intern go. Both return `202 {"accepted": true}` once sent; this acknowledges delivery, not execution. A 503 means the request was not sent.
 
@@ -1081,6 +1098,15 @@ not saved. This recent feed does not replace a Leader's full task history.
 - `POST /api/v1/devices {"platform": "apns" | "fcm", "token": "<push token>", "label": "Pixel 9"}` returns `201 {"device": {"id", "platform", "label", "created_at"}}`. Registering the same platform token again returns the existing device with its label updated, so an app should register on every launch.
 - `GET /api/v1/devices` returns `{"devices": [Device…]}`. Push tokens are never returned.
 - `DELETE /api/v1/devices/:id` returns `204`, or `404 unknown_device`.
+
+### Pinned interns (User)
+
+The interns you keep at hand ([ADR-0059](./adr/0059-pinned-interns-stay-at-hand.md)), of all your Leaders. A pin changes only where the page lists an intern.
+
+- `GET /api/v1/pins` returns `{"pins": [{"node", "session_id", "pinned_at", "session"}…], "now"}` in the order they were pinned, the newest last. `session` is the intern as `/sessions` has it, or as HQ last knew it where `/sessions` no longer does: one that went off duty more than a day ago, or one whose Leader has been away since HQ started, which is `"stale": true` as any intern of an offline Leader. An archived one stays in the list with its `archived_at`, and the page leaves it out.
+- [`POST …/sessions/:sid/pin` and `…/unpin`](#post-apiv1nodesnodesessionssidpin-and-unpin) change one.
+
+Each change sends [`pins.changed`](#frames) to your streams. Re-read `GET /api/v1/pins` on it, and whenever the stream connects.
 
 ### Todos (User)
 
@@ -1285,6 +1311,11 @@ notification sound.
 { "t": "todo.changed", "seq": null, "hub_epoch": "k3j…", "todo_id": "t_Xk2…", "received_at": 1790000000300 }
 ```
 Re-read `GET /api/v1/todos`. Like `turn.delta`, it is sent live with a null `seq` and never saved or replayed, and `/events` never returns it, so read the list again whenever the stream connects. It goes to your own streams only, and produces no Activity item or notification sound.
+
+**`pins.changed`:** you pinned or unpinned an intern, from this client, another one or the Secretary, or HQ learned what became of a pinned one while its Leader was away. Re-read `GET /api/v1/pins`. Live only, to your own streams, like `todo.changed`.
+```json
+{ "t": "pins.changed", "seq": null, "hub_epoch": "k3j…", "received_at": 1790000000350 }
+```
 
 **`assistant.changed`**, **`assistant.delta`** and **`assistant.activity`:** your Secretary window changed, or the turn running in it wrote words or started a tool.
 ```json

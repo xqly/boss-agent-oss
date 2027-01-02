@@ -45,6 +45,7 @@ describe('the Secretary runs HQ itself (ADR-0039)', () => {
       onCommand: (c, node) => {
         sent.push(c);
         if (c.type === 'sessions.query') node.send(event({ type: 'sessions.result', request_id: c.request_id, sessions: [...LIVE, ENDED] }));
+        if (c.type === 'history.query' && c.session_id === 's_old') node.send(event({ type: 'history.result', request_id: c.request_id, session_id: 's_old', session: ENDED, entries: [], truncated: false }));
         if (c.type === 'session.archive') {
           if (c.session_id === 's_gone') {
             node.send(event({ type: 'notice', session_id: c.session_id, request_id: c.request_id, level: 'warn', text: 'No such task.', key: 'notice.noSuchSession', params: { id: c.session_id } }));
@@ -109,6 +110,25 @@ describe('the Secretary runs HQ itself (ADR-0039)', () => {
     assert.deepEqual(record.outcome.actions.map((result: { status: string }) => result.status), ['done', 'failed', 'done']);
     // The model already has the results: nothing wakes it for another turn.
     assert.equal(model.requests.length - requests, 2);
+  });
+
+  it('pins what the Boss asked for, an ended one too, and lists it as the page does (ADR-0059)', async () => {
+    model.script.push(
+      () => [use('p1', 'do_actions', {
+        summary: '置顶两个实习生', asked: '把这两个实习生置顶',
+        actions: [{ type: 'task.pin', node: 'alpha', session_id: 's_old' }, { type: 'task.pin', node: 'alpha', session_id: 's_boss' }],
+      })],
+      () => [use('p2', 'list_tasks', {})],
+      () => [use('p3', 'do_actions', { summary: '取消置顶', asked: '把这两个实习生置顶', actions: [{ type: 'task.unpin', node: 'alpha', session_id: 's_old' }] })],
+      () => say('Pinned.'),
+    );
+    await call(hub, 'POST', '/api/v1/assistant/messages', { body: { text: '把这两个实习生置顶' } });
+    await idle(hub);
+    const pinned = JSON.parse(results(model).get('p1')!) as { results: Array<{ status: string }> };
+    assert.deepEqual(pinned.results.map((result) => result.status), ['done', 'done']);
+    const { tasks } = JSON.parse(results(model).get('p2')!) as { tasks: Array<{ session_id: string; pinned?: boolean }> };
+    assert.deepEqual(tasks.slice(0, 3).map((task) => [task.session_id, task.pinned === true]), [['s_asks', false], ['s_old', true], ['s_boss', true]]);
+    assert.deepEqual((await call(hub, 'GET', '/api/v1/pins')).json.pins.map((pin: { session_id: string }) => pin.session_id), ['s_boss']);
   });
 
   it('marks a new report read only when asked, and it stops counting as new', async () => {

@@ -298,6 +298,12 @@
   "web": {
     "language": "语言",
     "loading": "正在读取…",
+    "pins": {
+      "title": "置顶",
+      "pin": "置顶",
+      "unpin": "取消置顶",
+      "full": "最多置顶 {count} 个实习生，请先取消一个。"
+    },
     "archive": {
       "action": "归档",
       "restore": "恢复",
@@ -1549,6 +1555,8 @@
       "action": {
         "taskArchive": "归档 {node} 上的 {task}",
         "taskUnarchive": "恢复 {node} 上的 {task}",
+        "taskPin": "置顶 {node} 上的 {task}",
+        "taskUnpin": "取消置顶 {node} 上的 {task}",
         "taskMessage": "给 {node} 上的 {task} 发消息",
         "taskInterrupt": "叫停 {node} 上的 {task}",
         "taskRead": "把 {node} 上 {task} 的新汇报标为已读",

@@ -1,4 +1,4 @@
-import { isSideChat } from '@boss/protocol';
+import { isSessionArchived, isSideChat } from '@boss/protocol';
 import { LIST_RESULT_LIMIT, ToolError } from '@boss/assistant';
 import type { AccountAspect, FleetReader, Json, LeaderQuery, TaskAspect, TaskQuery } from '@boss/assistant';
 import { loadCatalog } from '@boss/i18n';
@@ -7,6 +7,7 @@ import type { NodeRegistry } from './registry.js';
 import type { HubSession, HubState } from './state.js';
 import type { AssistantCardRow, HubStore, KnowledgeRow, TodoStepRow } from './store.js';
 import { knowledgeFailure, knowledgeScope } from './knowledge.js';
+import { pinnedSessions } from './pins.js';
 import { isSecretPath } from './secret-paths.js';
 import { taskScope } from './assistant-proposals.js';
 import type { AssistantFiles } from './assistant-files.js';
@@ -182,9 +183,10 @@ export class UserFleetView implements FleetReader {
   }
 
   /**
-   * The page's Interns list (ADR-0039): live tasks, and every online Node's ended ones
-   * that are not archived — or the archived ones — in the page's order, with its columns
-   * and filters. Rows are packed whole; `more` counts those that did not fit.
+   * The page's Interns list (ADR-0039): live tasks, the pinned ones (ADR-0059), and every
+   * online Node's ended ones that are not archived — or the archived ones — in the page's
+   * order, with its columns and filters. Rows are packed whole; `more` counts those that did
+   * not fit.
    */
   async tasks(input: TaskQuery): Promise<Json> {
     const names = input.node ? [this.node(input.node)] : [...this.owned()];
@@ -201,14 +203,28 @@ export class UserFleetView implements FleetReader {
       const key = `${session.node}\0${session.session_id}`;
       if (!rows.has(key) && !isSideChat(session)) rows.set(key, session);
     }
-    const matching = [...rows.values()].map((session) => ({ session, row: taskRow(session, ROW_TEXT) }))
+    // A pinned one is listed whatever its Node can say of it now.
+    const pins: string[] = [];
+    for (const { node, session_id, session } of input.archived ? [] : pinnedSessions(this.deps.store, this.deps.state, this.userId)) {
+      if (!owned.has(node) || isSessionArchived(session)) continue;
+      const key = `${node}\0${session_id}`;
+      pins.push(key);
+      if (!rows.has(key)) rows.set(key, session);
+    }
+    const matching = [...rows].map(([key, session]) => {
+      const row = taskRow(session, ROW_TEXT);
+      const place = pins.indexOf(key);
+      if (place >= 0) row.pinned = true;
+      return { session, row, place };
+    })
       .filter(({ session, row }) => (!input.state || row.state === input.state)
         && (!input.origin || row.origin === input.origin)
         && (!input.project || session.project === input.project)
         && (!input.repository || session.repository === input.repository)
         && (input.cold === undefined || (session.residency === 'cold') === input.cold)
         && (input.new_report === undefined || !!session.unread_result === input.new_report))
-      .sort((a, b) => input.archived ? (b.session.archived_at ?? 0) - (a.session.archived_at ?? 0) : rank(a.row) - rank(b.row) || b.session.last_activity_at - a.session.last_activity_at);
+      .sort((a, b) => input.archived ? (b.session.archived_at ?? 0) - (a.session.archived_at ?? 0) : rank(a.row) - rank(b.row)
+        || (rank(a.row) === PINNED ? a.place - b.place : b.session.last_activity_at - a.session.last_activity_at));
     const limit = input.limit ?? 50;
     const tasks: Json[] = [];
     let size = 0;
@@ -692,11 +708,15 @@ function taskRow(session: HubSession, text: number): Record<string, Json> {
   return row;
 }
 
-/** The page's order: what waits on the Operator, then live tasks, then ended ones. */
+/** Where the pinned tasks stand in the page's order, in the order they were pinned. */
+const PINNED = 1;
+
+/** The page's order: what waits on the Operator, what they pinned, the new reports, the other live tasks, then ended ones. */
 function rank(row: Record<string, Json>): number {
   if (row.state === 'parked') return 0;
-  if (row.state === 'exited') return 2;
-  return 1;
+  if (row.pinned) return PINNED;
+  if (row.state === 'exited') return 4;
+  return row.new_report ? 2 : 3;
 }
 
 function excerpt(row: KnowledgeRow | undefined): Json {

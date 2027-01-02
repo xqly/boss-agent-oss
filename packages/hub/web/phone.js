@@ -33,7 +33,7 @@ const WHOLE = ['task', 'new', 'shell'];
 const DAY = 86_400_000;
 
 const GROUPS = {
-  waiting: 'web.waiting.title', unread: 'web.sessions.unreadResult', working: 'common.state.working',
+  waiting: 'web.waiting.title', pinned: 'web.pins.title', unread: 'web.sessions.unreadResult', working: 'common.state.working',
   idle: 'common.state.settled', quiet: 'web.sessions.quiet', exited: 'common.state.exited',
 };
 
@@ -88,7 +88,7 @@ export function createPhone(app) {
   }
 
   /** What an Intern's row says of it, and in which hue. */
-  function stateOf(group, { session, requests, mark }) {
+  function stateOf({ session, requests, mark, kind }) {
     if (requests.length > 0) {
       const [first] = requests;
       const word = mark?.word ?? t('common.state.parked');
@@ -97,41 +97,45 @@ export function createPhone(app) {
       return { text: left?.text ?? word, tone: left?.expired ? 'neutral' : 'waiting', expires: left && !left.expired ? first.expires_at : null };
     }
     if (isArchived(session)) return { text: t('web.archive.show.archived'), tone: 'neutral' };
-    if (group === 'working' && mark.tone === 'settled') return { text: t('web.background.running', { count: session.background.tasks }), tone: 'working' };
+    if (kind === 'working' && mark.tone === 'settled') return { text: t('web.background.running', { count: session.background.tasks }), tone: 'working' };
     if (mark) return { text: mark.stale ? t('web.sessions.lastKnown', { status: mark.word }) : mark.word, tone: mark.tone };
     return shortState(session, online(session.node));
   }
 
-  function internRow(group, row, { words, shared }) {
-    const { session, requests } = row;
-    const oneLine = (group === 'quiet' || group === 'exited') && !isArchived(session);
+  function internRow(group, row, { words, shared, grouped }) {
+    const { session, requests, kind } = row;
+    // A pinned one with nothing to show is there to be found, not read.
+    const oneLine = (kind === 'quiet' || kind === 'exited' || group === 'pinned' && kind === 'idle') && !isArchived(session);
+    // Away from the pinned ones' own group, a pin says what it is.
+    const pinned = state.pins?.has(row.key) && !isArchived(session) && !(grouped && group === 'pinned');
     const title = sessionTitle(session);
     const said = oneLine ? '' : requests.length > 0 ? requestWords(requests[0])
-      : plainOf(row.key, (group === 'working' && words.get(row.key)?.body) || session.last_turn?.text);
-    const status = stateOf(group, row);
+      : plainOf(row.key, (kind === 'working' && words.get(row.key)?.body) || session.last_turn?.text);
+    const status = stateOf(row);
     const more = requests.length > 1 ? t('web.task.pendingRequests', { count: requests.length }) : '';
     const project = projectDisplayName(session.project, session.cwd);
     // The list of one Project says its name once, in the bar.
     const place = state.project !== null || !project ? '' : shared.has(project) ? `${project} · ${session.node}` : project;
     // What waits on the Boss is answered, not put away.
     const act = isArchived(session) ? 'unarchive' : group !== 'waiting' && canArchive(session) ? 'archive' : null;
-    const held = !online(session.node) || state.archiving.has(row.key);
+    const away = !online(session.node);
+    const held = away || state.archiving.has(row.key);
     const key = domKey(session);
     const at = requests.length > 0 ? row.at : session.last_activity_at ?? row.at;
     const live = requests.length > 0 ? null : key;
-    const lines = group === 'waiting' || group === 'unread' ? 3 : 2;
+    const lines = kind === 'waiting' || kind === 'unread' ? 3 : 2;
     return {
       key: `intern:${key}`, said,
       // An age moves by itself, and so do the words of one that is speaking (below): neither draws the row again.
-      facts: [group, title, !!said, status.expires ? null : status.text, status.tone, status.expires ?? null, more, place, act, held, live ? null : at, language()],
+      facts: [group, kind, pinned, away, title, !!said, status.expires ? null : status.text, status.tone, status.expires ?? null, more, place, act, held, live ? null : at, language()],
       draw: () => {
         const action = act && t(act === 'archive' ? 'web.archive.action' : 'web.archive.restore');
-        return el('li', { class: `phone-row is-${group}${oneLine ? ' one-line' : ''}`, 'data-line': `intern:${key}`, 'data-key': key },
+        return el('li', { class: `phone-row is-${kind}${oneLine ? ' one-line' : ''}${away && group === 'pinned' ? ' away' : ''}`, 'data-line': `intern:${key}`, 'data-key': key },
           el('a', {
             class: 'phone-row-open', href: app.taskHash(session.node, session.session_id), 'data-role': 'open',
             on: { click: app.inPlace(() => app.openTask(session.node, session.session_id)) },
           },
-            el('span', { class: 'phone-row-title' }, title),
+            el('span', { class: 'phone-row-title' }, pinned ? [icon('pin'), el('span', { class: 'visually-hidden' }, `${t('web.pins.title')} · `)] : null, title),
             said ? el('span', { class: `phone-row-words lines-${lines}` }, said) : null,
             oneLine ? age(at, live, true) : el('span', { class: 'phone-row-facts' }, stateWords(status),
               more ? el('span', {}, more) : null, place ? el('span', {}, place) : null, age(at, live))),
@@ -182,19 +186,21 @@ export function createPhone(app) {
     const listed = new Set(sessions.map(keyOf));
     const requests = app.waiting().filter((item) => item.kind !== 'unread' && app.inView(item)
       && (grouped || listed.has(keyOf({ node: item.node, session_id: item.session_id }))));
-    const groups = phoneGroups(sessions, requests, { now: Date.now(), skew: state.skew, known });
+    const groups = phoneGroups(sessions, requests, { now: Date.now(), skew: state.skew, known, pins: state.pins ?? undefined });
     // A Project two Leaders both have is told apart by its Leader.
     const leaders = new Map();
     for (const { session } of groups.flatMap((group) => group.rows)) {
       const project = projectDisplayName(session.project, session.cwd);
       leaders.set(project, new Set([...(leaders.get(project) ?? []), session.node]));
     }
-    const context = { words: newestWords(state.feed), shared: new Set([...leaders].filter(([, nodes]) => nodes.size > 1).map(([project]) => project)) };
+    const context = { grouped, words: newestWords(state.feed), shared: new Set([...leaders].filter(([, nodes]) => nodes.size > 1).map(([project]) => project)) };
     let rows;
     if (grouped) {
       rows = groups.map(({ name, rows: interns }) => [groupHead(name, GROUPS[name], interns.length), ...interns.map((row) => internRow(name, row, context))]);
-      // Only what waits on the Boss comes before them.
-      if (state.selected !== null && state.project === null) rows.splice(groups[0]?.name === 'waiting' ? 1 : 0, 0, shellRows(state.selected));
+      // Only what waits on the Boss and what is pinned come before them.
+      if (state.selected !== null && state.project === null) {
+        rows.splice(groups.filter(({ name }) => name === 'waiting' || name === 'pinned').length, 0, shellRows(state.selected));
+      }
       rows = rows.flat();
     } else {
       const placed = new Map(groups.flatMap(({ name, rows: interns }) => interns.map((row) => [row.key, [name, row]])));

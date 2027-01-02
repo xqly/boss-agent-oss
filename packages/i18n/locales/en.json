@@ -303,6 +303,12 @@
   "web": {
     "language": "Language",
     "loading": "Loading…",
+    "pins": {
+      "title": "Pinned",
+      "pin": "Pin",
+      "unpin": "Unpin",
+      "full": "At most {count} interns can be pinned. Unpin one first."
+    },
     "archive": {
       "action": "Archive",
       "restore": "Restore",
@@ -1563,6 +1569,8 @@
       "action": {
         "taskArchive": "Archive {task} on {node}",
         "taskUnarchive": "Restore {task} on {node}",
+        "taskPin": "Pin {task} on {node}",
+        "taskUnpin": "Unpin {task} on {node}",
         "taskMessage": "Send {task} on {node} a message",
         "taskInterrupt": "Halt {task} on {node}",
         "taskRead": "Mark the new report of {task} on {node} read",

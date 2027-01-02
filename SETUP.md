@@ -1909,6 +1909,16 @@ manages certificates.
    terminal instruction, or a pending request, clears the marker automatically. Work
    that is running or waiting for an answer cannot be archived.
 
+   **Pinned interns.** Press the pin after an intern's title, in the Interns list or
+   over its open conversation, or at the end of its row in the sidebar; on a phone,
+   **Pin** is on the conversation's **⋯** page. Pinned interns have a section of their
+   own in the sidebar, and come right after what awaits your call in the Interns
+   list, in the order they were pinned, until they are unpinned. HQ keeps up to 100 for
+   each account, so every device shows the same ones, and the Leader may be offline.
+   An archived intern leaves them and is back once restored. Pinning starts or stops
+   no agent and changes no notification
+   ([ADR-0059](./docs/adr/0059-pinned-interns-stay-at-hand.md)).
+
    Terminal registrations whose hooks report instructions enter the current lists only
    after real input, output, tool work or a request. Starting a terminal or opening
    its resume picker alone creates no task card or count. Explicitly created managed
@@ -2314,7 +2324,7 @@ Approval, a question, a form or a plan. It reaches whatever that User's account
 reaches on HQ ([ADR-0036](./docs/adr/0036-the-secretary-acts-through-its-accounts-api.md)):
 it reads the Interns list as the page shows it, Leader logs, resource history, folders
 and files, message channels, notifications, HQ's update and Activity. A change the
-page makes in one tap — archiving a task, messaging or halting one, a Todo, a folder or
+page makes in one tap — archiving or pinning a task, messaging or halting one, a Todo, a folder or
 Project added, knowledge, a Terminal opened, a notification — it makes at once when the
 Boss's own words ask for it, as that User, and keeps a Record of each change and its
 result in the window
@@ -2490,7 +2500,7 @@ tests.
 | `hub.json` | HQ's config. |
 | `attachments/` | Files attached to messages on HQ's page ([Message attachments](#message-attachments)): a mode-`0700` directory with one mode-`0700` folder per file, named by its id, holding the file under the name it was sent with. Each is removed 7 days after it arrived. A custom `socketPath` keeps the directory beside the socket. |
 | `channel-secrets/` | Web-managed IM credentials beside `hub.json`: a mode-`0700` directory of generated `<user-id>-<kind>-<random>.secret` files, each mode `0600`. A custom HQ config keeps this directory beside itself. |
-| `hub.db` | HQ's accounts, Leaders and sign-ins, what each Leader last reported about itself and its Projects, each User's persistent Connector state, each User's Todos with their steps, each User's Secretary window and Proposals, each User's Project profiles, the notification categories each User switched off, whether each User's Leaders follow HQ's updates, and which files each User sent their Secretary. |
+| `hub.db` | HQ's accounts, Leaders and sign-ins, what each Leader last reported about itself and its Projects, each User's persistent Connector state, each User's Todos with their steps, the interns each User pinned, each User's Secretary window and Proposals, each User's Project profiles, the notification categories each User switched off, whether each User's Leaders follow HQ's updates, and which files each User sent their Secretary. |
 | `assistant-keys/` | On HQ, beside `hub.db`: each account's own DeepSeek key for its Secretary ([ADR-0049](./docs/adr/0049-each-account-runs-its-secretary-on-its-own-key.md)), a mode-`0700` directory of `<account id>.key` files, each mode `0600`, written from the page's Settings and read for every request. `.shared-key-moved` records that `deepseek.key` was dealt with, so it is never moved again. |
 | `assistant-files/` | On HQ: files the Boss sent their Secretary on the page ([ADR-0038](./docs/adr/0038-the-secretary-runs-commands-and-hands-on-files.md)), one mode-`0700` folder per file, named by its id, holding the file under the name it was sent with, mode `0600`. Each is removed 7 days after it arrived; a User keeps at most 200 MB. A Proposal hands a file to the Leader of the intern it is for when it starts or is sent. |
 | `logs/` | The services' own logs, a mode-`0700` directory of mode-`0600` files: `node`, `runtime` and `hub`, each with `.info.log` and `.debug.log` and one rotated `.1` generation, at most 1 MiB per file. Read them with `boss service-logs` ([Service logs](#service-logs)). A Leader keeps the directory in its `home`; an HQ keeps it beside its `databasePath`. |
@@ -3318,6 +3328,11 @@ run `systemctl --user cat boss-leader` and `systemctl --user cat boss-hq`: the
   core hosting interns (the Desk on migrated Leaders) following §8; an older one
   still lists it there. No configuration, credential or hook change is needed,
   and no agent is started.
+- **When adopting pinned interns**, update HQ from its page, then refresh the
+  page. HQ adds the `session_pins` table to its existing `hub.db` (schema v25)
+  automatically, preserving everything else. Leaders need no update, and no
+  configuration, credential or hook changes. Until HQ runs the new build, its page
+  shows no pins.
 - **Before restarting the Leader**, `boss status` should show no pending
   Approvals. If it shows some, ask the Boss first.
 

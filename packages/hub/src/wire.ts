@@ -296,7 +296,19 @@ export interface NotificationsChangedFrame {
   received_at: number;
 }
 
-export type StreamFrame = StreamHelloFrame | StreamPongFrame | FeedFrame | ResyncFrame | TodoChangedFrame | AssistantFrame | KnowledgeChangedFrame | NotificationsChangedFrame;
+/**
+ * The User pinned or unpinned a Session, on this page or another, or what the Hub knows of a
+ * pinned one it does not list otherwise changed (ADR-0059). Live to that User's streams alone,
+ * like `todo.changed`; a page re-reads `/pins` on it.
+ */
+export interface PinsChangedFrame {
+  t: 'pins.changed';
+  seq: null;
+  hub_epoch: string;
+  received_at: number;
+}
+
+export type StreamFrame = StreamHelloFrame | StreamPongFrame | FeedFrame | ResyncFrame | TodoChangedFrame | AssistantFrame | KnowledgeChangedFrame | NotificationsChangedFrame | PinsChangedFrame;
 
 /* ── Validation ────────────────────────────────────────────────────────── */
 

@@ -82,12 +82,13 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     name: 'list_tasks',
     description:
-      'The tasks the page\'s Interns list holds, each Node\'s ended ones included: those waiting on the Operator first, then live ones, ' +
-      'then ended ones, newest first. Each row: Node, Session id, Project, agent, state, title, origin (terminal: started in a terminal ' +
-      'on its Node; boss_agent: started from HQ), folder, Repository, model, effort and Mode when known, when it last changed, how its ' +
-      'last Turn ended with its first words, and only when so: new_report (a result the Operator has not read), cold (at rest with its ' +
-      'agent process let go), waiting (what it asks), plan_waiting, detail (failed, crashed, ended…), recovery, background work, ' +
-      'archived_at. Filters narrow it; more says how many rows did not fit. ' + VOCABULARY,
+      'The tasks the page\'s Interns list holds, each Node\'s ended ones included: those waiting on the Operator first, then the ones ' +
+      'they pinned, in that order, then new reports, the other live ones and the ended ones, newest first. Each row: Node, Session id, ' +
+      'Project, agent, state, title, origin (terminal: started in a terminal on its Node; boss_agent: started from HQ), folder, ' +
+      'Repository, model, effort and Mode when known, when it last changed, how its last Turn ended with its first words, and only when ' +
+      'so: pinned (the Operator keeps it at hand), new_report (a result the Operator has not read), cold (at rest with its agent process ' +
+      'let go), waiting (what it asks), plan_waiting, detail (failed, crashed, ended…), recovery, background work, archived_at. Filters ' +
+      'narrow it; more says how many rows did not fit. ' + VOCABULARY,
     input_schema: {
       type: 'object',
       properties: {

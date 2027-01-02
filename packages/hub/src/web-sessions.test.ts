@@ -44,11 +44,11 @@ function page(language = 'en') {
   const announcements: string[] = [];
   const copied: string[] = [];
   const names = [
-    'el', 'clear', 'copyButton', 'debugIdValue', 'sessionFacts', 'pullRequestFacts', 'backgroundFacts', 'renderSessionState', 'statusCell', 'renderSessions', 'refreshAges',
+    'el', 'clear', 'setResult', 'copyButton', 'debugIdValue', 'sessionFacts', 'pullRequestFacts', 'backgroundFacts', 'renderSessionState', 'statusCell', 'renderSessions', 'refreshAges',
     'confirmRow', 'killQuestion', 'askKill', 'settleKill', 'showQuestion', 'inQuestion', 'steer', 'taskLink', 'archiveButton', 'archiveHeld', 'archiveOutcomeText',
     'taskSession', 'renderTaskHead', 'taskSendable', 'attachmentsAvailable', 'renderSendButton', 'watchTableFit',
     'columnCount', 'moreButton', 'actionsRow', 'actionsOpen', 'rowControl', 'inPlace', 'internsKnown', 'sayEmpty',
-    'waitingItems', 'knownSession', 'refreshRowWords',
+    'waitingItems', 'knownSession', 'refreshRowWords', 'pinState', 'pinButton', 'pinFailed',
   ];
   const bindings = ['state', 'keyOf', 'domKey', 'enc', 'taskHash', 'visibleSession', 'timeOf', 'scheduleSessionLayout',
     'PULL_REQUEST_REPOSITORY', 'PULL_REQUEST_STATES', 'PULL_REQUEST_ERRORS'];

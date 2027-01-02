@@ -148,6 +148,11 @@
           <button id="assistant-open" type="button" class="ghost manage-open"><span class="icon" data-icon="message-square"></span><span data-i18n="web.assistant.title">Secretary</span></button>
           <button id="todos-open" type="button" class="ghost manage-open"><span class="icon" data-icon="list-todo"></span><span data-i18n="web.todos.title">Todos</span><span id="todos-count" class="todo-count"></span></button>
         </div>
+        <!-- What the Boss keeps at hand, of every Leader (ADR-0059). On a phone they are in the list. -->
+        <section id="pinned" class="nodes pinned" aria-labelledby="pinned-title" hidden>
+          <h3 id="pinned-title"><span class="icon" data-icon="pin"></span><span data-i18n="web.pins.title">Pinned</span></h3>
+          <ul id="pinned-interns" class="node-projects"></ul>
+        </section>
         <ul id="nodes" class="nodes"></ul>
         <p id="nodes-none" class="none" hidden data-i18n="web.nodes.noneYours">You have no Leaders yet.</p>
         <div class="navigation-management">
@@ -210,9 +215,12 @@
                     <!-- A phone's bar has no room for Side chats; they open from here. -->
                     <button id="task-side-sheet" type="button" class="rail-side-open" aria-controls="task-side" hidden><span class="icon" data-icon="message-square"></span><span data-i18n="web.side.open">Side chats</span><span id="task-side-sheet-count" class="side-count"></span></button>
                     <button id="task-files" type="button"><span class="icon phone-icon" data-icon="folder-open"></span><span data-i18n="files.browse">Browse files</span></button>
+                    <!-- On a wide screen the pin stands after the title in the bar. -->
+                    <button id="task-pin" type="button" class="pin task-pin" hidden><span class="icon phone-icon" data-icon="pin"></span><span id="task-pin-label" data-i18n="web.pins.pin">Pin</span></button>
                     <button id="task-stop" type="button" hidden><span class="icon phone-icon" data-icon="square"></span><span data-i18n="web.sessions.stop">Halt</span></button>
                     <button id="task-archive" type="button" hidden><span class="icon phone-icon" data-icon="archive"></span><span id="task-archive-label" data-i18n="web.archive.action">Archive</span></button>
                   </div>
+                  <p id="task-pin-result" class="result"></p>
                   <p id="task-archive-result" class="result" role="status"></p>
                   <!-- A phone lets an Intern go from here: its list has no such button (ADR-0053). -->
                   <div id="task-dismiss" class="task-dismiss" hidden></div>

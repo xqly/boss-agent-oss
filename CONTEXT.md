@@ -202,6 +202,13 @@ restoring retain the transcript and start or stop no agent. A new instruction or
 request returns it to unfinished work ([ADR-0017](./docs/adr/0017-session-archiving.md)).
 _Avoid_: exited, Cold, deleted
 
+**Pinned**:
+An intern its User keeps at hand: the page lists it apart, in the order they were pinned,
+whatever state it is in and with its Leader offline too, until it is unpinned. HQ keeps it
+for the User; the Leader knows nothing of it. An Archived one is out of sight until it is
+restored ([ADR-0059](./docs/adr/0059-pinned-interns-stay-at-hand.md)).
+_Avoid_: favourite, starred, bookmarked, on top
+
 **Standing by**:
 An intern whose agent has finished its instruction and awaits new input. This is the
 Leader's runtime state as soon as work ends. On HQ, standing by means its result
