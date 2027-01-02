@@ -4,7 +4,7 @@ status: accepted
 
 # Pinned interns stay at hand
 
-On 2027-01-02 the Boss wrote: 「添加一个实习生置顶的能力」, to be able to pin an intern.
+On 2027-01-01 the Boss wrote: 「添加一个实习生置顶的能力」, to be able to pin an intern.
 
 The page places interns by what goes on: what awaits the Boss, work, then whoever moved last. An intern the Boss comes back to for days had no place to be found in:
 
@@ -14,7 +14,7 @@ The page places interns by what goes on: what awaits the Boss, work, then whoeve
 
 ## Decisions
 
-The Boss answered fifteen questions that day and took every recommendation.
+The Boss answered fifteen questions by the next day and took every recommendation.
 
 ### What a pin does
 
