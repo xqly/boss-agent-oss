@@ -55,6 +55,15 @@ export function composing(event) {
   return event.isComposing === true || event.keyCode === 229;
 }
 
+/**
+ * Whether what stands in a field is what the Boss means, at its `input` and `compositionend`: not
+ * while an input method spells words out in it. Android's keyboards compose every word they write
+ * in a field, and spell elsewhere: there each letter counts.
+ */
+export function written(event, nav = globalThis.navigator) {
+  return !composing(event) || /android/i.test(nav?.userAgent ?? '');
+}
+
 /** What a key does in a box marked `data-enter="send"`: `send`, `newline`, or null for any other key. */
 export function sendKeyAction(event, { sendKey = 'enter', touch = false } = {}) {
   if (event.key !== 'Enter' || composing(event)) return null;

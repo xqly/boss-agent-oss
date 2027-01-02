@@ -141,6 +141,10 @@ export class HubControlLink {
       case 'shell.detach':
         // A Shell is opened and typed into only on the Hub's page (ADR-0024), never from chat.
         return this.notice(c, 'notice.hubShellsWebOnly');
+      case 'search.query':
+        // Searching is the page's and the Secretary's, one addressed Leader at a time (ADR-0061).
+        this.output.send(event({ type: 'search.result', request_id: c.request_id, hits: [], more: false }));
+        return;
       case 'agent.skills.query':
         this.output.send(event({ type: 'agent.skills.result', request_id: c.request_id, agent: c.agent, skills: [], error: true }));
         return;

@@ -50,7 +50,7 @@ function page(language = 'en') {
     'columnCount', 'moreButton', 'actionsRow', 'actionsOpen', 'rowControl', 'inPlace', 'internsKnown', 'sayEmpty',
     'waitingItems', 'knownSession', 'refreshRowWords', 'pinState', 'pinButton', 'pinFailed',
   ];
-  const bindings = ['state', 'keyOf', 'domKey', 'enc', 'taskHash', 'visibleSession', 'timeOf', 'scheduleSessionLayout',
+  const bindings = ['state', 'keyOf', 'domKey', 'enc', 'taskHash', 'visibleSession', 'timeOf', 'scheduleSessionLayout', 'listScope',
     'PULL_REQUEST_REPOSITORY', 'PULL_REQUEST_STATES', 'PULL_REQUEST_ERRORS'];
   const functions = source.statements.filter((statement) => ts.isFunctionDeclaration(statement) && names.includes(statement.name!.text));
   const declarations = source.statements.flatMap((statement) => ts.isVariableStatement(statement) ? [...statement.declarationList.declarations] : [])
@@ -59,6 +59,8 @@ function page(language = 'en') {
   assert.equal(declarations.length, bindings.length);
   const context: any = {
     sessionSettingsEditor: { render() {}, selection: () => ({}) }, renderCrumbs() {},
+    // Nothing is searched for here (web-search.test.ts).
+    renderSearch() {}, watchFoundEnd() {},
     ...logic, document, $, Date: ClockDate,
     navigator: { clipboard: { writeText: async (text: string) => { copied.push(text); } } },
     icon: () => document.createElement('span'),

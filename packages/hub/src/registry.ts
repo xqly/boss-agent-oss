@@ -15,6 +15,7 @@ import type {
   NodeResultEvent,
   ProjectsResultEvent,
   ProjectSummary,
+  SearchResultEvent,
   SessionsResultEvent,
   SessionArchiveFilter,
   StatusCounts,
@@ -130,6 +131,8 @@ export type NodeQuery =
   /** Read the Leader's agents, or with `change` change them (ADR-0050). */
   | { kind: 'agents'; refresh?: boolean; change?: AgentsChange; automatic?: boolean }
   | { kind: 'sessions'; limit?: number | null; archive?: SessionArchiveFilter }
+  /** Needs the Node's `session.search` (ADR-0061). */
+  | { kind: 'search'; text: string; archive: SessionArchiveFilter; project?: string | null; repository?: string | null; limit?: number | null }
   | { kind: 'history'; sessionId: string }
   | { kind: 'pull_requests'; sessionId: string; refresh: boolean }
   | { kind: 'exec'; run: { run_id: string; cwd: string; command: string; timeout_ms: number } };
@@ -148,6 +151,8 @@ type QueryResult<K extends QueryKind> = K extends 'exec' ? ExecResultEvent : K e
           ? AgentsResultEvent
           : K extends 'sessions'
             ? SessionsResultEvent
+            : K extends 'search'
+            ? SearchResultEvent
             : K extends 'pull_requests'
               ? PullRequestsResultEvent
               : HistoryResultEvent;
@@ -901,6 +906,11 @@ function queryCommand(query: NodeQuery, requestId: string, features: ReadonlySet
       return command({
         type: 'sessions.query', request_id: requestId, limit: query.limit ?? null,
         ...(features.has('session.archive') ? { archive: query.archive ?? 'unarchived' } : {}),
+      });
+    case 'search':
+      return command({
+        type: 'search.query', request_id: requestId, text: query.text, archive: query.archive,
+        project: query.project ?? null, repository: query.repository ?? null, limit: query.limit ?? null,
       });
     case 'history':
       return command({ type: 'history.query', request_id: requestId, session_id: query.sessionId });

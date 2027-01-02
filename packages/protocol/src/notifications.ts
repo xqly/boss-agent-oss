@@ -237,6 +237,7 @@ export function notificationCategory(event: ControlEvent, { native = false, requ
     case 'node.result':
     case 'agents.result':
     case 'sessions.result':
+    case 'search.result':
     case 'history.result':
     case 'pull_requests.result':
     case 'files.result':

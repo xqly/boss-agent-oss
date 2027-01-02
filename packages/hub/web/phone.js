@@ -3,7 +3,8 @@
  * the pages in a bar at the screen's foot, a page for a new conversation, the open conversations
  * as a list behind their number, a conversation's ⋯ page, and its box as one line until it is
  * written in. Activity's lines and the rows of Management's tables are rows like the Interns'
- * (ADR-0057). Which it is, a phone or not, is `media`'s to say, as it is the stylesheet's.
+ * (ADR-0057), and so is what a search found, on a page with the field in its bar (ADR-0061).
+ * Which it is, a phone or not, is `media`'s to say, as it is the stylesheet's.
  *
  * Only what is shown is decided here. The page's state, its requests to HQ and every action are
  * `app.js`'s, handed over in `app`.
@@ -11,9 +12,11 @@
 import { escapePressed } from './boxes.js';
 import { afterLists } from './choices.js';
 import { drawRows } from './threads.js';
+import { marked } from './search.js';
 import {
-  agentLabel, canArchive, countdown, formatAge, formatDays, isArchived, isSideChat, modeLabel, newestWords, phoneGroups, phoneLines, plainWords,
-  projectDisplayName, reasoningLabel, requestWords, sessionActions, sessionTitle, shellHash, shellLabel, shortState, t, waitingCounts, workModeLabel,
+  agentLabel, canArchive, countdown, formatAge, formatDays, internMark, isArchived, isSideChat, modeLabel, newestWords, phoneGroups, phoneLines, plainWords,
+  projectDisplayName, reasoningLabel, requestsByIntern, requestWords, sessionActions, sessionTitle, shellHash, shellLabel, shortState, t, waitingCounts,
+  workModeLabel,
 } from './logic.js';
 
 /** The projects last given a new conversation here, on this browser. */
@@ -30,7 +33,9 @@ const KEYBOARD = 140;
 /** A press on a chip or on Send takes the focus out of the box first: the box waits this long before it folds. */
 const REST_MS = 150;
 /** These have the whole screen, without the bar of pages. */
-const WHOLE = ['task', 'new', 'shell'];
+const WHOLE = ['task', 'new', 'shell', 'search'];
+/** These list Interns, and are drawn again as more is heard of one. */
+const LISTS = ['overview', 'search'];
 const DAY = 86_400_000;
 
 const GROUPS = {
@@ -114,9 +119,8 @@ export function createPhone(app) {
       : plainOf(row.key, (kind === 'working' && words.get(row.key)?.body) || session.last_turn?.text);
     const status = stateOf(row);
     const more = requests.length > 1 ? t('web.task.pendingRequests', { count: requests.length }) : '';
-    const project = projectDisplayName(session.project, session.cwd);
     // The list of one Project says its name once, in the bar.
-    const place = state.project !== null || !project ? '' : shared.has(project) ? `${project} · ${session.node}` : project;
+    const place = state.project !== null ? '' : placeIn(session, shared);
     // What waits on the Boss is answered, not put away.
     const act = isArchived(session) ? 'unarchive' : group !== 'waiting' && canArchive(session) ? 'archive' : null;
     const away = !online(session.node);
@@ -151,8 +155,24 @@ export function createPhone(app) {
   const groupHead = (name, label, count) => ({
     key: `group:${name}`, facts: [count, language()],
     draw: () => el('li', { class: 'phone-group', 'data-line': `group:${name}` },
-      el('h3', {}, t(label), el('span', { class: 'phone-group-count' }, String(count)))),
+      el('h3', {}, t(label), count === null ? null : el('span', { class: 'phone-group-count' }, String(count)))),
   });
+
+  /** The names of Projects that two Leaders have in these rows: each is told apart by its Leader. */
+  function sharedNames(rows) {
+    const leaders = new Map();
+    for (const { session } of rows) {
+      const project = projectDisplayName(session.project, session.cwd);
+      leaders.set(project, new Set([...(leaders.get(project) ?? []), session.node]));
+    }
+    return new Set([...leaders].filter(([, nodes]) => nodes.size > 1).map(([project]) => project));
+  }
+
+  /** The Project an Intern works in, as its row says it. */
+  function placeIn(session, shared) {
+    const project = projectDisplayName(session.project, session.cwd);
+    return project && shared.has(project) ? `${project} · ${session.node}` : project;
+  }
 
   /** A Leader's open terminals, a line each: a phone has no Workspace beside the list to find them in. */
   function shellRows(node) {
@@ -188,13 +208,7 @@ export function createPhone(app) {
     const requests = app.waiting().filter((item) => item.kind !== 'unread' && app.inView(item)
       && (grouped || listed.has(keyOf({ node: item.node, session_id: item.session_id }))));
     const groups = phoneGroups(sessions, requests, { now: Date.now(), skew: state.skew, known, pins: state.pins ?? undefined });
-    // A Project two Leaders both have is told apart by its Leader.
-    const leaders = new Map();
-    for (const { session } of groups.flatMap((group) => group.rows)) {
-      const project = projectDisplayName(session.project, session.cwd);
-      leaders.set(project, new Set([...(leaders.get(project) ?? []), session.node]));
-    }
-    const context = { grouped, words: newestWords(state.feed), shared: new Set([...leaders].filter(([, nodes]) => nodes.size > 1).map(([project]) => project)) };
+    const context = { grouped, words: newestWords(state.feed), shared: sharedNames(groups.flatMap((group) => group.rows)) };
     let rows;
     if (grouped) {
       rows = groups.map(({ name, rows: interns }) => [groupHead(name, GROUPS[name], interns.length), ...interns.map((row) => internRow(name, row, context))]);
@@ -212,18 +226,99 @@ export function createPhone(app) {
     return true;
   }
 
+  /* ── what a search found (ADR-0061) ───────────────────────────────────── */
+
+  /** An Intern that was found: what the list says of it, with the words looked for marked, or the sentence of its conversation that has them. */
+  function foundRow(hit, { finder, requests, words, shared, within }) {
+    const { session, places } = hit;
+    const key = keyOf(session);
+    const id = domKey(session);
+    const own = requests.get(key) ?? [];
+    const mark = internMark(session, own);
+    const title = sessionTitle(session);
+    const status = stateOf({ session, requests: [], mark, kind: mark ? 'working' : 'idle' });
+    const live = hit.said ? null : own.length > 0 ? requestWords(own[0])
+      : plainOf(key, (mark?.tone === 'working' && words.get(key)?.body) || session.last_turn?.text);
+    const place = within ? '' : placeIn(session, shared);
+    const at = session.last_activity_at;
+    const write = (text) => marked(text, finder, doc);
+    return {
+      key: `found:${id}`, said: live, write,
+      facts: [finder.words.join(' '), hit.said?.kind, hit.said?.text, !!live, places, title, !!mark, status.text, status.tone, place, language()],
+      draw: () => el('li', { class: `phone-row is-${mark ? 'working' : 'idle'}`, 'data-line': `found:${id}`, 'data-key': id },
+        el('a', {
+          class: 'phone-row-open', href: app.taskHash(session.node, session.session_id), 'data-role': 'open', on: { click: app.inPlace(() => app.openFound(hit)) },
+        },
+          el('span', { class: 'phone-row-title' }, write(title)),
+          hit.said ? el('span', { class: 'phone-row-words lines-2' }, hit.said.kind === 'prompt' ? t('web.search.you') : null, write(hit.said.text))
+            : live ? el('span', { class: 'phone-row-words lines-2' }, write(live)) : null,
+          el('span', { class: 'phone-row-facts' }, stateWords(status), place ? el('span', {}, write(place)) : null, age(at, id),
+            places > 1 ? el('span', { class: 'whole' }, t('web.search.places', { count: places })) : null))),
+    };
+  }
+
+  /** A line among the rows that is no Intern's: what the page says around them. */
+  const line = (name, facts, ...parts) => ({
+    key: `line:${name}`, facts: [...facts, language()],
+    draw: () => el('li', { class: `search-${name}`, 'data-line': `line:${name}` }, ...parts),
+  });
+
+  /** One of the searches made last, a press away. */
+  const recentRow = (text) => ({
+    key: `recent:${text}`, facts: [],
+    draw: () => el('li', { class: 'phone-row one-line', 'data-line': `recent:${text}`, 'data-key': `recent:${text}` },
+      el('button', { type: 'button', class: 'phone-row-open', 'data-role': 'open', on: { click: () => app.searchFor(text) } },
+        icon('search'), el('span', { class: 'phone-row-title' }, text))),
+  });
+
+  /** Draws the search page: what was found, or what was searched for last while nothing is typed. */
+  function found() {
+    const { search } = app;
+    const now = search.found();
+    const lines = app.searchLines(now);
+    const rows = [];
+    if (lines.only) {
+      const [before, after] = lines.only;
+      const place = app.searchPlace();
+      rows.push(line('only', [place], el('span', {}, before, el('b', {}, place), after),
+        el('button', { type: 'button', on: { click: () => search.widen() } }, t('web.search.everywhere'))));
+    }
+    if (!search.text.trim()) {
+      const recent = search.recent();
+      if (recent.length > 0) rows.push(groupHead('recent', 'web.search.recent', null), ...recent.map(recentRow));
+    } else if (now) {
+      const context = {
+        finder: now.finder, words: newestWords(state.feed), shared: sharedNames(now.rows), within: search.scope.project !== null,
+        requests: requestsByIntern(app.waiting().filter((item) => item.kind !== 'unread'), { now: Date.now(), skew: state.skew, known }),
+      };
+      for (const name of ['named', 'said']) {
+        const own = now.rows.filter((hit) => hit.named === (name === 'named'));
+        if (own.length > 0) rows.push(groupHead(name, `web.search.${name}`, now.total[name]), ...own.map((hit) => foundRow(hit, context)));
+      }
+    }
+    if (lines.none) {
+      rows.push(line('none', [lines.none, lines.all], el('p', {}, lines.none),
+        lines.all ? el('button', { type: 'button', on: { click: () => search.show('all') } }, lines.all) : null));
+    }
+    if (lines.looking) rows.push(line('looking', [], t('web.search.looking')));
+    if (lines.tail.length > 0) rows.push(line('tail', lines.tail, ...lines.tail.map((text) => el('p', {}, text))));
+    const box = $('search-list');
+    drawSaid(box, rows);
+    app.watchEnd(box.lastElementChild, now?.rest === true);
+  }
+
   /**
-   * Draws `rows` in `box`; `said` is a row's words, which are changed in place. A row drawn again under a
-   * finger would lose the press, and an Intern speaks twice a second.
+   * Draws `rows` in `box`; `said` is a row's words, which are changed in place, as `write` has them. A row
+   * drawn again under a finger would lose the press, and an Intern speaks twice a second.
    */
   function drawSaid(box, rows) {
     const focused = box.contains(doc.activeElement)
       ? { key: doc.activeElement.closest('[data-key]')?.dataset.key, role: doc.activeElement.dataset.role } : null;
     drawRows(box, rows);
     const drawn = new Map([...box.children].map((node) => [node.dataset.line, node]));
-    for (const { key, said } of rows) {
+    for (const { key, said, write = (text) => [text] } of rows) {
       const words = said && drawn.get(key).querySelector('.phone-row-words');
-      if (words && words.textContent !== said) words.textContent = said;
+      if (words && words.textContent !== said) words.replaceChildren(...write(said));
     }
     if (focused && !box.contains(doc.activeElement)) {
       [...box.children].find((row) => row.dataset.key === focused.key)?.querySelector(`[data-role="${focused.role}"]`)?.focus({ preventScroll: true });
@@ -232,10 +327,10 @@ export function createPhone(app) {
 
   /** Something the list says has changed: it is drawn again, soon. */
   function heard(ms = WORDS_MS) {
-    if (!media.matches || wordsTimer || view() !== 'overview') return;
+    if (!media.matches || wordsTimer || !LISTS.includes(view())) return;
     wordsTimer = setTimeout(() => {
       wordsTimer = 0;
-      if (view() === 'overview') app.redraw();
+      if (LISTS.includes(view())) app.redraw();
     }, ms);
   }
 
@@ -380,7 +475,8 @@ export function createPhone(app) {
     const waiting = media.matches && page === 'task' ? others() : 0;
     $('phone-back-count').textContent = waiting > 0 ? String(waiting) : '';
     $('phone-back-label').textContent = waiting > 0 ? t('web.nodes.pending', { count: waiting }) : '';
-    $('phone-filter').hidden = page !== 'overview';
+    $('phone-filter').hidden = !LISTS.includes(page);
+    $('search-open').hidden = !media.matches || page !== 'overview';
     // Files and terminals are a Leader's or a Project's: the list of everyone has neither to offer.
     $('files-open').hidden = media.matches && state.selected === null;
     if (!media.matches) archived(null);
@@ -681,6 +777,7 @@ export function createPhone(app) {
   const moves = [
     [$('new-title').parentElement, $('new')],
     [$('sessions-filter'), $('phone-filter')],
+    [$('search-field'), $('phone-search')], [$('find'), $('app-topbar')],
     [$('account-open'), $('phone-account')], [$('sign-out'), $('phone-account')], [$('hub-version'), $('phone-account')],
     // A file has the screen under one row: how it shows stays there, and what else can be done is behind its ⋮.
     ...('popover' in window.HTMLElement.prototype ? [
@@ -711,7 +808,7 @@ export function createPhone(app) {
   });
 
   return {
-    activity, arrange, archived, bars, brief, counts, created, facts, heard, lines, list, openNew, places, rest, row, tabs, tick, unseen,
+    activity, arrange, archived, bars, brief, counts, created, facts, found, heard, lines, list, openNew, places, rest, row, tabs, tick, unseen,
     get on() { return media.matches; },
   };
 }

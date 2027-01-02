@@ -72,6 +72,11 @@ the Intern stands by. A change of state never moves a tab or opens one. Opening 
 Intern no longer unfolds its Leader in the navigation, because an Intern at work or
 waiting is listed there either way.
 
+### Opening one that was found (2027-01-02)
+
+An intern that a search found by what was said in it opens at that sentence, and stays there
+while messages arrive until the Boss scrolls on ([ADR-0061](./0061-interns-are-found-by-what-was-said.md)).
+
 ## How it holds
 
 `packages/hub/web/threads.js` holds the rule. `createThread({ scroller, list, jump })` gives

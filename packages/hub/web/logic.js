@@ -3126,6 +3126,8 @@ export const HELP_WORDS = {
   warnings: 'web.notifications.categories.warning',
   autoUpdate: 'web.settings.autoUpdate',
   autoUpdateFailed: 'web.notifications.categories.auto_update',
+  show: 'web.sessions.show',
+  find: 'web.find.open',
 };
 
 /** The lines the chat prints as its own help, in its order, so the page and the chat agree. */
@@ -3175,6 +3177,10 @@ export const HELP_TOPICS = [
       'web.help.notifications.choose', 'web.help.notifications.always', 'web.help.notifications.progress', 'web.help.notifications.output',
       'web.help.notifications.agent', 'web.help.notifications.notices', 'web.help.notifications.labels',
     ],
+  },
+  {
+    id: 'search', heading: 'web.help.search.title',
+    lines: ['web.help.search.where', 'web.help.search.scope', 'web.help.search.words', 'web.help.search.find'],
   },
   {
     id: 'continue', heading: 'web.help.continue.title',

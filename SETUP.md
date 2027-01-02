@@ -1919,6 +1919,16 @@ manages certificates.
    no agent and changes no notification
    ([ADR-0059](./docs/adr/0059-pinned-interns-stay-at-hand.md)).
 
+   **Searching.** The field over the Interns list finds interns by title, Project and
+   what was said in them; on a phone, the magnifier in the list's bar opens it. It
+   looks among the interns of the list that is open and of its **Show** choice, and
+   offers to widen either. Every word typed has to be there. An intern found by its
+   conversation opens at the sentence, and **Back** returns to the results. In a
+   conversation, a phone has **Find** on the **⋯** page, and a browser on a wide screen its
+   own Ctrl+F. Each Leader searches its own conversations, so one that is offline, or
+   older than this, is named under the results as not searched
+   ([ADR-0061](./docs/adr/0061-interns-are-found-by-what-was-said.md)).
+
    Terminal registrations whose hooks report instructions enter the current lists only
    after real input, output, tool work or a request. Starting a terminal or opening
    its resume picker alone creates no task card or count. Explicitly created managed

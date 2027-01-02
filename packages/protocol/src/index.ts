@@ -46,3 +46,4 @@ export * from './attachments.js';
 export * from './exec.js';
 export * from './shells.js';
 export * from './file-reference.js';
+export * from './search.js';

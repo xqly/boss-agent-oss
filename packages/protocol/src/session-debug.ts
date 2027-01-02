@@ -50,6 +50,8 @@ export class SessionDebugIndex {
     if ('session_id' in event && event.session_id && event.debug_id) this.ids.set(event.session_id, event.debug_id);
     if (event.type === 'inventory.result' || event.type === 'sessions.result') {
       for (const session of event.sessions) this.remember(session);
+    } else if (event.type === 'search.result') {
+      for (const hit of event.hits) this.remember(hit.session);
     } else if ('session' in event && event.session) this.remember(event.session);
   }
 

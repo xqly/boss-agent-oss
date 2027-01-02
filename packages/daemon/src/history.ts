@@ -19,6 +19,9 @@ export const HISTORY_INPUT_STRING_MAX = 2_000;
 /** The kinds history is made of. `turn.activity` is not one, and a long task has thousands. */
 const HISTORY_KINDS = ['session.message', 'turn.accepted', 'turn.started', 'turn.output', 'turn.completed', 'session.settled', 'approval.requested', 'approval.decided', 'session.exited', 'plan.ready', 'plan.updated', 'plan.resolved', 'execution.recovery', 'agent.unavailable'] as const;
 
+/** Those whose payload holds what the Operator or the agent said: a prompt's or an output's words. */
+export const SPOKEN_KINDS = ['session.message', 'turn.accepted', 'turn.started', 'turn.output', 'turn.completed', 'session.settled', 'plan.ready'] as const;
+
 /**
  * What happened in one Session, as a surface shows it when the Operator opens it:
  * their prompts, the agent's replies, how each Turn ended, and what was asked of them.

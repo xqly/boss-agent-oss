@@ -520,6 +520,16 @@ export interface SessionsResultEvent extends ControlBase {
   sessions: SessionSummary[];
 }
 
+/** The Sessions a `search.query` found. */
+export interface SearchResultEvent extends ControlBase {
+  type: 'search.result';
+  request_id: string;
+  /** Those found by their name come first, then those found in their conversation; each most recently active first. */
+  hits: import('./search.js').SearchHit[];
+  /** True when more were found than the answer names. */
+  more: boolean;
+}
+
 export interface HistoryResultEvent extends ControlBase {
   type: 'history.result';
   request_id: string;
@@ -723,6 +733,7 @@ export type ControlEvent =
   | NodeResultEvent
   | AgentsResultEvent
   | SessionsResultEvent
+  | SearchResultEvent
   | HistoryResultEvent
   | PullRequestsResultEvent
   | SessionHistoryUpdatedEvent
@@ -939,6 +950,24 @@ export interface SessionsQueryCommand extends ControlBase {
   archive?: SessionArchiveFilter;
 }
 
+/**
+ * Looks through the titles, Project names and conversations of this Node's Sessions, side chats
+ * left out (ADR-0061). Answered with `search.result`. Requires the `session.search` feature.
+ */
+export interface SearchQueryCommand extends ControlBase {
+  type: 'search.query';
+  request_id: string;
+  /** What was typed: every word of it has to be there. */
+  text: string;
+  /** Unarchived work by default, as in `sessions.query`. */
+  archive?: SessionArchiveFilter;
+  /** Only the Sessions of this Project, by its name here, or of this Repository. */
+  project?: string | null;
+  repository?: string | null;
+  /** How many to name at most; null for the Daemon's own bound. */
+  limit: number | null;
+}
+
 /** Answered with `history.result`. */
 export interface HistoryQueryCommand extends ControlBase {
   type: 'history.query';
@@ -1009,6 +1038,7 @@ export type ControlCommand =
   | AgentSkillsQueryCommand
   | AgentOptionsQueryCommand
   | SessionsQueryCommand
+  | SearchQueryCommand
   | HistoryQueryCommand
   | PullRequestsQueryCommand;
 
@@ -1034,6 +1064,7 @@ export const QUERY_RESULT_TYPES: ReadonlySet<ControlEventType> = new Set<Control
   'node.result',
   'agents.result',
   'sessions.result',
+  'search.result',
   'history.result',
   'pull_requests.result',
   'session.settings.result',
@@ -1095,6 +1126,7 @@ const EVENT_TYPES = new Set<string>([
   'node.result',
   'agents.result',
   'sessions.result',
+  'search.result',
   'history.result',
   'pull_requests.result',
   'notice',
@@ -1131,6 +1163,7 @@ const COMMAND_TYPES = new Set<string>([
   'agent.skills.query',
   'agent.options.query',
   'sessions.query',
+  'search.query',
   'history.query',
   'pull_requests.query',
 ]);

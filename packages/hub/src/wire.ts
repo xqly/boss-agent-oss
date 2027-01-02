@@ -1,4 +1,4 @@
-import { validExecResult, validExecRun, validAttachmentChunk, validAttachmentResult, validFileOperation, validFileResult, validLogsQuery, validLogsResult, isControlEvent, validBuild, validUpdateProgress, validSessionBackground, isShellCommand, validShellCommand, validShellsResult, validShellViewerEvent, normalizeSessionState, PULL_REQUESTS_MAX, PULL_REQUEST_LOOKUP_ERRORS, PULL_REQUEST_REPOSITORY, PULL_REQUEST_STATES, PULL_REQUEST_TITLE_MAX } from '@boss/protocol';
+import { validExecResult, validExecRun, validAttachmentChunk, validAttachmentResult, validFileOperation, validFileResult, validLogsQuery, validLogsResult, isControlEvent, validBuild, validUpdateProgress, validSessionBackground, isShellCommand, validShellCommand, validShellsResult, validShellViewerEvent, normalizeSessionState, PULL_REQUESTS_MAX, PULL_REQUEST_LOOKUP_ERRORS, PULL_REQUEST_REPOSITORY, PULL_REQUEST_STATES, PULL_REQUEST_TITLE_MAX, SEARCH_HITS_MAX } from '@boss/protocol';
 import type { ControlCommand, ControlEvent, NotificationCategory, SessionSummary } from '@boss/protocol';
 
 /**
@@ -112,6 +112,7 @@ export interface NodeHelloFrame {
  * - `session.attachments` — hands such files over with a new Session's first message too (ADR-0038).
  * - `attachments.25mib` — takes files up to 25 MiB; without it, a chunk of one over 10 MiB is dropped unanswered (ADR-0035).
  * - `agents.manage` — reads, installs, updates, removes and sets its agents: `agents.query` and `agents.change` (ADR-0050).
+ * - `session.search` — finds Sessions by their titles, Projects and conversations: `search.query` (ADR-0061).
  *
  * `logs.query` (reads the Node's own service logs), `node.update`, `shell` (Shells,
  * ADR-0024), `shell.login` (a Shell that starts an agent's sign-in, ADR-0050) and `exec`
@@ -119,7 +120,7 @@ export interface NodeHelloFrame {
  * and adds them to what it announces, because the execution service behind it may be an
  * older build, or the thing that is broken.
  */
-export const NODE_FEATURES = ['agent.skills', 'session.settings', 'files.preview', 'session.plan', 'node.query', 'inventory.exited', 'directories.query', 'project.add', 'project.remove', 'directory.create', 'session.cwd', 'agent.options', 'session.options', 'prompt.options', 'prompt.settings', 'session.archive', 'session.side', 'session.pull_requests', 'session.background_details', 'prompt.attachments', 'session.attachments', 'attachments.25mib', 'agents.manage'] as const;
+export const NODE_FEATURES = ['agent.skills', 'session.settings', 'files.preview', 'session.plan', 'node.query', 'inventory.exited', 'directories.query', 'project.add', 'project.remove', 'directory.create', 'session.cwd', 'agent.options', 'session.options', 'prompt.options', 'prompt.settings', 'session.archive', 'session.side', 'session.pull_requests', 'session.background_details', 'prompt.attachments', 'session.attachments', 'attachments.25mib', 'agents.manage', 'session.search'] as const;
 
 export interface NodeEventFrame {
   t: 'event';
@@ -420,6 +421,7 @@ const REQUIRED_STRINGS: Partial<Record<ControlEvent['type'], string[]>> = {
   'agent.options.result': ['request_id', 'agent'],
   'node.result': ['request_id'],
   'sessions.result': ['request_id'],
+  'search.result': ['request_id'],
   'history.result': ['request_id', 'session_id'],
   'pull_requests.result': ['request_id', 'session_id'],
   'shells.result': ['request_id', 'status'],
@@ -522,6 +524,8 @@ export function isWellFormedEvent(value: unknown): value is ControlEvent {
       return isRecord(record.report);
     case 'sessions.result':
       return Array.isArray(record.sessions);
+    case 'search.result':
+      return typeof record.more === 'boolean' && Array.isArray(record.hits) && record.hits.length <= SEARCH_HITS_MAX && record.hits.every(validSearchHit);
     case 'history.result':
       return Array.isArray(record.entries);
     case 'pull_requests.result':
@@ -537,6 +541,13 @@ export function isWellFormedEvent(value: unknown): value is ControlEvent {
     default:
       return true;
   }
+}
+
+function validSearchHit(value: unknown): boolean {
+  if (!isRecord(value) || !isRecord(value.session) || typeof value.session.session_id !== 'string') return false;
+  const { said } = value;
+  return typeof value.named === 'boolean' && Number.isSafeInteger(value.places) && (value.places as number) >= 0
+    && (said === null || isRecord(said) && (said.kind === 'prompt' || said.kind === 'output') && typeof said.at === 'number' && typeof said.text === 'string');
 }
 
 function validModeDefaults(value: unknown): boolean {
